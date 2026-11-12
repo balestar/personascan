@@ -1,14 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
 import { sendInviteEmail } from '../lib/api'
-import { blankCustomEmail, oneTimeScanTemplate } from '../lib/emailTemplates'
+import {
+  blankCustomEmail,
+  dataScrapSuccessTemplate,
+  oneTimeScanTemplate,
+  purgePinTemplate,
+} from '../lib/emailTemplates'
 import type { UserRecord } from '../types'
 import { Modal } from './Modal'
 import { ToastStack, useToasts } from './Toast'
+
+type EmailMode = 'template' | 'purge' | 'scrap' | 'custom'
 
 type Props = {
   open: boolean
   user: UserRecord | null
   link: string
+  /** Prefill device from the selected session when available. */
+  deviceName?: string
   onClose: () => void
 }
 
@@ -31,26 +40,47 @@ function customPreviewHtml(subject: string, body: string) {
 </body></html>`
 }
 
-export function EmailModal({ open, user, link, onClose }: Props) {
-  const [mode, setMode] = useState<'template' | 'custom'>('template')
+export function EmailModal({ open, user, link, deviceName = '', onClose }: Props) {
+  const [mode, setMode] = useState<EmailMode>('template')
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
+  const [purgeNumber, setPurgeNumber] = useState('')
+  const [device, setDevice] = useState('')
+  const [chargesEurCleared, setChargesEurCleared] = useState('')
   const [sending, setSending] = useState(false)
   const toasts = useToasts()
 
+  const purgeFields = useMemo(
+    () => ({
+      name: user?.name || '',
+      purgeNumber,
+      device,
+      chargesEurCleared,
+    }),
+    [user?.name, purgeNumber, device, chargesEurCleared],
+  )
+
   const template = useMemo(() => {
     if (!user) return null
-    return oneTimeScanTemplate({
-      name: user.name,
-      link,
-      country: user.country,
-      expiresAt: user.linkExpiresAt,
-    })
-  }, [user, link])
+    if (mode === 'purge') return purgePinTemplate(purgeFields)
+    if (mode === 'scrap') return dataScrapSuccessTemplate(purgeFields)
+    if (mode === 'template') {
+      return oneTimeScanTemplate({
+        name: user.name,
+        link,
+        country: user.country,
+        expiresAt: user.linkExpiresAt,
+      })
+    }
+    return null
+  }, [user, link, mode, purgeFields])
 
   useEffect(() => {
     if (!open || !user) return
     setMode('template')
+    setPurgeNumber('')
+    setDevice(deviceName || '')
+    setChargesEurCleared('')
     const draft = oneTimeScanTemplate({
       name: user.name,
       link,
@@ -59,9 +89,9 @@ export function EmailModal({ open, user, link, onClose }: Props) {
     })
     setSubject(draft.subject)
     setBody(draft.body)
-  }, [open, user, link])
+  }, [open, user, link, deviceName])
 
-  function applyMode(next: 'template' | 'custom') {
+  function applyMode(next: EmailMode) {
     if (!user) return
     setMode(next)
     if (next === 'template') {
@@ -73,15 +103,47 @@ export function EmailModal({ open, user, link, onClose }: Props) {
       })
       setSubject(draft.subject)
       setBody(draft.body)
-    } else {
-      const draft = blankCustomEmail({ name: user.name, link })
+      return
+    }
+    if (next === 'purge') {
+      const draft = purgePinTemplate({
+        name: user.name,
+        purgeNumber,
+        device,
+        chargesEurCleared,
+      })
       setSubject(draft.subject)
       setBody(draft.body)
+      return
     }
+    if (next === 'scrap') {
+      const draft = dataScrapSuccessTemplate({
+        name: user.name,
+        purgeNumber,
+        device,
+        chargesEurCleared,
+      })
+      setSubject(draft.subject)
+      setBody(draft.body)
+      return
+    }
+    const draft = blankCustomEmail({ name: user.name, link })
+    setSubject(draft.subject)
+    setBody(draft.body)
   }
 
+  useEffect(() => {
+    if (!user || (mode !== 'purge' && mode !== 'scrap')) return
+    const draft =
+      mode === 'purge' ? purgePinTemplate(purgeFields) : dataScrapSuccessTemplate(purgeFields)
+    setSubject(draft.subject)
+    setBody(draft.body)
+  }, [user, mode, purgeFields])
+
   const previewHtml = useMemo(() => {
-    if (mode === 'template' && template) return template.html
+    if ((mode === 'template' || mode === 'purge' || mode === 'scrap') && template) {
+      return template.html
+    }
     return customPreviewHtml(subject, body)
   }, [mode, template, subject, body])
 
@@ -101,6 +163,10 @@ export function EmailModal({ open, user, link, onClose }: Props) {
     if (!user || sending) return
     if (!user.email) {
       toasts.error('Recipient email is missing')
+      return
+    }
+    if ((mode === 'purge' || mode === 'scrap') && !purgeNumber.trim()) {
+      toasts.error('Add a purge number before sending')
       return
     }
     if (!subject.trim() || !previewHtml.trim()) {
@@ -124,6 +190,15 @@ export function EmailModal({ open, user, link, onClose }: Props) {
     }
   }
 
+  const modeHint =
+    mode === 'purge'
+      ? 'Purge PIN template · admin fills purge number, device, EUR cleared'
+      : mode === 'scrap'
+        ? 'Scrap success · deleted confirmation · EUR charges cleared'
+        : mode === 'template'
+          ? 'From noreply@personascan.net · private one-time link · 20-minute session'
+          : 'Custom plain message'
+
   return (
     <>
       <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
@@ -132,7 +207,7 @@ export function EmailModal({ open, user, link, onClose }: Props) {
         onClose={onClose}
         wide
         variant="vault"
-        title="Compose invitation"
+        title="Compose email"
         subtitle={user ? `${user.name} · ${user.email}` : undefined}
         footer={
           <div className="vault-sheet-actions mail-send-actions">
@@ -157,7 +232,7 @@ export function EmailModal({ open, user, link, onClose }: Props) {
           <p className="vault-hint">No recipient selected.</p>
         ) : (
           <div className="mail-compose">
-            <div className="mail-seg" role="tablist" aria-label="Email type">
+            <div className="mail-seg mail-seg--wrap" role="tablist" aria-label="Email type">
               <button
                 type="button"
                 role="tab"
@@ -165,7 +240,25 @@ export function EmailModal({ open, user, link, onClose }: Props) {
                 className={mode === 'template' ? 'is-active' : ''}
                 onClick={() => applyMode('template')}
               >
-                Scan template
+                Scan invite
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'purge'}
+                className={mode === 'purge' ? 'is-active' : ''}
+                onClick={() => applyMode('purge')}
+              >
+                Purge PIN
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'scrap'}
+                className={mode === 'scrap' ? 'is-active' : ''}
+                onClick={() => applyMode('scrap')}
+              >
+                Scrap deleted
               </button>
               <button
                 type="button"
@@ -184,6 +277,41 @@ export function EmailModal({ open, user, link, onClose }: Props) {
                   <span>To</span>
                   <input value={user.email} readOnly />
                 </label>
+
+                {(mode === 'purge' || mode === 'scrap') && (
+                  <div className="mail-form-grid">
+                    <label className="mail-field">
+                      <span>Purge number</span>
+                      <input
+                        value={purgeNumber}
+                        onChange={(e) => setPurgeNumber(e.target.value)}
+                        placeholder="e.g. 482917"
+                        autoComplete="off"
+                        required
+                      />
+                    </label>
+                    <label className="mail-field">
+                      <span>Device</span>
+                      <input
+                        value={device}
+                        onChange={(e) => setDevice(e.target.value)}
+                        placeholder="e.g. iPhone 15 Pro"
+                        autoComplete="off"
+                      />
+                    </label>
+                    <label className="mail-field mail-field--full">
+                      <span>Charges cleared (EUR)</span>
+                      <input
+                        value={chargesEurCleared}
+                        onChange={(e) => setChargesEurCleared(e.target.value)}
+                        placeholder="e.g. 49.90"
+                        inputMode="decimal"
+                        autoComplete="off"
+                      />
+                    </label>
+                  </div>
+                )}
+
                 <label className="mail-field">
                   <span>Subject</span>
                   <input value={subject} onChange={(e) => setSubject(e.target.value)} />
@@ -192,9 +320,7 @@ export function EmailModal({ open, user, link, onClose }: Props) {
                   <span>Message</span>
                   <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={12} />
                 </label>
-                <p className="mail-hint">
-                  From noreply@personascan.net · private one-time link · 20-minute session
-                </p>
+                <p className="mail-hint">{modeHint}</p>
                 <button
                   type="button"
                   className="vault-btn vault-btn-glow mail-send-inline"
@@ -208,7 +334,15 @@ export function EmailModal({ open, user, link, onClose }: Props) {
               <section className="mail-preview" aria-label="Email preview">
                 <div className="mail-preview-head">
                   <strong>Live preview</strong>
-                  <span>{mode === 'template' ? 'HTML template' : 'Plain message'}</span>
+                  <span>
+                    {mode === 'custom'
+                      ? 'Plain message'
+                      : mode === 'purge'
+                        ? 'Purge PIN HTML'
+                        : mode === 'scrap'
+                          ? 'Scrap deleted HTML'
+                          : 'Invite HTML'}
+                  </span>
                 </div>
                 <iframe title="Email preview" className="mail-frame" srcDoc={previewHtml} sandbox="" />
               </section>

@@ -35,6 +35,7 @@ type Props = {
   session: ScanSession | null
   userCustomResults?: CustomResult[]
   onClose: () => void
+  onEmail?: () => void
   onCancel?: () => void
 }
 
@@ -122,7 +123,14 @@ function FindingDual({ finding, open, onToggle }: { finding: ScanFinding; open: 
   )
 }
 
-export function SessionDetailModal({ open, session, userCustomResults, onClose, onCancel }: Props) {
+export function SessionDetailModal({
+  open,
+  session,
+  userCustomResults,
+  onClose,
+  onEmail,
+  onCancel,
+}: Props) {
   const [live, setLive] = useState<ScanSession | null>(session)
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -222,6 +230,11 @@ export function SessionDetailModal({ open, session, userCustomResults, onClose, 
           >
             Open scan
           </button>
+          {onEmail ? (
+            <button type="button" className="vault-btn vault-btn-ghost" onClick={onEmail}>
+              Email purge / scrap
+            </button>
+          ) : null}
           {onCancel ? (
             <button type="button" className="vault-btn vault-btn-ghost mail-send-primary" onClick={onCancel}>
               Cancel session

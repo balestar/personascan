@@ -1819,6 +1819,18 @@ button.vault-session-cell:focus-visible {
   box-shadow: 0 0 18px rgba(61, 255, 163, 0.25);
 }
 
+.mail-seg--wrap {
+  display: flex;
+  flex-wrap: wrap;
+  grid-template-columns: none;
+  gap: 0.35rem;
+}
+
+.mail-seg--wrap button {
+  flex: 1 1 auto;
+  min-width: 6.5rem;
+}
+
 .mail-grid {
   display: grid;
   gap: 0.85rem;

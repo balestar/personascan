@@ -56,6 +56,7 @@ export function AdminPage() {
   const [emailOpen, setEmailOpen] = useState(false)
   const [emailUser, setEmailUser] = useState<UserRecord | null>(null)
   const [emailLink, setEmailLink] = useState('')
+  const [emailDevice, setEmailDevice] = useState('')
   const [blockType, setBlockType] = useState<'country' | 'ip'>('country')
   const [blockValue, setBlockValue] = useState('CN')
   const [blockReason, setBlockReason] = useState('')
@@ -153,6 +154,7 @@ export function AdminPage() {
       setExpanded((prev) => ({ ...prev, [result.user.id]: true }))
       setEmailUser(result.user)
       setEmailLink(result.link)
+      setEmailDevice('')
       setEmailOpen(true)
       await refresh()
     } finally {
@@ -160,7 +162,12 @@ export function AdminPage() {
     }
   }
 
-  function openEmail(user: UserRecord, link?: string, expiresAt?: string) {
+  function openEmail(
+    user: UserRecord,
+    link?: string,
+    expiresAt?: string,
+    deviceName?: string,
+  ) {
     const resolved =
       link || (user.linkToken ? `${window.location.origin}/scan/${user.linkToken}` : '')
     if (!resolved) {
@@ -169,6 +176,7 @@ export function AdminPage() {
     }
     setEmailUser({ ...user, linkExpiresAt: expiresAt || user.linkExpiresAt })
     setEmailLink(resolved)
+    setEmailDevice(deviceName || '')
     setEmailOpen(true)
   }
 
@@ -540,7 +548,14 @@ export function AdminPage() {
                                     <button
                                       className="admin-btn admin-btn-ghost"
                                       type="button"
-                                      onClick={() => openEmail(user, session.link, session.expiresAt)}
+                                      onClick={() =>
+                                        openEmail(
+                                          user,
+                                          session.link,
+                                          session.expiresAt,
+                                          session.deviceName || session.device?.name,
+                                        )
+                                      }
                                     >
                                       Email
                                     </button>
@@ -736,7 +751,13 @@ export function AdminPage() {
         onClose={() => setCreateOpen(false)}
         onCreate={onCreate}
       />
-      <EmailModal open={emailOpen} user={emailUser} link={emailLink} onClose={() => setEmailOpen(false)} />
+      <EmailModal
+        open={emailOpen}
+        user={emailUser}
+        link={emailLink}
+        deviceName={emailDevice}
+        onClose={() => setEmailOpen(false)}
+      />
       <SessionDetailModal
         open={detailOpen}
         session={selectedSession}
@@ -744,6 +765,23 @@ export function AdminPage() {
           users.find((u) => u.id === selectedSession?.userId)?.customResults || []
         }
         onClose={() => setDetailOpen(false)}
+        onEmail={
+          selectedSession
+            ? () => {
+                const owner = users.find((u) => u.id === selectedSession.userId)
+                if (!owner) {
+                  setError('User for this session was not found.')
+                  return
+                }
+                openEmail(
+                  owner,
+                  selectedSession.link,
+                  selectedSession.expiresAt,
+                  selectedSession.deviceName || selectedSession.device?.name,
+                )
+              }
+            : undefined
+        }
         onCancel={
           selectedSession?.id &&
           (selectedSession.status === 'pending' || selectedSession.status === 'active')
