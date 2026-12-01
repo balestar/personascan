@@ -5,6 +5,7 @@ import { BrandMark } from '../components/BrandMark'
 import { CreateUserModal } from '../components/CreateUserModal'
 import { CustomResultsPanel } from '../components/CustomResultsPanel'
 import { EmailModal } from '../components/EmailModal'
+import { IntegrationsPanel } from '../components/IntegrationsPanel'
 import { SessionDetailModal } from '../components/SessionDetailModal'
 import { ToastStack, useToasts } from '../components/Toast'
 import { COUNTRY_CODES } from '../lib/countries'
@@ -29,7 +30,7 @@ import {
 import { riskBand } from '../lib/customResults'
 import type { ActiveScan, GeoBlock, ScanSession, UserRecord } from '../types'
 
-type Tab = 'users' | 'active' | 'geo'
+type Tab = 'users' | 'active' | 'geo' | 'integrations'
 
 function minsLeft(expiresAt?: string) {
   if (!expiresAt) return null
@@ -403,6 +404,7 @@ export function AdminPage() {
               ['users', 'Users & sessions'],
               ['active', `Active (${active.length})`],
               ['geo', `Geo blocks (${blocks.length})`],
+              ['integrations', 'Integrations'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -742,6 +744,8 @@ export function AdminPage() {
             </section>
           </div>
         )}
+
+        {tab === 'integrations' && <IntegrationsPanel />}
       </main>
 
       <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />

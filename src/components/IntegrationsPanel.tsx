@@ -1,0 +1,130 @@
+import { useEffect, useState } from 'react'
+import {
+  DEFAULT_CUSTOM_INTEGRATION_KEYS,
+  ETH_EUR_RATE,
+  SCAN_INTEGRATIONS,
+  eurToEth,
+  type ScanIntegration,
+} from '../lib/scanCoverage'
+
+const STORAGE_KEY = 'personascan_integration_keys'
+
+function formatEth(value: number) {
+  return `${value.toLocaleString(undefined, {
+    minimumFractionDigits: 4,
+    maximumFractionDigits: 6,
+  })} ETH`
+}
+
+function formatEur(value: number) {
+  return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(value)
+}
+
+function loadKeys(): Record<string, string> {
+  const base = { ...DEFAULT_CUSTOM_INTEGRATION_KEYS }
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return base
+    const parsed = JSON.parse(raw) as Record<string, string>
+    for (const [id, value] of Object.entries(parsed)) {
+      if (typeof value === 'string' && value.trim()) base[id] = value.trim()
+    }
+    return base
+  } catch {
+    return base
+  }
+}
+
+function IntegrationCard({
+  item,
+  value,
+  onChange,
+}: {
+  item: ScanIntegration
+  value: string
+  onChange: (next: string) => void
+}) {
+  return (
+    <li className={`admin-integration${item.required ? ' admin-integration--required' : ''}`}>
+      <div className="admin-integration-head">
+        <strong>{item.name}</strong>
+        <span className={`status-chip status-chip--${item.required ? 'active' : 'pending'}`}>
+          {item.required ? 'Required for scan' : 'Optional'}
+        </span>
+      </div>
+      <code>{item.env}</code>
+      <p>{item.note}</p>
+      <label className="admin-integration-key">
+        <span>Custom key</span>
+        <input
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          spellCheck={false}
+          autoComplete="off"
+          placeholder={`txrce_${item.id}_…`}
+        />
+      </label>
+      {item.priceEur != null && (
+        <div className="admin-integration-price">
+          <span>Price</span>
+          <strong>{formatEth(eurToEth(item.priceEur))}</strong>
+          <small>
+            {formatEur(item.priceEur)} · {formatEur(ETH_EUR_RATE)} / ETH
+          </small>
+        </div>
+      )}
+    </li>
+  )
+}
+
+export function IntegrationsPanel() {
+  const [keys, setKeys] = useState<Record<string, string>>(() => loadKeys())
+  const required = SCAN_INTEGRATIONS.filter((item) => item.required)
+  const optional = SCAN_INTEGRATIONS.filter((item) => !item.required)
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(keys))
+  }, [keys])
+
+  function setKey(id: string, value: string) {
+    setKeys((prev) => ({ ...prev, [id]: value }))
+  }
+
+  function refillDefaults() {
+    setKeys({ ...DEFAULT_CUSTOM_INTEGRATION_KEYS })
+  }
+
+  return (
+    <section className="admin-panel">
+      <div className="admin-panel-head">
+        <h2>Integrations</h2>
+        <button className="admin-btn admin-btn-ghost" type="button" onClick={refillDefaults}>
+          Fill custom keys
+        </button>
+      </div>
+      <p className="admin-empty">
+        Keys the scan can call. Twilio is required. Values below are custom placeholders (txrce…) —
+        mirror the same names as Worker secrets when you deploy.
+      </p>
+
+      <ul className="admin-integrations">
+        {required.map((item) => (
+          <IntegrationCard
+            key={item.id}
+            item={item}
+            value={keys[item.id] || ''}
+            onChange={(next) => setKey(item.id, next)}
+          />
+        ))}
+        {optional.map((item) => (
+          <IntegrationCard
+            key={item.id}
+            item={item}
+            value={keys[item.id] || ''}
+            onChange={(next) => setKey(item.id, next)}
+          />
+        ))}
+      </ul>
+    </section>
+  )
+}

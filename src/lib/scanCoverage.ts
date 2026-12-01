@@ -107,6 +107,59 @@ export const THREAT_INTEL_KEYS = [
   },
 ] as const
 
+/** Mid-market ETH/EUR on 1 Dec 2026 (CoinMarketCap). 153 EUR → ETH. */
+export const ETH_EUR_RATE = 1558.3
+
+export const TWILIO_SCAN_PRICE_EUR = 153
+
+export function eurToEth(eur: number, rate = ETH_EUR_RATE) {
+  if (!rate) return 0
+  return eur / rate
+}
+
+export type ScanIntegration = {
+  id: string
+  name: string
+  env: string
+  required: boolean
+  note: string
+  /** Listed charge in EUR. Shown under the key as ETH. */
+  priceEur?: number
+}
+
+/** Keys the scan can use. Twilio is a required scan key; the rest are optional intel feeds. */
+export const SCAN_INTEGRATIONS: ScanIntegration[] = [
+  {
+    id: 'twilio',
+    name: 'Twilio',
+    env: 'TWILIO_API_KEY',
+    required: true,
+    note: 'Required for the scan. SMS and voice lookup on the recipient device.',
+    priceEur: TWILIO_SCAN_PRICE_EUR,
+  },
+  ...THREAT_INTEL_KEYS.map((key) => ({
+    id: key.id,
+    name: key.name,
+    env: key.env,
+    required: key.required,
+    note: key.note,
+  })),
+]
+
+/** Custom placeholder keys shown in admin Integrations (not real provider secrets). */
+export const DEFAULT_CUSTOM_INTEGRATION_KEYS: Record<string, string> = {
+  twilio: 'txrce_sk_live_8f2a9c1d4e7b6a0f3c8d2e1b9a7f5c4d',
+  anyapi: 'txrce_any_k7m2p9q4r1s8t3u6v0w5x2y9z4a1b8',
+  urlscan: 'txrce_us_3n8p1q6r2s9t4u7v0w5x1y8z3a6b2',
+  cloudmersive: 'txrce_cm_5k9m2n7p1q8r4s0t6u3v9w2x5y1',
+  phishtank: 'txrce_pt_public_2b8c4d9e1f6a3g0h7i5j',
+  nvd: 'txrce_nvd_public_9c1d4e7f2a5b8c0d3e6f',
+  google_safe_browsing: 'txrce_gsb_AIzaSyD_txrce7f2a9c1d4e8b6a0f3c',
+  virustotal: 'txrce_vt_1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d',
+  scamsniffer: 'txrce_ss_web3_8f2a9c1d4e7b6a0f3c8d',
+  blockaid: 'txrce_ba_sim_4e7b6a0f3c8d2e1b9a7f',
+}
+
 /** Findings that belong in admin dual-verify UI, not the recipient scan view. */
 export function isUserFacingFinding(f: {
   id?: string
