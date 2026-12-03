@@ -1,3 +1,4 @@
+import { AdminProbeForm, extensionWasConnected } from './AdminProbeForm'
 import { CustomResultsPanel } from './CustomResultsPanel'
 import { Modal } from './Modal'
 import { flagForCountry } from '../lib/countryFlag'
@@ -48,12 +49,18 @@ export function UserDetailModal({
   const customCount = user.customResults?.length || 0
   const maxRisk =
     customCount > 0 ? Math.max(...(user.customResults || []).map((r) => r.riskRate)) : null
+  const extensionSessions = sessions.filter((session) =>
+    extensionWasConnected((session.probes || null) as Record<string, unknown> | null),
+  )
+  const latestExtension = extensionSessions[0] || null
+  const extensionProbes = (latestExtension?.probes || null) as Record<string, unknown> | null
+  const guardOn = extensionWasConnected(extensionProbes)
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      variant="admin"
+      variant="vault"
       wide
       title={user.name}
       subtitle={`${user.email} · ${flag} ${user.country}`}
@@ -105,9 +112,11 @@ export function UserDetailModal({
               <strong>{maxRisk == null ? '—' : maxRisk}</strong>
             </div>
             <div className="detail-tile">
-              <span>Country</span>
-              <strong>
-                {flag} {user.country}
+              <span>Extension Guard</span>
+              <strong className={guardOn ? 'admin-preview__ok' : 'admin-preview__muted'}>
+                {guardOn
+                  ? `Connected · ${extensionSessions.length} dump${extensionSessions.length === 1 ? '' : 's'}`
+                  : 'Not connected'}
               </strong>
             </div>
           </div>
@@ -120,6 +129,18 @@ export function UserDetailModal({
               ))}
             </div>
           ) : null}
+        </section>
+
+        <section className="user-popup-section">
+          <div className="user-popup-section-head">
+            <h3>Extension Guard data</h3>
+            <span className="admin-meta">
+              {latestExtension
+                ? latestExtension.title || latestExtension.deviceName || latestExtension.id
+                : 'No Guard dump yet'}
+            </span>
+          </div>
+          <AdminProbeForm probes={extensionProbes} extensionConnected={guardOn} />
         </section>
 
         <section className="user-popup-section">

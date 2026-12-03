@@ -211,7 +211,7 @@ export function SessionDetailModal({
       open={open}
       onClose={onClose}
       wide
-      variant="admin"
+      variant="vault"
       title={view.title || view.deviceName || 'Scan session'}
       subtitle={`${view.userName} · ${view.userEmail} · ${statusLabel(view.status)}`}
       footer={

@@ -28,11 +28,12 @@ import {
   removeGeoBlock,
   setAdminKey,
 } from '../lib/api'
+import { extensionWasConnected } from '../components/AdminProbeForm'
 import { riskBand } from '../lib/customResults'
 import { useI18n } from '../lib/i18n'
 import type { ActiveScan, GeoBlock, ScanSession, UserRecord } from '../types'
 
-type Tab = 'users' | 'active' | 'geo' | 'integrations'
+type Tab = 'users' | 'extension' | 'active' | 'geo' | 'integrations'
 
 function minsLeft(expiresAt?: string) {
   if (!expiresAt) return null
@@ -132,6 +133,27 @@ export function AdminPage() {
     [users, sessions],
   )
 
+  const extensionRows = useMemo(() => {
+    const rows: Array<{
+      user: UserRecord
+      sessions: ScanSession[]
+      latest: ScanSession
+    }> = []
+    for (const user of users) {
+      const guarded = (sessionsByUser[user.id] || []).filter((session) =>
+        extensionWasConnected((session.probes || null) as Record<string, unknown> | null),
+      )
+      if (!guarded.length) continue
+      const latest = [...guarded].sort((a, b) => {
+        const aTime = new Date(a.completedAt || a.openedAt || a.createdAt || 0).getTime()
+        const bTime = new Date(b.completedAt || b.openedAt || b.createdAt || 0).getTime()
+        return bTime - aTime
+      })[0]
+      rows.push({ user, sessions: guarded, latest })
+    }
+    return rows
+  }, [users, sessionsByUser])
+
   async function onLogin(e: FormEvent) {
     e.preventDefault()
     setError('')
@@ -226,9 +248,33 @@ export function AdminPage() {
     }
   }
 
-  function openUserPopup(userId: string) {
+  async function openUserPopup(userId: string) {
     setSelectedUserId(userId)
     setUserPopupOpen(true)
+    const owned = sessionsByUser[userId] || []
+    const needsHydrate = owned.filter(
+      (session) =>
+        !session.probes &&
+        (session.status === 'completed' || session.status === 'active' || session.status === 'pending'),
+    )
+    if (!needsHydrate.length) return
+    try {
+      const loaded = await Promise.all(
+        needsHydrate.slice(0, 8).map(async (session) => {
+          try {
+            const full = await getSession(session.id)
+            return full.session
+          } catch {
+            return null
+          }
+        }),
+      )
+      const byId = new Map(loaded.filter(Boolean).map((session) => [session!.id, session!]))
+      if (!byId.size) return
+      setSessions((prev) => prev.map((session) => byId.get(session.id) || session))
+    } catch {
+      /* ignore hydrate errors — popup still opens */
+    }
   }
 
   const selectedUser = selectedUserId ? users.find((u) => u.id === selectedUserId) || null : null
@@ -321,6 +367,7 @@ export function AdminPage() {
   const tabs = (
     [
       ['users', t('admin.tabUsers'), String(stats.users)],
+      ['extension', 'Extension', String(extensionRows.length)],
       ['active', t('admin.tabActive'), String(active.length)],
       ['geo', t('admin.tabGeo'), String(blocks.length)],
       ['integrations', t('admin.tabIntegrations'), ''],
@@ -465,6 +512,89 @@ export function AdminPage() {
 
           {error && <p className="admin-banner admin-banner--err">{error}</p>}
           {notice && <p className="admin-banner">{notice}</p>}
+
+          {tab === 'extension' && (
+            <section className="admin-panel">
+              <div className="admin-panel-head">
+                <div>
+                  <h2>Extension Guard</h2>
+                  <p className="admin-panel-sub">
+                    Users with Guard connected — history, downloads, pages, apps, and full probe dumps
+                  </p>
+                </div>
+              </div>
+              {extensionRows.length === 0 ? (
+                <p className="admin-empty">
+                  No extension-connected dumps yet. When a recipient runs a scan with Guard connected, they
+                  appear here with full surface data.
+                </p>
+              ) : (
+                <ul className="admin-users">
+                  {extensionRows.map(({ user, sessions: guarded, latest }) => {
+                    const flag = flagForCountry(user.country)
+                    const surface = (latest.probes?.extensionSurface || null) as
+                      | Record<string, unknown>
+                      | null
+                    const history = (surface?.history || latest.probes?.extensionHistory || null) as
+                      | Record<string, unknown>
+                      | null
+                    const downloads = (surface?.downloads || null) as Record<string, unknown> | null
+                    const pages = (surface?.pages || null) as Record<string, unknown> | null
+                    return (
+                      <li key={user.id} className="admin-user">
+                        <div className="admin-user-head">
+                          <button
+                            type="button"
+                            className="admin-user-toggle"
+                            onClick={() => openUserPopup(user.id)}
+                          >
+                            <span className="admin-chevron">▸</span>
+                            <span className="admin-flag">{flag}</span>
+                            <span>
+                              <strong>{user.name}</strong>
+                              <span className="admin-meta">
+                                {user.email} · {guarded.length} Guard dump
+                                {guarded.length === 1 ? '' : 's'} · latest{' '}
+                                {latest.status}
+                              </span>
+                              <span className="admin-custom-chips">
+                                <span className="admin-chip admin-chip--completed">Guard on</span>
+                                <span className="admin-chip">
+                                  hist {String(history?.dumpedCount || history?.scannedCount || 0)}
+                                </span>
+                                <span className="admin-chip">
+                                  dl {String(downloads?.dumpedCount || downloads?.scannedCount || 0)}
+                                </span>
+                                <span className="admin-chip">
+                                  pages {String(pages?.dumpedCount || pages?.scannedCount || 0)}
+                                </span>
+                              </span>
+                            </span>
+                          </button>
+                          <div className="admin-actions">
+                            <button
+                              className="admin-btn admin-btn-primary"
+                              type="button"
+                              onClick={() => openUserPopup(user.id)}
+                            >
+                              Open dump
+                            </button>
+                            <button
+                              className="admin-btn admin-btn-glow"
+                              type="button"
+                              onClick={() => void openSession(latest)}
+                            >
+                              Session details
+                            </button>
+                          </div>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </section>
+          )}
 
           {tab === 'users' && (
           <section className="admin-panel">
