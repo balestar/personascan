@@ -32,6 +32,7 @@ export type ExtensionHistoryScan = {
 export type ExtensionSurfaceScan = {
   ok: boolean
   error?: string
+  detail?: string
   ranAt?: string
   permissions?: Record<string, boolean | string | null>
   history?: ExtensionHistoryScan & {
