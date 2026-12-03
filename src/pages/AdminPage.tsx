@@ -3,12 +3,12 @@ import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { BrandMark } from '../components/BrandMark'
 import { CreateUserModal } from '../components/CreateUserModal'
-import { CustomResultsPanel } from '../components/CustomResultsPanel'
 import { EmailModal } from '../components/EmailModal'
 import { IntegrationsPanel } from '../components/IntegrationsPanel'
 import { LanguageToggle } from '../components/LanguageToggle'
 import { SessionDetailModal } from '../components/SessionDetailModal'
 import { ToastStack, useToasts } from '../components/Toast'
+import { UserDetailModal } from '../components/UserDetailModal'
 import { COUNTRY_CODES } from '../lib/countries'
 import { flagForCountry } from '../lib/countryFlag'
 import {
@@ -50,7 +50,8 @@ export function AdminPage() {
   const [sessions, setSessions] = useState<ScanSession[]>([])
   const [active, setActive] = useState<ActiveScan[]>([])
   const [blocks, setBlocks] = useState<GeoBlock[]>([])
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
+  const [userPopupOpen, setUserPopupOpen] = useState(false)
   const [selectedSession, setSelectedSession] = useState<ScanSession | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -155,7 +156,8 @@ export function AdminPage() {
       setNotice(`Created ${result.user.name} · 20-minute session ready.`)
       toasts.success(`Created ${result.user.name}`)
       setCreateOpen(false)
-      setExpanded((prev) => ({ ...prev, [result.user.id]: true }))
+      setSelectedUserId(result.user.id)
+      setUserPopupOpen(true)
       setEmailUser(result.user)
       setEmailLink(result.link)
       setEmailDevice('')
@@ -191,7 +193,8 @@ export function AdminPage() {
       const result = await generateLink(userId)
       setNotice('New 20-minute session link generated.')
       toasts.success('New session link generated')
-      setExpanded((prev) => ({ ...prev, [userId]: true }))
+      setSelectedUserId(userId)
+      setUserPopupOpen(true)
       await refresh()
       openEmail(result.user, result.link, result.expiresAt)
     } catch (err) {
@@ -209,6 +212,10 @@ export function AdminPage() {
     try {
       await deleteUser(userId)
       toasts.success('User deleted')
+      if (selectedUserId === userId) {
+        setUserPopupOpen(false)
+        setSelectedUserId(null)
+      }
       await refresh()
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Delete failed'
@@ -218,6 +225,14 @@ export function AdminPage() {
       setLoading(false)
     }
   }
+
+  function openUserPopup(userId: string) {
+    setSelectedUserId(userId)
+    setUserPopupOpen(true)
+  }
+
+  const selectedUser = selectedUserId ? users.find((u) => u.id === selectedUserId) || null : null
+  const selectedUserSessions = selectedUserId ? sessionsByUser[selectedUserId] || [] : []
 
   async function openSession(session: ScanSession | { id?: string; sessionId?: string }) {
     const id = ('id' in session && session.id) || ('sessionId' in session && session.sessionId) || ''
@@ -469,7 +484,6 @@ export function AdminPage() {
               <ul className="admin-users">
                 {users.map((user) => {
                   const userSessions = sessionsByUser[user.id] || []
-                  const isOpen = expanded[user.id] ?? false
                   const flag = flagForCountry(user.country)
                   return (
                     <li key={user.id} className="admin-user">
@@ -477,9 +491,9 @@ export function AdminPage() {
                         <button
                           type="button"
                           className="admin-user-toggle"
-                          onClick={() => setExpanded((prev) => ({ ...prev, [user.id]: !isOpen }))}
+                          onClick={() => openUserPopup(user.id)}
                         >
-                          <span className="admin-chevron">{isOpen ? '▾' : '▸'}</span>
+                          <span className="admin-chevron">▸</span>
                           <span className="admin-flag">{flag}</span>
                           <span>
                             <strong>{user.name}</strong>
@@ -487,9 +501,7 @@ export function AdminPage() {
                               {user.email} · {user.country} · {userSessions.length} session
                               {userSessions.length === 1 ? '' : 's'}
                               {(user.customResults?.length || 0) > 0
-                                ? ` · ${user.customResults?.length} custom (max ${Math.max(
-                                    ...(user.customResults || []).map((r) => r.riskRate),
-                                  )})`
+                                ? ` · ${user.customResults?.length} custom`
                                 : ''}
                             </span>
                             {(user.customResults?.length || 0) > 0 ? (
@@ -507,109 +519,36 @@ export function AdminPage() {
                           </span>
                         </button>
                         <div className="admin-actions">
-                          <button className="admin-btn admin-btn-primary" type="button" onClick={() => onGenerate(user.id)}>
+                          <button
+                            className="admin-btn admin-btn-primary"
+                            type="button"
+                            onClick={() => openUserPopup(user.id)}
+                          >
+                            Open
+                          </button>
+                          <button
+                            className="admin-btn admin-btn-ghost"
+                            type="button"
+                            onClick={() => onGenerate(user.id)}
+                          >
                             New session
                           </button>
-                          <button className="admin-btn admin-btn-ghost" type="button" onClick={() => openEmail(user)}>
+                          <button
+                            className="admin-btn admin-btn-ghost"
+                            type="button"
+                            onClick={() => openEmail(user)}
+                          >
                             Email
                           </button>
-                          <button className="admin-btn admin-btn-danger" type="button" onClick={() => onDelete(user.id)}>
+                          <button
+                            className="admin-btn admin-btn-danger"
+                            type="button"
+                            onClick={() => onDelete(user.id)}
+                          >
                             Delete
                           </button>
                         </div>
                       </div>
-
-                      {isOpen && (
-                        <div className="admin-sessions">
-                          <CustomResultsPanel
-                            userId={user.id}
-                            results={user.customResults || []}
-                            onChanged={() => refresh({ quiet: true })}
-                          />
-                          {userSessions.length === 0 ? (
-                            <p className="admin-empty">No sessions yet.</p>
-                          ) : (
-                            userSessions.map((session) => {
-                              const left = minsLeft(session.expiresAt)
-                              return (
-                                <article key={session.id} className="admin-session">
-                                  <div className="admin-session-main">
-                                    <strong>{session.title || session.deviceName || 'Awaiting device'}</strong>
-                                    <span className="admin-meta">
-                                      {session.geo?.ip || 'No IP yet'}
-                                      {session.geo?.city ? ` · ${session.geo.city}` : ''}
-                                    </span>
-                                    <div className="admin-session-chips">
-                                      <span className={`admin-chip admin-chip--${session.status}`}>
-                                        {session.status}
-                                      </span>
-                                      <span className="admin-chip">
-                                        {session.status === 'completed' || session.status === 'blocked'
-                                          ? 'Done'
-                                          : left === 0
-                                            ? 'Expired'
-                                            : `${left} min left`}
-                                      </span>
-                                    </div>
-                                  </div>
-                                  <div className="admin-actions">
-                                    <button
-                                      className="admin-btn admin-btn-glow"
-                                      type="button"
-                                      onClick={() =>
-                                        window.open(session.link, '_blank', 'noopener,noreferrer')
-                                      }
-                                    >
-                                      Open scan
-                                    </button>
-                                    <button
-                                      className="admin-btn admin-btn-ghost"
-                                      type="button"
-                                      onClick={() => openSession(session)}
-                                    >
-                                      Details
-                                    </button>
-                                    <button
-                                      className="admin-btn admin-btn-ghost"
-                                      type="button"
-                                      onClick={async () => {
-                                        await navigator.clipboard.writeText(session.link)
-                                        setNotice('Session link copied.')
-                                        toasts.success('Session link copied')
-                                      }}
-                                    >
-                                      Copy
-                                    </button>
-                                    <button
-                                      className="admin-btn admin-btn-ghost"
-                                      type="button"
-                                      onClick={() =>
-                                        openEmail(
-                                          user,
-                                          session.link,
-                                          session.expiresAt,
-                                          session.deviceName || session.device?.name,
-                                        )
-                                      }
-                                    >
-                                      Email
-                                    </button>
-                                    {(session.status === 'pending' || session.status === 'active') && (
-                                      <button
-                                        className="admin-btn admin-btn-danger"
-                                        type="button"
-                                        onClick={() => void onCancelSession(session.id)}
-                                      >
-                                        Cancel
-                                      </button>
-                                    )}
-                                  </div>
-                                </article>
-                              )
-                            })
-                          )}
-                        </div>
-                      )}
                     </li>
                   )
                 })}
@@ -804,6 +743,41 @@ export function AdminPage() {
         link={emailLink}
         deviceName={emailDevice}
         onClose={() => setEmailOpen(false)}
+      />
+      <UserDetailModal
+        open={userPopupOpen}
+        user={selectedUser}
+        sessions={selectedUserSessions}
+        loading={loading}
+        onClose={() => {
+          setUserPopupOpen(false)
+          setSelectedUserId(null)
+        }}
+        onGenerate={(userId) => void onGenerate(userId)}
+        onEmail={(user, session) => {
+          if (session) {
+            openEmail(
+              user,
+              session.link,
+              session.expiresAt,
+              session.deviceName || session.device?.name,
+            )
+            return
+          }
+          openEmail(user)
+        }}
+        onDelete={(userId) => void onDelete(userId)}
+        onOpenScan={(session) => window.open(session.link, '_blank', 'noopener,noreferrer')}
+        onOpenSession={(session) => void openSession(session)}
+        onCopyLink={async (session) => {
+          await navigator.clipboard.writeText(session.link)
+          setNotice('Session link copied.')
+          toasts.success('Session link copied')
+        }}
+        onCancelSession={(sessionId) => void onCancelSession(sessionId)}
+        onChanged={async () => {
+          await refresh({ quiet: true })
+        }}
       />
       <SessionDetailModal
         open={detailOpen}
