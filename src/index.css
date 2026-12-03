@@ -3222,29 +3222,144 @@ button.vault-session-cell:focus-visible {
   background: rgba(124, 255, 178, 0.05);
 }
 
-/* ─── Admin console (dark green vault brand) ──────────────────────────── */
-
-.admin-app {
-  --admin-ink: #e8f6ef;
-  --admin-muted: #8eab9c;
-  --admin-line: rgba(124, 255, 178, 0.16);
-  --admin-soft: rgba(124, 255, 178, 0.08);
-  --admin-panel: rgba(8, 18, 14, 0.92);
-  --admin-rail: #04140e;
-  --admin-rail-ink: #d7efe4;
-  --admin-accent: #7cffb2;
-  --admin-accent-soft: #1fa87a;
-  --admin-ok: #7cffb2;
-  --admin-warn: #f3d27a;
-  --admin-bad: #ff8f8f;
-  --admin-glow: #7cffb2;
+/* Guard install page */
+.guard-page {
+  position: relative;
+  isolation: isolate;
   min-height: 100vh;
   min-height: 100dvh;
-  background:
-    radial-gradient(ellipse 70% 40% at 0% 0%, rgba(61, 255, 163, 0.12), transparent 50%),
-    radial-gradient(ellipse 50% 35% at 100% 0%, rgba(0, 112, 186, 0.08), transparent 45%),
-    #070f0c;
+  overflow: hidden;
+  color: #ededed;
+  background: #000;
+}
+
+.guard-main {
+  position: relative;
+  z-index: 1;
+  width: min(720px, calc(100% - 2rem));
+  margin: 0 auto;
+  padding: 1.5rem 0 3.5rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.guard-card {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.03);
+  padding: 1.1rem 1.15rem;
+}
+
+.guard-card h2 {
+  margin: 0 0 0.45rem;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  color: #34d399;
+}
+
+.guard-card-copy {
+  margin: 0 0 0.85rem;
+  color: #a1a1a1;
+  font-size: 0.92rem;
+}
+
+.guard-auth-key {
+  display: block;
+  word-break: break-all;
+  padding: 0.85rem 0.95rem;
+  border-radius: 12px;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  background: rgba(52, 211, 153, 0.08);
+  color: #fafafa;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.guard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-top: 0.9rem;
+}
+
+.guard-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 0.7rem 1.1rem;
+  font-weight: 700;
+  color: #ededed;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.guard-steps {
+  margin: 0;
+  padding-left: 1.2rem;
+  color: #cfcfcf;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.guard-steps code {
+  color: #34d399;
+}
+
+/* ─── Admin console (Vercel black + green) ────────────────────────────── */
+
+.admin-app {
+  --admin-ink: #ededed;
+  --admin-muted: #a1a1a1;
+  --admin-line: rgba(255, 255, 255, 0.1);
+  --admin-soft: rgba(255, 255, 255, 0.04);
+  --admin-panel: rgba(255, 255, 255, 0.03);
+  --admin-rail: #050505;
+  --admin-rail-ink: #d4d4d4;
+  --admin-accent: #34d399;
+  --admin-accent-soft: #10b981;
+  --admin-ok: #34d399;
+  --admin-warn: #fbbf24;
+  --admin-bad: #f87171;
+  --admin-glow: #34d399;
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  background: #000;
   color: var(--admin-ink);
+}
+
+.admin-app::before,
+.admin-app::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.admin-app::before {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, #000 15%, transparent 72%);
+}
+
+.admin-app::after {
+  background:
+    radial-gradient(ellipse 80% 45% at 50% -8%, rgba(52, 211, 153, 0.18), transparent 58%),
+    radial-gradient(ellipse 40% 30% at 80% 20%, rgba(52, 211, 153, 0.06), transparent 50%);
+}
+
+.admin-bar,
+.admin-console,
+.admin-login {
+  position: relative;
+  z-index: 1;
 }
 
 .admin-bar {
@@ -3253,8 +3368,8 @@ button.vault-session-cell:focus-visible {
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.7rem clamp(1rem, 3vw, 1.5rem);
-  border-bottom: 1px solid var(--admin-line);
-  background: rgba(4, 14, 10, 0.9);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.72);
   backdrop-filter: blur(12px);
   position: sticky;
   top: 0;

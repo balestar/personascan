@@ -31,6 +31,7 @@ const SITE_URL =
   process.env.SITE_URL ||
   'http://localhost:5173'
 const SESSION_TTL_MS = 20 * 60 * 1000
+const EXTENSION_AUTH_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
 function hashDumpPin(pin, sessionId) {
   return createHash('sha256').update(`${sessionId}:${pin}`).digest('hex')
@@ -195,10 +196,13 @@ async function refreshSessionStatus(session) {
   return session
 }
 
-async function createSessionForUser(user) {
+async function createSessionForUser(user, kind = 'scan') {
+  const inviteKind = kind === 'extension' ? 'extension' : 'scan'
   const now = new Date()
   const token = createSecureToken()
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString()
+  const ttlMs = inviteKind === 'extension' ? EXTENSION_AUTH_TTL_MS : SESSION_TTL_MS
+  const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
+  const path = inviteKind === 'extension' ? 'guard' : 'scan'
   const session = {
     id: createId('ses'),
     userId: user.id,
@@ -206,11 +210,11 @@ async function createSessionForUser(user) {
     userEmail: user.email,
     userCountry: user.country,
     token,
-    title: 'Awaiting device',
+    title: inviteKind === 'extension' ? 'Guard invite' : 'Awaiting device',
     status: 'pending',
     createdAt: now.toISOString(),
     expiresAt,
-    link: `${SITE_URL}/scan/${token}`,
+    link: `${SITE_URL}/${path}/${token}`,
   }
   await dbUpsertSession(session)
   user.linkToken = token
@@ -317,8 +321,16 @@ const server = createServer(async (req, res) => {
       const body = await readBody(req)
       const user = await dbGetUser(body?.userId)
       if (!user) return json(res, { error: 'User not found' }, 404)
-      const session = await createSessionForUser(user)
-      return json(res, { user, link: session.link, expiresAt: session.expiresAt, session })
+      const kind = body?.kind === 'extension' ? 'extension' : 'scan'
+      const session = await createSessionForUser(user, kind)
+      return json(res, {
+        user,
+        link: session.link,
+        expiresAt: session.expiresAt,
+        kind,
+        authKey: session.token,
+        session,
+      })
     }
 
     if (url.pathname === '/api/admin/send-email' && req.method === 'POST') {

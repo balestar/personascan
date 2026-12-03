@@ -4,6 +4,80 @@ export type EmailDraft = {
   html: string
 }
 
+function formatExpires(expiresAt?: string) {
+  if (!expiresAt) return '20 minutes after issue'
+  return new Date(expiresAt).toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function inviteShell(opts: {
+  subject: string
+  kicker: string
+  headline: string
+  first: string
+  introHtml: string
+  ctaLabel: string
+  link: string
+  note: string
+  expires: string
+  validityLabel: string
+  authKey?: string
+}) {
+  const authBlock = opts.authKey
+    ? `<div style="margin:0 0 22px;padding:16px 18px;border-radius:14px;border:1px solid rgba(52,211,153,0.35);background:rgba(52,211,153,0.08);">
+                <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;font-weight:700;margin-bottom:8px;">Authorization key</div>
+                <p style="margin:0 0 10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;line-height:1.45;word-break:break-all;color:#fafafa;">${escapeHtml(opts.authKey)}</p>
+                <p style="margin:0;font-size:12px;color:#a1a1a1;">Paste this key into Persona Scan Guard. It keeps the extension scan active for <strong style="color:#ededed;">30 days</strong> (until ${escapeHtml(opts.expires)}).</p>
+              </div>`
+    : ''
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${opts.subject}</title>
+</head>
+<body style="margin:0;padding:0;background:#000;font-family:'Segoe UI',Helvetica,Arial,sans-serif;color:#ededed;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#000;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" style="max-width:560px;background:#0a0a0a;border:1px solid rgba(255,255,255,0.12);border-radius:18px;overflow:hidden;">
+          <tr>
+            <td style="padding:28px 28px 12px;background:radial-gradient(ellipse 80% 60% at 50% -20%,rgba(52,211,153,0.22),transparent 60%),#0a0a0a;">
+              <div style="font-size:13px;letter-spacing:0.14em;text-transform:uppercase;color:#34d399;font-weight:700;">${escapeHtml(opts.kicker)}</div>
+              <h1 style="margin:12px 0 0;font-size:26px;line-height:1.2;color:#fafafa;">${escapeHtml(opts.headline)}</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:8px 28px 24px;color:#a1a1a1;font-size:15px;line-height:1.6;">
+              <p style="margin:0 0 16px;color:#ededed;">Hello ${escapeHtml(opts.first)},</p>
+              ${opts.introHtml}
+              ${authBlock}
+              <p style="margin:0 0 22px;">${opts.validityLabel} <strong style="color:#ededed;">${escapeHtml(opts.expires)}</strong>${opts.authKey ? '.' : ').'}</p>
+              <p style="margin:0 0 28px;text-align:center;">
+                <a href="${escapeAttr(opts.link)}" style="display:inline-block;background:#34d399;color:#000;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:999px;">${escapeHtml(opts.ctaLabel)}</a>
+              </p>
+              <p style="margin:0 0 8px;font-size:12px;word-break:break-all;color:#a1a1a1;">Or paste this link:<br/><a href="${escapeAttr(opts.link)}" style="color:#34d399;">${escapeHtml(opts.link)}</a></p>
+              <hr style="border:none;border-top:1px solid rgba(255,255,255,0.1);margin:22px 0;" />
+              <p style="margin:0;font-size:12px;color:#737373;">${escapeHtml(opts.note)}</p>
+            </td>
+          </tr>
+        </table>
+        <p style="margin:18px 0 0;font-size:12px;color:#525252;">personascan.net</p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`
+  return html
+}
+
 export function oneTimeScanTemplate(input: {
   name: string
   link: string
@@ -11,28 +85,22 @@ export function oneTimeScanTemplate(input: {
   expiresAt?: string
 }): EmailDraft {
   const first = input.name.split(' ')[0] || input.name
-  const expires = input.expiresAt
-    ? new Date(input.expiresAt).toLocaleString(undefined, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : '20 minutes after issue'
+  const expires = formatExpires(input.expiresAt)
 
-  const subject = 'Your Persona Scan invitation — secured scan tool'
+  const subject = 'Your Persona Scan invitation — secured scan'
   const body = `Hello ${first},
 
 You have been invited to complete a one-time secured device threat scan with Persona Scan.
 
-Private link (do not share):
+Private scan link (do not share):
 ${input.link}
 
 What to expect
 • Open the link on the device you want checked
 • Review and accept the scan terms
 • Run the live device probes and review your scored results
+
+No extension install is required for this invite.
 
 Session validity: 20 minutes (expires ${expires})
 
@@ -43,44 +111,76 @@ Persona Scan
 https://personascan.net
 Confidential · One-time access`
 
-  const html = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${subject}</title>
-</head>
-<body style="margin:0;padding:0;background:#07110e;font-family:'Segoe UI',Helvetica,Arial,sans-serif;color:#e8f6ef;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#07110e;padding:32px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" style="max-width:560px;background:#0d1a15;border:1px solid rgba(124,255,178,0.18);border-radius:18px;overflow:hidden;">
-          <tr>
-            <td style="padding:28px 28px 12px;background:linear-gradient(135deg,#0d1a15,#123528);">
-              <div style="font-size:13px;letter-spacing:0.14em;text-transform:uppercase;color:#7cffb2;font-weight:700;">Persona Scan</div>
-              <h1 style="margin:12px 0 0;font-size:26px;line-height:1.2;color:#f4fff8;">One-time device threat scan</h1>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:8px 28px 24px;color:#8eab9c;font-size:15px;line-height:1.6;">
-              <p style="margin:0 0 16px;color:#e8f6ef;">Hello ${escapeHtml(first)},</p>
-              <p style="margin:0 0 16px;">You have a private invitation to complete your <strong style="color:#7cffb2;">one-time secured scan</strong> for threats including IP leaks, password exposure, opaque APIs, personal-data apps, ads SDKs, bots, and cryptographic posture.</p>
-              <p style="margin:0 0 22px;">This one-time session remains valid for <strong style="color:#e8f6ef;">20 minutes</strong> (until ${escapeHtml(expires)}).</p>
-              <p style="margin:0 0 28px;text-align:center;">
-                <a href="${escapeAttr(input.link)}" style="display:inline-block;background:linear-gradient(135deg,#7cffb2,#2bd4a8);color:#04140f;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:999px;">Start secured scan</a>
-              </p>
-              <p style="margin:0 0 8px;font-size:12px;word-break:break-all;color:#8eab9c;">Or paste this link:<br/><a href="${escapeAttr(input.link)}" style="color:#7cffb2;">${escapeHtml(input.link)}</a></p>
-              <hr style="border:none;border-top:1px solid rgba(124,255,178,0.14);margin:22px 0;" />
-              <p style="margin:0;font-size:12px;color:#6f8b7d;">Persona Scan scans are secure. No software install is required. Do not forward this invitation.</p>
-            </td>
-          </tr>
-        </table>
-        <p style="margin:18px 0 0;font-size:12px;color:#6f8b7d;">personascan.net</p>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`
+  const html = inviteShell({
+    subject,
+    kicker: 'Persona Scan',
+    headline: 'One-time secured scan',
+    first,
+    introHtml: `<p style="margin:0 0 16px;">You have a private invitation to complete your <strong style="color:#34d399;">one-time secured scan</strong> for IP leaks, password exposure, opaque APIs, personal-data apps, ads SDKs, bots, and cryptographic posture.</p>
+              <p style="margin:0 0 16px;">This is the <strong style="color:#ededed;">standard scan link</strong> — open it directly in your browser. No Guard extension install is required for this invite.</p>`,
+    ctaLabel: 'Start secured scan',
+    link: input.link,
+    note: 'Standard scan invite. Do not forward this invitation.',
+    expires,
+    validityLabel: 'This one-time session remains valid for <strong style="color:#ededed;">20 minutes</strong> (until',
+  })
+
+  return { subject, body, html }
+}
+
+export function extensionGuardTemplate(input: {
+  name: string
+  link: string
+  country: string
+  expiresAt?: string
+  authKey: string
+}): EmailDraft {
+  const first = input.name.split(' ')[0] || input.name
+  const expires = formatExpires(input.expiresAt)
+  const authKey = String(input.authKey || '').trim()
+  const subject = 'Your Persona Scan Guard authorization key (30 days)'
+  const body = `Hello ${first},
+
+You have been invited to install Persona Scan Guard and activate a secured device scan.
+
+AUTHORIZATION KEY (required — paste into Guard):
+${authKey}
+
+This authorization key keeps the extension scan active for 30 days (until ${expires}).
+Without this key, Guard cannot activate the scan.
+
+Private Guard install link (do not share):
+${input.link}
+
+What to expect
+• Open the Guard link on the computer you want checked
+• Install / load Persona Scan Guard
+• Paste the authorization key into Guard
+• Grant permissions, then continue into your secured scan
+
+This is different from a standard scan-only invite.
+
+If you did not expect this invitation, ignore this message.
+
+—
+Persona Scan
+https://personascan.net
+Confidential · Authorization key valid 30 days`
+
+  const html = inviteShell({
+    subject,
+    kicker: 'Persona Scan Guard',
+    headline: 'Authorization key + Guard install',
+    first,
+    introHtml: `<p style="margin:0 0 16px;">You have a private <strong style="color:#34d399;">Guard invite</strong>. Install the extension, then paste your <strong style="color:#ededed;">authorization key</strong> so the scan stays active.</p>
+              <p style="margin:0 0 16px;">The key is required for Guard to activate. It is valid for <strong style="color:#ededed;">30 days</strong> and is different from a standard 20-minute scan-only invite.</p>`,
+    ctaLabel: 'Open Guard install link',
+    link: input.link,
+    note: 'Guard invite · authorization key required · valid 30 days · do not forward.',
+    expires,
+    validityLabel: 'Authorization key valid for <strong style="color:#ededed;">30 days</strong> until',
+    authKey,
+  })
 
   return { subject, body, html }
 }

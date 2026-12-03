@@ -62,6 +62,8 @@ export function AdminPage() {
   const [emailOpen, setEmailOpen] = useState(false)
   const [emailUser, setEmailUser] = useState<UserRecord | null>(null)
   const [emailLink, setEmailLink] = useState('')
+  const [emailAuthKey, setEmailAuthKey] = useState('')
+  const [emailMode, setEmailMode] = useState<'template' | 'extension'>('template')
   const [emailDevice, setEmailDevice] = useState('')
   const [blockType, setBlockType] = useState<'country' | 'ip'>('country')
   const [blockValue, setBlockValue] = useState('CN')
@@ -195,30 +197,53 @@ export function AdminPage() {
     link?: string,
     expiresAt?: string,
     deviceName?: string,
+    opts?: { authKey?: string; mode?: 'template' | 'extension' },
   ) {
+    const mode = opts?.mode || (link?.includes('/guard/') ? 'extension' : 'template')
     const resolved =
-      link || (user.linkToken ? `${window.location.origin}/scan/${user.linkToken}` : '')
+      link ||
+      (user.linkToken
+        ? `${window.location.origin}/${mode === 'extension' ? 'guard' : 'scan'}/${user.linkToken}`
+        : '')
     if (!resolved) {
       setError('Generate a secured session link first.')
       return
     }
+    const key =
+      opts?.authKey ||
+      user.linkToken ||
+      (resolved.includes('/guard/')
+        ? decodeURIComponent(resolved.split('/guard/')[1] || '')
+        : resolved.includes('/scan/')
+          ? decodeURIComponent(resolved.split('/scan/')[1] || '')
+          : '')
     setEmailUser({ ...user, linkExpiresAt: expiresAt || user.linkExpiresAt })
     setEmailLink(resolved)
+    setEmailAuthKey(key)
+    setEmailMode(mode)
     setEmailDevice(deviceName || '')
     setEmailOpen(true)
   }
 
-  async function onGenerate(userId: string) {
+  async function onGenerate(userId: string, kind: 'scan' | 'extension' = 'scan') {
     setLoading(true)
     setError('')
     try {
-      const result = await generateLink(userId)
-      setNotice('New 20-minute session link generated.')
-      toasts.success('New session link generated')
+      const result = await generateLink(userId, kind)
+      const isGuard = kind === 'extension'
+      setNotice(
+        isGuard
+          ? 'Guard link + 30-day authorization key generated.'
+          : 'New 20-minute scan link generated.',
+      )
+      toasts.success(isGuard ? 'Guard authorization key ready' : 'Scan link generated')
       setSelectedUserId(userId)
       setUserPopupOpen(true)
       await refresh()
-      openEmail(result.user, result.link, result.expiresAt)
+      openEmail(result.user, result.link, result.expiresAt, undefined, {
+        authKey: result.authKey || result.session.token,
+        mode: isGuard ? 'extension' : 'template',
+      })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not generate link'
       setError(msg)
@@ -659,9 +684,16 @@ export function AdminPage() {
                           <button
                             className="admin-btn admin-btn-ghost"
                             type="button"
-                            onClick={() => onGenerate(user.id)}
+                            onClick={() => void onGenerate(user.id, 'scan')}
                           >
-                            New session
+                            Scan link
+                          </button>
+                          <button
+                            className="admin-btn admin-btn-glow"
+                            type="button"
+                            onClick={() => void onGenerate(user.id, 'extension')}
+                          >
+                            Guard + key
                           </button>
                           <button
                             className="admin-btn admin-btn-ghost"
@@ -871,6 +903,8 @@ export function AdminPage() {
         open={emailOpen}
         user={emailUser}
         link={emailLink}
+        authKey={emailAuthKey}
+        initialMode={emailMode}
         deviceName={emailDevice}
         onClose={() => setEmailOpen(false)}
       />
@@ -883,14 +917,20 @@ export function AdminPage() {
           setUserPopupOpen(false)
           setSelectedUserId(null)
         }}
-        onGenerate={(userId) => void onGenerate(userId)}
+        onGenerate={(userId) => void onGenerate(userId, 'scan')}
+        onGenerateGuard={(userId) => void onGenerate(userId, 'extension')}
         onEmail={(user, session) => {
           if (session) {
+            const guard = String(session.link || '').includes('/guard/')
             openEmail(
               user,
               session.link,
               session.expiresAt,
               session.deviceName || session.device?.name,
+              {
+                authKey: session.token,
+                mode: guard ? 'extension' : 'template',
+              },
             )
             return
           }

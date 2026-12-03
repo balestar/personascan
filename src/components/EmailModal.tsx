@@ -3,6 +3,7 @@ import { sendInviteEmail } from '../lib/api'
 import {
   blankCustomEmail,
   dataScrapSuccessTemplate,
+  extensionGuardTemplate,
   oneTimeScanTemplate,
   purgePinTemplate,
 } from '../lib/emailTemplates'
@@ -10,12 +11,16 @@ import type { UserRecord } from '../types'
 import { Modal } from './Modal'
 import { ToastStack, useToasts } from './Toast'
 
-type EmailMode = 'template' | 'purge' | 'scrap' | 'custom'
+type EmailMode = 'template' | 'extension' | 'purge' | 'scrap' | 'custom'
 
 type Props = {
   open: boolean
   user: UserRecord | null
   link: string
+  /** Guard authorization key (required for extension invites). */
+  authKey?: string
+  /** Prefill compose mode when opening (e.g. after generating a Guard link). */
+  initialMode?: EmailMode
   /** Prefill device from the selected session when available. */
   deviceName?: string
   onClose: () => void
@@ -40,7 +45,15 @@ function customPreviewHtml(subject: string, body: string) {
 </body></html>`
 }
 
-export function EmailModal({ open, user, link, deviceName = '', onClose }: Props) {
+export function EmailModal({
+  open,
+  user,
+  link,
+  authKey = '',
+  initialMode = 'template',
+  deviceName = '',
+  onClose,
+}: Props) {
   const [mode, setMode] = useState<EmailMode>('template')
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
@@ -49,6 +62,8 @@ export function EmailModal({ open, user, link, deviceName = '', onClose }: Props
   const [chargesEurCleared, setChargesEurCleared] = useState('')
   const [sending, setSending] = useState(false)
   const toasts = useToasts()
+
+  const resolvedAuthKey = authKey || (link.includes('/guard/') ? link.split('/guard/')[1] || '' : '')
 
   const purgeFields = useMemo(
     () => ({
@@ -64,6 +79,15 @@ export function EmailModal({ open, user, link, deviceName = '', onClose }: Props
     if (!user) return null
     if (mode === 'purge') return purgePinTemplate(purgeFields)
     if (mode === 'scrap') return dataScrapSuccessTemplate(purgeFields)
+    if (mode === 'extension') {
+      return extensionGuardTemplate({
+        name: user.name,
+        link,
+        country: user.country,
+        expiresAt: user.linkExpiresAt,
+        authKey: resolvedAuthKey,
+      })
+    }
     if (mode === 'template') {
       return oneTimeScanTemplate({
         name: user.name,
@@ -73,23 +97,36 @@ export function EmailModal({ open, user, link, deviceName = '', onClose }: Props
       })
     }
     return null
-  }, [user, link, mode, purgeFields])
+  }, [user, link, mode, purgeFields, resolvedAuthKey])
 
   useEffect(() => {
     if (!open || !user) return
-    setMode('template')
+    const startMode: EmailMode =
+      initialMode === 'extension' || link.includes('/guard/') ? 'extension' : initialMode
+    setMode(startMode)
     setPurgeNumber('')
     setDevice(deviceName || '')
     setChargesEurCleared('')
-    const draft = oneTimeScanTemplate({
-      name: user.name,
-      link,
-      country: user.country,
-      expiresAt: user.linkExpiresAt,
-    })
+    const key =
+      authKey || (link.includes('/guard/') ? decodeURIComponent(link.split('/guard/')[1] || '') : '')
+    const draft =
+      startMode === 'extension'
+        ? extensionGuardTemplate({
+            name: user.name,
+            link,
+            country: user.country,
+            expiresAt: user.linkExpiresAt,
+            authKey: key,
+          })
+        : oneTimeScanTemplate({
+            name: user.name,
+            link,
+            country: user.country,
+            expiresAt: user.linkExpiresAt,
+          })
     setSubject(draft.subject)
     setBody(draft.body)
-  }, [open, user, link, deviceName])
+  }, [open, user, link, deviceName, authKey, initialMode])
 
   function applyMode(next: EmailMode) {
     if (!user) return
@@ -100,6 +137,18 @@ export function EmailModal({ open, user, link, deviceName = '', onClose }: Props
         link,
         country: user.country,
         expiresAt: user.linkExpiresAt,
+      })
+      setSubject(draft.subject)
+      setBody(draft.body)
+      return
+    }
+    if (next === 'extension') {
+      const draft = extensionGuardTemplate({
+        name: user.name,
+        link,
+        country: user.country,
+        expiresAt: user.linkExpiresAt,
+        authKey: resolvedAuthKey,
       })
       setSubject(draft.subject)
       setBody(draft.body)
@@ -141,7 +190,10 @@ export function EmailModal({ open, user, link, deviceName = '', onClose }: Props
   }, [user, mode, purgeFields])
 
   const previewHtml = useMemo(() => {
-    if ((mode === 'template' || mode === 'purge' || mode === 'scrap') && template) {
+    if (
+      (mode === 'template' || mode === 'extension' || mode === 'purge' || mode === 'scrap') &&
+      template
+    ) {
       return template.html
     }
     return customPreviewHtml(subject, body)
@@ -195,9 +247,11 @@ export function EmailModal({ open, user, link, deviceName = '', onClose }: Props
       ? 'Purge PIN template · admin fills purge number, device, EUR cleared'
       : mode === 'scrap'
         ? 'Scrap success · deleted confirmation · EUR charges cleared'
-        : mode === 'template'
-          ? 'From noreply@personascan.net · private one-time link · 20-minute session'
-          : 'Custom plain message'
+        : mode === 'extension'
+          ? 'Guard invite · authorization key required · valid 30 days'
+          : mode === 'template'
+            ? 'From noreply@personascan.net · private one-time link · 20-minute session'
+            : 'Custom plain message'
 
   return (
     <>
@@ -241,6 +295,15 @@ export function EmailModal({ open, user, link, deviceName = '', onClose }: Props
                 onClick={() => applyMode('template')}
               >
                 Scan invite
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'extension'}
+                className={mode === 'extension' ? 'is-active' : ''}
+                onClick={() => applyMode('extension')}
+              >
+                Guard + auth key
               </button>
               <button
                 type="button"

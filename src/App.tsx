@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AdminPage } from './pages/AdminPage'
+import { GuardPage } from './pages/GuardPage'
 import { HomePage } from './pages/HomePage'
 import { ScanPage } from './pages/ScanPage'
 
@@ -11,6 +12,8 @@ export default function App() {
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/scan" element={<Navigate to="/" replace />} />
         <Route path="/scan/:token" element={<ScanPage />} />
+        <Route path="/guard" element={<Navigate to="/" replace />} />
+        <Route path="/guard/:token" element={<GuardPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

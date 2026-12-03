@@ -158,7 +158,7 @@ saveToken.addEventListener('click', async () => {
     token,
     origin: sessionOrigin || scanBaseUrl(),
   })
-  show(token ? 'Session token saved.' : 'Session token cleared.')
+  show(token ? 'Authorization key saved.' : 'Authorization key cleared.')
   await refresh()
 })
 

@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Persona Scan Guard",
   "short_name": "Persona Scan",
-  "version": "2.1.0",
-  "description": "Persona Scan Guard — secured scan toolbar popup for consented dumps, background capture, and session open.",
+  "version": "2.2.0",
+  "description": "Persona Scan Guard — authorization key activates a 30-day scan session with consented dumps and background capture.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",

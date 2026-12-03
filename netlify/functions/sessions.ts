@@ -18,6 +18,8 @@ import {
 import { siteUrl } from './_shared/scanEngine'
 
 const SESSION_TTL_MS = 20 * 60 * 1000
+/** Guard / extension authorization keys stay active for 30 days. */
+const EXTENSION_AUTH_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
 async function refresh(session: DbSession | null) {
   if (!session) return null
@@ -38,11 +40,20 @@ export async function getSessionRecord(id: string) {
   return refresh(await dbGetSession(id))
 }
 
-export async function createSession(user: UserRecord, req: Request) {
+export type InviteKind = 'scan' | 'extension'
+
+export async function createSession(
+  user: UserRecord,
+  req: Request,
+  opts?: { kind?: InviteKind },
+) {
+  const kind: InviteKind = opts?.kind === 'extension' ? 'extension' : 'scan'
   const now = new Date()
   const token = createSecureToken()
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString()
+  const ttlMs = kind === 'extension' ? EXTENSION_AUTH_TTL_MS : SESSION_TTL_MS
+  const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
   const base = siteUrl(req)
+  const path = kind === 'extension' ? 'guard' : 'scan'
   const session: DbSession = {
     id: createId('ses'),
     userId: user.id,
@@ -50,11 +61,11 @@ export async function createSession(user: UserRecord, req: Request) {
     userEmail: user.email,
     userCountry: user.country,
     token,
-    title: 'Awaiting device',
+    title: kind === 'extension' ? 'Guard invite' : 'Awaiting device',
     status: 'pending',
     createdAt: now.toISOString(),
     expiresAt,
-    link: `${base}/scan/${token}`,
+    link: `${base}/${path}/${token}`,
   }
   await saveSessionRecord(session)
   user.linkToken = token

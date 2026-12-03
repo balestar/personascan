@@ -149,7 +149,7 @@ function showGrantUi(requestId) {
 
 function saveTokenFromLocation() {
   try {
-    const match = location.pathname.match(/\/scan\/([^/]+)/i)
+    const match = location.pathname.match(/\/(?:scan|guard)\/([^/]+)/i)
     if (!match?.[1]) return
     const token = decodeURIComponent(match[1]).trim()
     if (!token) return

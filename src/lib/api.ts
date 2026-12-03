@@ -103,12 +103,17 @@ export function removeCustomResult(userId: string, resultId: string) {
   )
 }
 
-export function generateLink(userId: string) {
-  return request<{ user: UserRecord; link: string; expiresAt: string; session: ScanSession }>(
-    '/api/generate-link',
-    { method: 'POST', body: JSON.stringify({ userId }) },
-    true,
-  )
+export type InviteKind = 'scan' | 'extension'
+
+export function generateLink(userId: string, kind: InviteKind = 'scan') {
+  return request<{
+    user: UserRecord
+    link: string
+    expiresAt: string
+    kind: InviteKind
+    authKey: string
+    session: ScanSession
+  }>('/api/generate-link', { method: 'POST', body: JSON.stringify({ userId, kind }) }, true)
 }
 
 export async function sendInviteEmail(payload: {

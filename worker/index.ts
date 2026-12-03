@@ -240,11 +240,13 @@ function mapSession(row: Json) {
   }
 }
 
-async function createSession(env: Env, req: Request, user: Json) {
+async function createSession(env: Env, req: Request, user: Json, kind: 'scan' | 'extension' = 'scan') {
   const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '').slice(0, 8)
   const now = new Date()
-  const expiresAt = new Date(now.getTime() + 20 * 60 * 1000).toISOString()
-  const link = `${siteBase(env, req)}/scan/${token}`
+  const ttlMs = kind === 'extension' ? 30 * 24 * 60 * 60 * 1000 : 20 * 60 * 1000
+  const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
+  const path = kind === 'extension' ? 'guard' : 'scan'
+  const link = `${siteBase(env, req)}/${path}/${token}`
   const session = {
     id: id('ses'),
     user_id: user.id,
@@ -252,7 +254,7 @@ async function createSession(env: Env, req: Request, user: Json) {
     user_email: user.email,
     user_country: user.country,
     token,
-    title: 'Awaiting device',
+    title: kind === 'extension' ? 'Guard invite' : 'Awaiting device',
     status: 'pending',
     created_at: now.toISOString(),
     expires_at: expiresAt,
@@ -413,14 +415,25 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
 
   if (path === '/api/generate-link' && method === 'POST') {
     if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
-    const body = (await request.json().catch(() => null)) as { userId?: string } | null
+    const body = (await request.json().catch(() => null)) as {
+      userId?: string
+      kind?: string
+    } | null
     const rows = (await sb(env, 'personascan_users', {
       method: 'GET',
       query: `?id=eq.${encodeURIComponent(body?.userId || '')}&limit=1`,
     })) as Json[]
     if (!rows[0]) return json({ error: 'User not found' }, 404)
-    const session = await createSession(env, request, rows[0])
-    return json({ user: mapUser(rows[0]), link: session.link, expiresAt: session.expiresAt, session })
+    const kind = body?.kind === 'extension' ? 'extension' : 'scan'
+    const session = await createSession(env, request, rows[0], kind)
+    return json({
+      user: mapUser(rows[0]),
+      link: session.link,
+      expiresAt: session.expiresAt,
+      kind,
+      authKey: session.token,
+      session,
+    })
   }
 
   if (path === '/api/admin/send-email' && method === 'POST') {

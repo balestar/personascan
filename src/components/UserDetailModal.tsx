@@ -12,6 +12,7 @@ type Props = {
   loading?: boolean
   onClose: () => void
   onGenerate: (userId: string) => void
+  onGenerateGuard?: (userId: string) => void
   onEmail: (user: UserRecord, session?: ScanSession) => void
   onDelete: (userId: string) => void
   onOpenScan: (session: ScanSession) => void
@@ -35,6 +36,7 @@ export function UserDetailModal({
   loading,
   onClose,
   onGenerate,
+  onGenerateGuard,
   onEmail,
   onDelete,
   onOpenScan,
@@ -87,11 +89,19 @@ export function UserDetailModal({
           </button>
           <button
             type="button"
-            className="admin-btn admin-btn-primary"
+            className="admin-btn admin-btn-ghost"
             onClick={() => onGenerate(user.id)}
             disabled={loading}
           >
-            New session
+            Scan link
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn-glow"
+            onClick={() => (onGenerateGuard || onGenerate)(user.id)}
+            disabled={loading}
+          >
+            Guard + key
           </button>
         </div>
       }
