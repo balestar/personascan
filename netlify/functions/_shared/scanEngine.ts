@@ -18,20 +18,27 @@ function runtimeEnv(name: string) {
 }
 
 export function siteUrl(req: Request) {
+  // Invite links must always prefer the public scan host — never invent localhost
+  // just because the generate-link request hit a local/preview function.
   const scanUrl =
     runtimeEnv('SCAN_SITE_URL') ||
     runtimeEnv('SECURE_SITE_URL') ||
-    runtimeEnv('SITE_URL')
+    runtimeEnv('PUBLIC_SCAN_SITE_URL')
   if (scanUrl) return scanUrl.replace(/\/$/, '')
 
-  try {
-    const u = new URL(req.url)
-    const host = u.host.toLowerCase()
-    if (host.includes('localhost') || host.startsWith('127.')) {
-      return `${u.protocol}//${u.host}`
+  const allowLocal = runtimeEnv('INVITE_LOCAL_LINKS') === '1'
+  if (allowLocal) {
+    const local = runtimeEnv('SITE_URL')
+    if (local) return local.replace(/\/$/, '')
+    try {
+      const u = new URL(req.url)
+      const host = u.host.toLowerCase()
+      if (host.includes('localhost') || host.startsWith('127.')) {
+        return `${u.protocol}//${u.host}`
+      }
+    } catch {
+      /* fall through */
     }
-  } catch {
-    /* fall through */
   }
 
   return 'https://secure.personascan.net'

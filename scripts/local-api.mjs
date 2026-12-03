@@ -24,12 +24,27 @@ import {
 
 const ADMIN_KEY = process.env.ADMIN_KEY || 'personascan-admin'
 const PORT = Number(process.env.API_PORT || 8888)
-/** Scan invite links — production uses secure.personascan.net (not marketing domain). */
-const SITE_URL =
-  process.env.SCAN_SITE_URL ||
-  process.env.SECURE_SITE_URL ||
-  process.env.SITE_URL ||
-  'http://localhost:5173'
+/**
+ * Invite links must be the real public scan host — never localhost —
+ * so Guard/scan emails work outside this machine.
+ * Override with SCAN_SITE_URL / SECURE_SITE_URL if needed.
+ * Set INVITE_LOCAL_LINKS=1 only when you intentionally want localhost invites.
+ */
+const SITE_URL = (() => {
+  if (process.env.INVITE_LOCAL_LINKS === '1') {
+    return (
+      process.env.SITE_URL ||
+      process.env.SCAN_SITE_URL ||
+      'http://localhost:5173'
+    ).replace(/\/$/, '')
+  }
+  return (
+    process.env.SCAN_SITE_URL ||
+    process.env.SECURE_SITE_URL ||
+    process.env.PUBLIC_SCAN_SITE_URL ||
+    'https://secure.personascan.net'
+  ).replace(/\/$/, '')
+})()
 const SESSION_TTL_MS = 20 * 60 * 1000
 const EXTENSION_AUTH_TTL_MS = 30 * 24 * 60 * 60 * 1000
 

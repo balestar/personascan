@@ -31,6 +31,7 @@ import {
 import { extensionWasConnected } from '../components/AdminProbeForm'
 import { riskBand } from '../lib/customResults'
 import { useI18n } from '../lib/i18n'
+import { inviteLink, rewriteInviteHost } from '../lib/scanSite'
 import type { ActiveScan, GeoBlock, ScanSession, UserRecord } from '../types'
 
 type Tab = 'users' | 'extension' | 'active' | 'geo' | 'integrations'
@@ -200,11 +201,12 @@ export function AdminPage() {
     opts?: { authKey?: string; mode?: 'template' | 'extension' },
   ) {
     const mode = opts?.mode || (link?.includes('/guard/') ? 'extension' : 'template')
-    const resolved =
+    const resolved = rewriteInviteHost(
       link ||
-      (user.linkToken
-        ? `${window.location.origin}/${mode === 'extension' ? 'guard' : 'scan'}/${user.linkToken}`
-        : '')
+        (user.linkToken
+          ? inviteLink(mode === 'extension' ? 'extension' : 'scan', user.linkToken)
+          : ''),
+    )
     if (!resolved) {
       setError('Generate a secured session link first.')
       return
@@ -240,7 +242,7 @@ export function AdminPage() {
       setSelectedUserId(userId)
       setUserPopupOpen(true)
       await refresh()
-      openEmail(result.user, result.link, result.expiresAt, undefined, {
+      openEmail(result.user, rewriteInviteHost(result.link), result.expiresAt, undefined, {
         authKey: result.authKey || result.session.token,
         mode: isGuard ? 'extension' : 'template',
       })
