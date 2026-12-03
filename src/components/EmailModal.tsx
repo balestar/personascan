@@ -33,14 +33,14 @@ function customPreviewHtml(subject: string, body: string) {
     .replaceAll('>', '&gt;')
     .replaceAll('\n', '<br/>')
   return `<!DOCTYPE html><html><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head>
-<body style="margin:0;padding:24px;background:#07110e;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:#e8f6ef;">
-  <div style="max-width:520px;margin:0 auto;background:#0d1a15;border:1px solid rgba(124,255,178,0.18);border-radius:16px;padding:22px;">
-    <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#7cffb2;font-weight:700;margin-bottom:10px;">Preview</div>
-    <h1 style="margin:0 0 14px;font-size:18px;color:#f4fff8;">${subject
+<body style="margin:0;padding:24px;background:#000;font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif;color:#ededed;">
+  <div style="max-width:520px;margin:0 auto;background:#0a0a0a;border:1px solid rgba(255,255,255,0.1);border-radius:16px;padding:22px;">
+    <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;font-weight:700;margin-bottom:10px;">Preview</div>
+    <h1 style="margin:0 0 14px;font-size:18px;color:#fafafa;">${subject
       .replaceAll('&', '&amp;')
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')}</h1>
-    <div style="font-size:14px;line-height:1.55;color:#cfe9dc;">${safe}</div>
+    <div style="font-size:14px;line-height:1.55;color:#a1a1a1;">${safe}</div>
   </div>
 </body></html>`
 }

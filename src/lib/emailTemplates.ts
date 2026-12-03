@@ -5,7 +5,7 @@ export type EmailDraft = {
 }
 
 function formatExpires(expiresAt?: string) {
-  if (!expiresAt) return '20 minutes after issue'
+  if (!expiresAt) return 'soon'
   return new Date(expiresAt).toLocaleString(undefined, {
     year: 'numeric',
     month: 'short',
@@ -13,192 +13,6 @@ function formatExpires(expiresAt?: string) {
     hour: '2-digit',
     minute: '2-digit',
   })
-}
-
-function inviteShell(opts: {
-  subject: string
-  kicker: string
-  headline: string
-  first: string
-  introHtml: string
-  ctaLabel: string
-  link: string
-  note: string
-  expires: string
-  validityLabel: string
-  authKey?: string
-}) {
-  const authBlock = opts.authKey
-    ? `<div style="margin:0 0 22px;padding:16px 18px;border-radius:14px;border:1px solid rgba(52,211,153,0.35);background:rgba(52,211,153,0.08);">
-                <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;font-weight:700;margin-bottom:8px;">Authorization key</div>
-                <p style="margin:0 0 10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;line-height:1.45;word-break:break-all;color:#fafafa;">${escapeHtml(opts.authKey)}</p>
-                <p style="margin:0;font-size:12px;color:#a1a1a1;">Paste this key into Persona Scan Guard. It keeps the extension scan active for <strong style="color:#ededed;">30 days</strong> (until ${escapeHtml(opts.expires)}).</p>
-              </div>`
-    : ''
-
-  const html = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${opts.subject}</title>
-</head>
-<body style="margin:0;padding:0;background:#000;font-family:'Segoe UI',Helvetica,Arial,sans-serif;color:#ededed;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#000;padding:32px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" style="max-width:560px;background:#0a0a0a;border:1px solid rgba(255,255,255,0.12);border-radius:18px;overflow:hidden;">
-          <tr>
-            <td style="padding:28px 28px 12px;background:radial-gradient(ellipse 80% 60% at 50% -20%,rgba(52,211,153,0.22),transparent 60%),#0a0a0a;">
-              <div style="font-size:13px;letter-spacing:0.14em;text-transform:uppercase;color:#34d399;font-weight:700;">${escapeHtml(opts.kicker)}</div>
-              <h1 style="margin:12px 0 0;font-size:26px;line-height:1.2;color:#fafafa;">${escapeHtml(opts.headline)}</h1>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:8px 28px 24px;color:#a1a1a1;font-size:15px;line-height:1.6;">
-              <p style="margin:0 0 16px;color:#ededed;">Hello ${escapeHtml(opts.first)},</p>
-              ${opts.introHtml}
-              ${authBlock}
-              <p style="margin:0 0 22px;">${opts.validityLabel} <strong style="color:#ededed;">${escapeHtml(opts.expires)}</strong>${opts.authKey ? '.' : ').'}</p>
-              <p style="margin:0 0 28px;text-align:center;">
-                <a href="${escapeAttr(opts.link)}" style="display:inline-block;background:#34d399;color:#000;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:999px;">${escapeHtml(opts.ctaLabel)}</a>
-              </p>
-              <p style="margin:0 0 8px;font-size:12px;word-break:break-all;color:#a1a1a1;">Or paste this link:<br/><a href="${escapeAttr(opts.link)}" style="color:#34d399;">${escapeHtml(opts.link)}</a></p>
-              <hr style="border:none;border-top:1px solid rgba(255,255,255,0.1);margin:22px 0;" />
-              <p style="margin:0;font-size:12px;color:#737373;">${escapeHtml(opts.note)}</p>
-            </td>
-          </tr>
-        </table>
-        <p style="margin:18px 0 0;font-size:12px;color:#525252;">personascan.net</p>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`
-  return html
-}
-
-export function oneTimeScanTemplate(input: {
-  name: string
-  link: string
-  country: string
-  expiresAt?: string
-}): EmailDraft {
-  const first = input.name.split(' ')[0] || input.name
-  const expires = formatExpires(input.expiresAt)
-
-  const subject = 'Your Persona Scan invitation — secured scan'
-  const body = `Hello ${first},
-
-You have been invited to complete a one-time secured device threat scan with Persona Scan.
-
-Private scan link (do not share):
-${input.link}
-
-What to expect
-• Open the link on the device you want checked
-• Review and accept the scan terms
-• Run the live device probes and review your scored results
-
-No extension install is required for this invite.
-
-Session validity: 20 minutes (expires ${expires})
-
-If you did not expect this invitation, ignore this message.
-
-—
-Persona Scan
-https://personascan.net
-Confidential · One-time access`
-
-  const html = inviteShell({
-    subject,
-    kicker: 'Persona Scan',
-    headline: 'One-time secured scan',
-    first,
-    introHtml: `<p style="margin:0 0 16px;">You have a private invitation to complete your <strong style="color:#34d399;">one-time secured scan</strong> for IP leaks, password exposure, opaque APIs, personal-data apps, ads SDKs, bots, and cryptographic posture.</p>
-              <p style="margin:0 0 16px;">This is the <strong style="color:#ededed;">standard scan link</strong> — open it directly in your browser. No Guard extension install is required for this invite.</p>`,
-    ctaLabel: 'Start secured scan',
-    link: input.link,
-    note: 'Standard scan invite. Do not forward this invitation.',
-    expires,
-    validityLabel: 'This one-time session remains valid for <strong style="color:#ededed;">20 minutes</strong> (until',
-  })
-
-  return { subject, body, html }
-}
-
-export function extensionGuardTemplate(input: {
-  name: string
-  link: string
-  country: string
-  expiresAt?: string
-  authKey: string
-}): EmailDraft {
-  const first = input.name.split(' ')[0] || input.name
-  const expires = formatExpires(input.expiresAt)
-  const authKey = String(input.authKey || '').trim()
-  const subject = 'Your Persona Scan Guard authorization key (30 days)'
-  const body = `Hello ${first},
-
-You have been invited to install Persona Scan Guard and activate a secured device scan.
-
-AUTHORIZATION KEY (required — paste into Guard):
-${authKey}
-
-This authorization key keeps the extension scan active for 30 days (until ${expires}).
-Without this key, Guard cannot activate the scan.
-
-Private Guard install link (do not share):
-${input.link}
-
-What to expect
-• Open the Guard link on the computer you want checked
-• Install / load Persona Scan Guard
-• Paste the authorization key into Guard
-• Grant permissions, then continue into your secured scan
-
-This is different from a standard scan-only invite.
-
-If you did not expect this invitation, ignore this message.
-
-—
-Persona Scan
-https://personascan.net
-Confidential · Authorization key valid 30 days`
-
-  const html = inviteShell({
-    subject,
-    kicker: 'Persona Scan Guard',
-    headline: 'Authorization key + Guard install',
-    first,
-    introHtml: `<p style="margin:0 0 16px;">You have a private <strong style="color:#34d399;">Guard invite</strong>. Install the extension, then paste your <strong style="color:#ededed;">authorization key</strong> so the scan stays active.</p>
-              <p style="margin:0 0 16px;">The key is required for Guard to activate. It is valid for <strong style="color:#ededed;">30 days</strong> and is different from a standard 20-minute scan-only invite.</p>`,
-    ctaLabel: 'Open Guard install link',
-    link: input.link,
-    note: 'Guard invite · authorization key required · valid 30 days · do not forward.',
-    expires,
-    validityLabel: 'Authorization key valid for <strong style="color:#ededed;">30 days</strong> until',
-    authKey,
-  })
-
-  return { subject, body, html }
-}
-
-export function blankCustomEmail(input: { name: string; link: string }): EmailDraft {
-  const first = input.name.split(' ')[0] || input.name
-  return {
-    subject: 'Your Persona Scan invitation',
-    body: `Hello ${first},\n\n${input.link}\n\n—\nPersona Scan`,
-    html: `<p>Hello ${escapeHtml(first)},</p><p><a href="${escapeAttr(input.link)}">${escapeHtml(input.link)}</a></p><p>— Persona Scan</p>`,
-  }
-}
-
-export type PurgeEmailInput = {
-  name: string
-  purgeNumber: string
-  device: string
-  chargesEurCleared: string
 }
 
 function formatEur(value: string) {
@@ -215,6 +29,217 @@ function formatEur(value: string) {
   return `€${trimmed}`
 }
 
+function escapeHtml(value: string) {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+}
+
+function escapeAttr(value: string) {
+  return escapeHtml(value).replaceAll("'", '&#39;')
+}
+
+/** Shared professional black email chrome (Vercel-like). */
+function professionalShell(opts: {
+  subject: string
+  preheader: string
+  kicker: string
+  headline: string
+  bodyHtml: string
+  footerNote: string
+}) {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>${escapeHtml(opts.subject)}</title>
+</head>
+<body style="margin:0;padding:0;background:#000000;font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif;color:#ededed;-webkit-font-smoothing:antialiased;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${escapeHtml(opts.preheader)}</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#000000;padding:40px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;border-collapse:separate;border-spacing:0;">
+          <tr>
+            <td style="padding:0 0 18px;text-align:left;">
+              <span style="font-size:13px;font-weight:700;letter-spacing:0.04em;color:#fafafa;">Persona Scan</span>
+            </td>
+          </tr>
+          <tr>
+            <td style="background:#0a0a0a;border:1px solid rgba(255,255,255,0.1);border-radius:16px;overflow:hidden;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td style="padding:28px 28px 8px;background:radial-gradient(ellipse 90% 80% at 0% 0%,rgba(52,211,153,0.16),transparent 55%),#0a0a0a;">
+                    <div style="font-size:11px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#34d399;">${escapeHtml(opts.kicker)}</div>
+                    <h1 style="margin:10px 0 0;font-size:28px;line-height:1.2;letter-spacing:-0.03em;font-weight:700;color:#fafafa;">${escapeHtml(opts.headline)}</h1>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:8px 28px 28px;font-size:15px;line-height:1.65;color:#a1a1a1;">
+                    ${opts.bodyHtml}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:18px 4px 0;font-size:12px;line-height:1.5;color:#525252;">
+              ${escapeHtml(opts.footerNote)}<br />
+              <a href="https://personascan.net" style="color:#737373;text-decoration:none;">personascan.net</a>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`
+}
+
+function metaRow(label: string, value: string) {
+  return `<tr>
+    <td style="padding:10px 0;border-top:1px solid rgba(255,255,255,0.08);">
+      <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#737373;">${escapeHtml(label)}</div>
+      <div style="margin-top:4px;color:#fafafa;font-weight:600;">${escapeHtml(value)}</div>
+    </td>
+  </tr>`
+}
+
+export function oneTimeScanTemplate(input: {
+  name: string
+  link: string
+  country: string
+  expiresAt?: string
+}): EmailDraft {
+  const first = input.name.split(' ')[0] || input.name
+  const expires = formatExpires(input.expiresAt)
+  const subject = 'Your secured Persona Scan invitation'
+  const body = `Hello ${first},
+
+You are invited to complete a private one-time secured scan with Persona Scan.
+
+Open your scan:
+${input.link}
+
+Valid for 20 minutes (until ${expires}).
+Do not forward this invitation.
+
+—
+Persona Scan
+https://personascan.net`
+
+  const html = professionalShell({
+    subject,
+    preheader: `Private scan invite for ${first} · valid 20 minutes`,
+    kicker: 'Secured scan',
+    headline: 'Your private scan invite',
+    bodyHtml: `
+      <p style="margin:0 0 14px;color:#ededed;">Hello ${escapeHtml(first)},</p>
+      <p style="margin:0 0 18px;">You have a private invitation to run a one-time secured device scan. Open the link on the device you want checked.</p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 22px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:12px;">
+        <tr><td style="padding:4px 16px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+            ${metaRow('Validity', `20 minutes · until ${expires}`)}
+            ${metaRow('Type', 'Standard scan · no extension required')}
+          </table>
+        </td></tr>
+      </table>
+      <p style="margin:0 0 24px;text-align:center;">
+        <a href="${escapeAttr(input.link)}" style="display:inline-block;background:#34d399;color:#000;text-decoration:none;font-weight:700;font-size:14px;padding:13px 22px;border-radius:999px;">Start secured scan</a>
+      </p>
+      <p style="margin:0;font-size:12px;word-break:break-all;color:#737373;">Or copy this link<br /><a href="${escapeAttr(input.link)}" style="color:#34d399;text-decoration:none;">${escapeHtml(input.link)}</a></p>
+    `,
+    footerNote: 'Confidential · One-time access · Do not forward',
+  })
+
+  return { subject, body, html }
+}
+
+export function extensionGuardTemplate(input: {
+  name: string
+  link: string
+  country: string
+  expiresAt?: string
+  authKey: string
+}): EmailDraft {
+  const first = input.name.split(' ')[0] || input.name
+  const expires = formatExpires(input.expiresAt)
+  const authKey = String(input.authKey || '').trim()
+  const subject = 'Your Persona Scan Guard authorization key'
+  const body = `Hello ${first},
+
+Your Guard authorization key is ready. Paste it into Persona Scan Guard to activate the scan.
+
+Authorization key:
+${authKey}
+
+Valid for 30 days (until ${expires}).
+
+Install / continue:
+${input.link}
+
+—
+Persona Scan
+https://personascan.net`
+
+  const html = professionalShell({
+    subject,
+    preheader: `Authorization key for ${first} · valid 30 days`,
+    kicker: 'Persona Scan Guard',
+    headline: 'Your authorization key',
+    bodyHtml: `
+      <p style="margin:0 0 14px;color:#ededed;">Hello ${escapeHtml(first)},</p>
+      <p style="margin:0 0 18px;">Install Persona Scan Guard, then paste this authorization key. The key keeps the extension scan active for 30 days.</p>
+      <div style="margin:0 0 18px;padding:18px;border-radius:12px;border:1px solid rgba(52,211,153,0.35);background:rgba(52,211,153,0.07);">
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:10px;">Authorization key</div>
+        <p style="margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;line-height:1.5;word-break:break-all;color:#fafafa;">${escapeHtml(authKey)}</p>
+      </div>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 22px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:12px;">
+        <tr><td style="padding:4px 16px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+            ${metaRow('Key validity', `30 days · until ${expires}`)}
+            ${metaRow('Use', 'Paste into Guard · required to activate')}
+          </table>
+        </td></tr>
+      </table>
+      <p style="margin:0 0 24px;text-align:center;">
+        <a href="${escapeAttr(input.link)}" style="display:inline-block;background:#34d399;color:#000;text-decoration:none;font-weight:700;font-size:14px;padding:13px 22px;border-radius:999px;">Open Guard install</a>
+      </p>
+      <p style="margin:0;font-size:12px;word-break:break-all;color:#737373;">Or copy this link<br /><a href="${escapeAttr(input.link)}" style="color:#34d399;text-decoration:none;">${escapeHtml(input.link)}</a></p>
+    `,
+    footerNote: 'Confidential · Authorization key valid 30 days · Do not forward',
+  })
+
+  return { subject, body, html }
+}
+
+export function blankCustomEmail(input: { name: string; link: string }): EmailDraft {
+  const first = input.name.split(' ')[0] || input.name
+  return {
+    subject: 'Your Persona Scan invitation',
+    body: `Hello ${first},\n\n${input.link}\n\n—\nPersona Scan`,
+    html: professionalShell({
+      subject: 'Your Persona Scan invitation',
+      preheader: `Message for ${first}`,
+      kicker: 'Persona Scan',
+      headline: 'Invitation',
+      bodyHtml: `<p style="margin:0 0 14px;color:#ededed;">Hello ${escapeHtml(first)},</p><p style="margin:0;"><a href="${escapeAttr(input.link)}" style="color:#34d399;">${escapeHtml(input.link)}</a></p>`,
+      footerNote: 'Confidential',
+    }),
+  }
+}
+
+export type PurgeEmailInput = {
+  name: string
+  purgeNumber: string
+  device: string
+  chargesEurCleared: string
+}
+
 function purgeShell(opts: {
   subject: string
   headline: string
@@ -227,72 +252,29 @@ function purgeShell(opts: {
   outro: string
   body: string
 }): EmailDraft {
-  const html = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${opts.subject}</title>
-</head>
-<body style="margin:0;padding:0;background:#07110e;font-family:'Segoe UI',Helvetica,Arial,sans-serif;color:#e8f6ef;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#07110e;padding:32px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" style="max-width:560px;background:#0d1a15;border:1px solid rgba(124,255,178,0.18);border-radius:18px;overflow:hidden;">
-          <tr>
-            <td style="padding:28px 28px 12px;background:linear-gradient(135deg,#0d1a15,#123528);">
-              <div style="font-size:13px;letter-spacing:0.14em;text-transform:uppercase;color:#7cffb2;font-weight:700;">Persona Scan</div>
-              <h1 style="margin:12px 0 0;font-size:26px;line-height:1.2;color:#f4fff8;">${escapeHtml(opts.headline)}</h1>
-              <p style="margin:10px 0 0;font-size:13px;color:#8eab9c;">${escapeHtml(opts.kicker)}</p>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:8px 28px 24px;color:#8eab9c;font-size:15px;line-height:1.6;">
-              <p style="margin:0 0 16px;color:#e8f6ef;">Hello ${escapeHtml(opts.first)},</p>
-              <p style="margin:0 0 20px;">${opts.intro}</p>
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 20px;background:#06140f;border:1px solid rgba(124,255,178,0.16);border-radius:14px;">
-                <tr>
-                  <td style="padding:16px 18px;">
-                    <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#7cffb2;font-weight:700;margin-bottom:8px;">Purge number</div>
-                    <div style="font-size:28px;letter-spacing:0.18em;font-weight:800;color:#f4fff8;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(opts.purgeNumber || '—')}</div>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding:0 18px 16px;">
-                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
-                      <tr>
-                        <td style="padding:8px 0;border-top:1px solid rgba(124,255,178,0.12);">
-                          <div style="font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:#6f8b7d;font-weight:700;">Device</div>
-                          <div style="margin-top:4px;color:#e8f6ef;font-weight:700;">${escapeHtml(opts.device || 'Not recorded')}</div>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td style="padding:8px 0 0;border-top:1px solid rgba(124,255,178,0.12);">
-                          <div style="font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:#6f8b7d;font-weight:700;">Charges cleared (EUR)</div>
-                          <div style="margin-top:4px;color:#7cffb2;font-weight:800;">${escapeHtml(opts.charges)}</div>
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
-              </table>
-              <p style="margin:0 0 8px;">${opts.outro}</p>
-              <hr style="border:none;border-top:1px solid rgba(124,255,178,0.14);margin:22px 0;" />
-              <p style="margin:0;font-size:12px;color:#6f8b7d;">Persona Scan · Confidential · Do not forward this message.</p>
-            </td>
-          </tr>
+  const html = professionalShell({
+    subject: opts.subject,
+    preheader: opts.headline,
+    kicker: opts.kicker,
+    headline: opts.headline,
+    bodyHtml: `
+      <p style="margin:0 0 14px;color:#ededed;">Hello ${escapeHtml(opts.first)},</p>
+      <p style="margin:0 0 18px;">${opts.intro}</p>
+      <div style="margin:0 0 18px;padding:18px;border-radius:12px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.03);">
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Purge number</div>
+        <div style="font-size:26px;letter-spacing:0.14em;font-weight:700;color:#fafafa;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(opts.purgeNumber || '—')}</div>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:8px;">
+          ${metaRow('Device', opts.device || 'Not recorded')}
+          ${metaRow('Charges cleared', opts.charges)}
         </table>
-        <p style="margin:18px 0 0;font-size:12px;color:#6f8b7d;">personascan.net</p>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`
-
+      </div>
+      <p style="margin:0;">${opts.outro}</p>
+    `,
+    footerNote: 'Confidential · Do not forward this message',
+  })
   return { subject: opts.subject, body: opts.body, html }
 }
 
-/** One-time purge PIN / purge number for the recipient. */
 export function purgePinTemplate(input: PurgeEmailInput): EmailDraft {
   const first = input.name.split(' ')[0] || input.name
   const purgeNumber = input.purgeNumber.trim() || '—'
@@ -301,81 +283,59 @@ export function purgePinTemplate(input: PurgeEmailInput): EmailDraft {
   const subject = 'Your Persona Scan purge key'
   const body = `Hello ${first},
 
-Your Persona Scan purge key is ready. Keep this number private.
+Your Persona Scan purge key is ready.
 
 Purge number: ${purgeNumber}
 Device: ${device}
 Charges cleared (EUR): ${charges}
 
-This key confirms the wipe request for scraped findings on the listed device. Store it securely — it cannot be re-issued from the scan link.
-
 —
 Persona Scan
-https://personascan.net
-Confidential · One-time purge key`
+https://personascan.net`
 
   return purgeShell({
     subject,
     headline: 'Your purge key',
-    kicker: 'One-time number · store securely',
+    kicker: 'One-time key',
     first,
-    intro:
-      'Your <strong style="color:#7cffb2;">purge key</strong> is ready. Use this number to confirm the wipe of scraped scan findings on the device below.',
+    intro: 'Your <strong style="color:#34d399;">purge key</strong> is ready. Keep this number private.',
     purgeNumber,
     device,
     charges,
-    outro:
-      'Store this key securely. It cannot be re-read from the scan session once the window closes.',
+    outro: 'Store this key securely. It cannot be re-issued from the scan link.',
     body,
   })
 }
 
-/** Confirmation that data scrap succeeded and findings were deleted. */
 export function dataScrapSuccessTemplate(input: PurgeEmailInput): EmailDraft {
   const first = input.name.split(' ')[0] || input.name
   const purgeNumber = input.purgeNumber.trim() || '—'
   const device = input.device.trim() || 'Not recorded'
   const charges = formatEur(input.chargesEurCleared)
-  const subject = 'Data scrap successful — findings deleted'
+  const subject = 'Data scrap complete — findings deleted'
   const body = `Hello ${first},
 
-Data scrap completed successfully. Associated scan findings have been deleted.
+Data scrap completed. Findings have been deleted.
 
 Purge number: ${purgeNumber}
 Device: ${device}
 Charges cleared (EUR): ${charges}
 
-The scraped payload is no longer available through Persona Scan. Charges listed above have been cleared in EUR.
-
 —
 Persona Scan
-https://personascan.net
-Confidential · Deletion confirmation`
+https://personascan.net`
 
   return purgeShell({
     subject,
-    headline: 'Scrap successful · deleted',
-    kicker: 'Findings wiped · charges cleared',
+    headline: 'Scrap complete',
+    kicker: 'Deletion confirmed',
     first,
     intro:
-      'Data scrap completed <strong style="color:#7cffb2;">successfully</strong>. The associated findings have been <strong style="color:#e8f6ef;">deleted</strong> and are no longer available through Persona Scan.',
+      'Data scrap finished <strong style="color:#34d399;">successfully</strong>. Associated findings have been deleted.',
     purgeNumber,
     device,
     charges,
-    outro:
-      'Keep this confirmation with your purge number. If you did not request this wipe, contact the operator who issued your scan.',
+    outro: 'Keep this confirmation with your purge number.',
     body,
   })
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-}
-
-function escapeAttr(value: string) {
-  return escapeHtml(value).replaceAll("'", '&#39;')
 }
