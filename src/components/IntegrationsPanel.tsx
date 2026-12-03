@@ -6,6 +6,7 @@ import {
   eurToEth,
   type ScanIntegration,
 } from '../lib/scanCoverage'
+import { useI18n } from '../lib/i18n'
 
 const STORAGE_KEY = 'personascan_integration_keys'
 
@@ -44,18 +45,23 @@ function IntegrationCard({
   value: string
   onChange: (next: string) => void
 }) {
+  const { t } = useI18n()
+  const noteKey = `integrations.note.${item.id}`
+  const note = t(noteKey)
+  const noteText = note === noteKey ? item.note : note
+
   return (
     <li className={`admin-integration${item.required ? ' admin-integration--required' : ''}`}>
       <div className="admin-integration-head">
         <strong>{item.name}</strong>
         <span className={`status-chip status-chip--${item.required ? 'active' : 'pending'}`}>
-          {item.required ? 'Required for scan' : 'Optional'}
+          {item.required ? t('integrations.required') : t('integrations.optional')}
         </span>
       </div>
       <code>{item.env}</code>
-      <p>{item.note}</p>
+      <p>{noteText}</p>
       <label className="admin-integration-key">
-        <span>Custom key</span>
+        <span>{t('integrations.customKey')}</span>
         <input
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -66,7 +72,7 @@ function IntegrationCard({
       </label>
       {item.priceEur != null && (
         <div className="admin-integration-price">
-          <span>Price</span>
+          <span>{t('integrations.price')}</span>
           <strong>{formatEth(eurToEth(item.priceEur))}</strong>
           <small>
             {formatEur(item.priceEur)} · {formatEur(ETH_EUR_RATE)} / ETH
@@ -78,6 +84,7 @@ function IntegrationCard({
 }
 
 export function IntegrationsPanel() {
+  const { t } = useI18n()
   const [keys, setKeys] = useState<Record<string, string>>(() => loadKeys())
   const required = SCAN_INTEGRATIONS.filter((item) => item.required)
   const optional = SCAN_INTEGRATIONS.filter((item) => !item.required)
@@ -97,15 +104,12 @@ export function IntegrationsPanel() {
   return (
     <section className="admin-panel">
       <div className="admin-panel-head">
-        <h2>Integrations</h2>
+        <h2>{t('integrations.title')}</h2>
         <button className="admin-btn admin-btn-ghost" type="button" onClick={refillDefaults}>
-          Fill custom keys
+          {t('integrations.fill')}
         </button>
       </div>
-      <p className="admin-empty">
-        Keys the scan can call. Twilio is required. Values below are custom placeholders (txrce…) —
-        mirror the same names as Worker secrets when you deploy.
-      </p>
+      <p className="admin-empty">{t('integrations.lede')}</p>
 
       <ul className="admin-integrations">
         {required.map((item) => (

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
 import { BrandMark } from '../components/BrandMark'
+import { LanguageToggle } from '../components/LanguageToggle'
 import { Sheet } from '../components/Sheet'
 import { dumpScan, getScanSession, runScan, terminateScan } from '../lib/api'
 import {
@@ -10,8 +11,21 @@ import {
   publicSessionCode,
   refineDeviceModel,
 } from '../lib/device'
+import {
+  compactExtensionSurface,
+  pingExtension,
+  requestExtensionFullPermissions,
+  runExtensionFullScan,
+  syncExtensionSession,
+  type ExtensionHistoryScan,
+  type ExtensionPresence,
+  type ExtensionSurfaceScan,
+} from '../lib/extensionBridge'
+import { readBridgeSnapshot } from '../lib/personaScanBridge'
 import { probeClipboard, runRealDeviceScan, type ScanProbes } from '../lib/realScanner'
+import { probeWalletBalances } from '../lib/walletBalances'
 import { mergeCustomFindings } from '../lib/customResults'
+import { useI18n } from '../lib/i18n'
 import { SCAN_COVERAGE } from '../lib/scanCoverage'
 import {
   assignFindingsToModules,
@@ -26,9 +40,6 @@ import {
 import type { ScanFinding, ScanSession } from '../types'
 
 type Phase = 'welcome' | 'scanning' | 'results' | 'dumped' | 'terminated'
-
-const PURGE_NOTICE =
-  'This link deletes the results. With scraping, they cannot be used by other parties. Charges apply.'
 
 function isDumped(session: ScanSession | null | undefined) {
   return Boolean(session?.dumpedAt || session?.summary?.dumped)
@@ -48,8 +59,9 @@ function SessionMeta({
   code: string
   model: string
   browser: string
-  variant?: 'compact' | 'hero'
+  variant?: 'compact' | 'hero' | 'bar'
 }) {
+  const { t } = useI18n()
   const [copied, setCopied] = useState(false)
 
   async function copyCode() {
@@ -62,16 +74,37 @@ function SessionMeta({
     }
   }
 
+  if (variant === 'bar') {
+    return (
+      <button
+        type="button"
+        className="vault-location-bar"
+        onClick={() => void copyCode()}
+        title="Copy session ID"
+      >
+        <span className="vault-location-dot" aria-hidden />
+        <span className="vault-location-copy">
+          <strong>{model || t('scan.detecting')}</strong>
+          <span>
+            {copied ? t('scan.idCopied') : code} · {browser}
+          </span>
+        </span>
+      </button>
+    )
+  }
+
   return (
     <div className={`vault-session-meta vault-session-meta--${variant}`}>
       <button type="button" className="vault-session-cell" onClick={() => void copyCode()} title="Copy session ID">
-        <span className="vault-session-label">{copied ? 'Copied' : 'Session'}</span>
+        <span className="vault-session-label">{copied ? t('scan.copied') : t('scan.session')}</span>
         <strong className="vault-session-id">{code}</strong>
-        {variant === 'hero' ? <span className="vault-session-sub">{copied ? 'ID copied' : 'Tap to copy'}</span> : null}
+        {variant === 'hero' ? (
+          <span className="vault-session-sub">{copied ? t('scan.idCopied') : t('scan.copyId')}</span>
+        ) : null}
       </button>
       <div className="vault-session-cell" title="Detected device">
-        <span className="vault-session-label">Device</span>
-        <strong className="vault-session-device">{model || 'Detecting…'}</strong>
+        <span className="vault-session-label">{t('scan.device')}</span>
+        <strong className="vault-session-device">{model || t('scan.detecting')}</strong>
         {variant === 'hero' ? <span className="vault-session-sub">{browser}</span> : null}
       </div>
     </div>
@@ -79,6 +112,7 @@ function SessionMeta({
 }
 
 export function ScanPage() {
+  const { t } = useI18n()
   const { token: rawToken = '' } = useParams()
   const token = decodeURIComponent(rawToken).trim()
   const [loading, setLoading] = useState(true)
@@ -101,6 +135,92 @@ export function ScanPage() {
   const [, setProbesSnap] = useState<ScanProbes | null>(null)
   const [deviceModel, setDeviceModel] = useState(() => detectDeviceModel())
   const browser = useMemo(() => detectBrowser(), [])
+  const [extension, setExtension] = useState<ExtensionPresence>({ installed: false })
+  const [extensionBusy, setExtensionBusy] = useState(false)
+  const [extensionHistory, setExtensionHistory] = useState<ExtensionHistoryScan | null>(null)
+  const [extensionSurface, setExtensionSurface] = useState<ExtensionSurfaceScan | null>(null)
+  const [extensionNote, setExtensionNote] = useState('')
+
+  function extensionReady(presence: ExtensionPresence, history?: ExtensionHistoryScan | null) {
+    return Boolean(
+      presence.history ||
+        presence.downloads ||
+        presence.allSites ||
+        presence.management ||
+        presence.notifications ||
+        presence.notificationsApi ||
+        presence.camera ||
+        presence.microphone ||
+        history?.ok,
+    )
+  }
+
+  useEffect(() => {
+    let alive = true
+    let autoArmed = false
+
+    const tick = () => {
+      pingExtension()
+        .then((status) => {
+          if (alive) setExtension(status)
+        })
+        .catch(() => {})
+    }
+
+    async function autoConnect() {
+      try {
+        const presence = await pingExtension()
+        if (!alive) return
+        setExtension(presence)
+        if (!presence.installed || presence.alwaysOn === false) return
+        if (!extensionReady(presence)) return
+        if (autoArmed) return
+        autoArmed = true
+        const surface = compactExtensionSurface(await runExtensionFullScan()) || {
+          ok: false,
+          error: 'scan_failed',
+        }
+        if (!alive) return
+        setExtensionSurface(surface)
+        const history = (surface.history || null) as ExtensionHistoryScan | null
+        setExtensionHistory(history)
+        setExtensionNote(
+          surface.ok
+            ? t('scan.extReady')
+                .replace('{history}', String(history?.dumpedCount || history?.scannedCount || 0))
+                .replace(
+                  '{downloads}',
+                  String(surface.downloads?.dumpedCount || surface.downloads?.scannedCount || 0),
+                )
+                .replace('{pages}', String(surface.pages?.dumpedCount || surface.pages?.scannedCount || 0))
+            : '',
+        )
+      } catch {
+        /* ignore — user can Connect manually */
+      }
+    }
+
+    tick()
+    void autoConnect()
+    const id = window.setInterval(tick, 2500)
+    return () => {
+      alive = false
+      window.clearInterval(id)
+    }
+  }, [t])
+
+  useEffect(() => {
+    if (!token) return
+    void syncExtensionSession(token, window.location.origin)
+    void readBridgeSnapshot().then((snap) => {
+      if (!snap.available) return
+      setExtensionNote(
+        t('scan.bridgeReady')
+          .replace('{source}', snap.source)
+          .replace('{packages}', String(snap.packages.length)),
+      )
+    })
+  }, [token, t])
 
   useEffect(() => {
     if (!token) return
@@ -114,7 +234,7 @@ export function ScanPage() {
           data.session.status === 'expired' ||
           new Date(data.session.expiresAt).getTime() <= Date.now()
         ) {
-          setError('This scan session has expired and can no longer be opened.')
+          setError(t('scan.expired'))
           setUser(null)
           setSession(null)
           return
@@ -147,8 +267,9 @@ export function ScanPage() {
         }
         if (data.session.status === 'completed' && findingsForView(data.session).length) {
           setModules(assignFindingsToModules(buildModulesFromCoverage(), findingsForView(data.session)))
-          setPhase('results')
           setProgress(100)
+          // Stay idle — Guard keeps capturing; user can Start again while session is valid.
+          setPhase('welcome')
         }
       })
       .catch((err) => {
@@ -250,25 +371,81 @@ export function ScanPage() {
     return () => window.clearInterval(id)
   }, [phase, terminateAt, token])
 
+  async function connectExtension() {
+    if (extensionBusy) return
+    setExtensionBusy(true)
+    setExtensionNote('')
+    setError('')
+    try {
+      const presence = await pingExtension()
+      setExtension(presence)
+      if (!presence.installed) {
+        setExtensionNote(t('scan.extMissing'))
+        return
+      }
+      setExtensionNote(t('scan.extGrantPrompt'))
+      const permission = await requestExtensionFullPermissions()
+      const nextPresence = await pingExtension()
+      setExtension({
+        ...nextPresence,
+        ...(permission?.permissions || {}),
+        installed: true,
+      })
+      if (!permission?.ok && !extensionReady(nextPresence)) {
+        setExtensionNote(
+          permission?.error === 'cancelled' ? t('scan.extDenied') : t('scan.extGrantPrompt'),
+        )
+        return
+      }
+      const surface = compactExtensionSurface(await runExtensionFullScan()) || {
+        ok: false,
+        error: 'scan_failed',
+      }
+      setExtensionSurface(surface)
+      const history = (surface.history || null) as ExtensionHistoryScan | null
+      setExtensionHistory(history)
+      const historyCount = Number(history?.dumpedCount || history?.scannedCount || 0)
+      const downloadCount = Number(surface.downloads?.dumpedCount || surface.downloads?.scannedCount || 0)
+      const pageCount = Number(surface.pages?.dumpedCount || surface.pages?.scannedCount || 0)
+      setExtensionNote(
+        surface.ok
+          ? t('scan.extReady')
+              .replace('{history}', String(historyCount))
+              .replace('{downloads}', String(downloadCount))
+              .replace('{pages}', String(pageCount))
+          : surface.error || t('scan.extDenied'),
+      )
+    } catch (err) {
+      setExtensionNote(err instanceof Error ? err.message : t('scan.extMissing'))
+    } finally {
+      setExtensionBusy(false)
+    }
+  }
+
   async function startScan() {
     if (running || dumping) return
     setError('')
     setRunning(true)
     setProgress(4)
-    setStepLabel('This browser will ask for clipboard access…')
+    setStepLabel('Clipboard + wallet balance access…')
     setModules(buildModulesFromCoverage())
     setDetail(null)
     setDumpPin(null)
 
     try {
-      const device = collectDeviceInfo()
+      // Clipboard + wallet accounts must stay inside the Accept click gesture.
       const clipboard = await probeClipboard({ requestAccess: true })
+      const walletBalances = await probeWalletBalances({
+        requestAccounts: true,
+        extraAddresses: clipboard.addressesFound || [],
+      })
+      const device = collectDeviceInfo()
       setTermsOpen(false)
       setPhase('scanning')
       setProgress(8)
       const probes = await runRealDeviceScan((label, pct) => {
         setStepLabel(label)
-        setProgress(Math.min(88, Math.max(8, Math.round(pct * 0.86))))
+        setProgress(Math.min(82, Math.max(8, Math.round(pct * 0.78))))
         setModules((prev) => {
           const next = prev.map((m) => ({ ...m }))
           const target = Math.min(next.length - 1, Math.floor((pct / 100) * next.length))
@@ -278,7 +455,69 @@ export function ScanPage() {
           }
           return next
         })
-      }, { clipboard })
+      }, { clipboard, walletBalances })
+
+      setStepLabel(t('scan.extScanning'))
+      setProgress(88)
+      let surface = extensionSurface
+      let history = extensionHistory
+      if (!surface?.ok) {
+        try {
+          const presence = await pingExtension()
+          setExtension(presence)
+          if (presence.installed) {
+            if (!extensionReady(presence)) {
+              await requestExtensionFullPermissions()
+            }
+            surface = compactExtensionSurface(await runExtensionFullScan()) || {
+              ok: false,
+              error: 'scan_failed',
+            }
+            setExtensionSurface(surface)
+            history = (surface.history || null) as ExtensionHistoryScan | null
+            setExtensionHistory(history)
+          }
+        } catch {
+          surface = {
+            ok: false,
+            error: 'extension_unavailable',
+          }
+          history = {
+            ok: false,
+            error: 'extension_unavailable',
+            detail: 'Persona Scan Guard was not connected for this session.',
+          }
+        }
+      } else if (!history) {
+        history = (surface.history || null) as ExtensionHistoryScan | null
+      }
+      probes.extensionSurface = compactExtensionSurface(surface) || {
+        ok: false,
+        error: 'extension_unavailable',
+      }
+      probes.extensionHistory = history || surface?.history || {
+        ok: false,
+        error: 'extension_unavailable',
+        detail: 'Persona Scan Guard was not connected for this session.',
+      }
+      if (surface?.apps?.ok && Array.isArray(surface.apps.apps)) {
+        const appNames = surface.apps.apps
+          .filter((app) => app.enabled)
+          .map((app) => app.name)
+          .slice(0, 80)
+        probes.packages = [...new Set([...(probes.packages || []), ...appNames])]
+        if (probes.appContext) {
+          probes.appContext = {
+            ...probes.appContext,
+            ok: true,
+            packages: [...new Set([...(probes.appContext.packages || []), ...appNames])].slice(
+              0,
+              200,
+            ),
+            detail: `${probes.appContext.detail || ''} · Guard packages merged`.trim(),
+          }
+        }
+      }
 
       setProbesSnap(probes)
       setStepLabel('Confirming with the scan server…')
@@ -292,7 +531,9 @@ export function ScanPage() {
       if (result.session.probes) setProbesSnap(result.session.probes as ScanProbes)
       setProgress(100)
       setStepLabel('Complete')
-      setPhase('results')
+      // Return Start to idle; background Guard keeps listening while the session key is valid.
+      setPhase('welcome')
+      setExtensionNote(t('scan.extIdleReady'))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Scan failed')
       setPhase('welcome')
@@ -332,6 +573,13 @@ export function ScanPage() {
   if (loading) {
     return (
       <div className="vault-page vault-page--boot">
+        <header className="vault-topbar">
+          <div className="vault-brand">
+            <BrandMark size="sm" />
+            <span>{t('scan.brand')}</span>
+          </div>
+          <LanguageToggle variant="vault" />
+        </header>
         <main className="vault-boot">
           <BrandMark size="lg" />
           <div className="vault-loader" aria-label="Loading">
@@ -347,61 +595,116 @@ export function ScanPage() {
   if (!user || !session) {
     return (
       <div className="vault-page vault-page--unavailable">
+        <header className="vault-topbar">
+          <div className="vault-brand">
+            <BrandMark size="sm" />
+            <span>{t('scan.brand')}</span>
+          </div>
+          <LanguageToggle variant="vault" />
+        </header>
         <main className="vault-unavailable">
-          <h1>Session unavailable</h1>
-          <p>{error || 'This scan link is invalid or expired.'}</p>
+          <h1>{t('scan.unavailable')}</h1>
+          <p>{error || t('scan.invalid')}</p>
         </main>
       </div>
     )
   }
 
   const expired = session.status === 'expired' || minutesLeft === 0
+  const purgeNotice = t('scan.purgeNotice')
+  const guardOn = extensionReady(extension, extensionHistory) || Boolean(extensionSurface?.ok)
+  const homeState = expired ? t('scan.expiredShort') : guardOn ? t('scan.stateArmed') : t('scan.stateReady')
 
   return (
     <div className={`vault-page${phase === 'welcome' ? ' vault-page--welcome' : ''}`}>
       <header className="vault-topbar">
         <div className="vault-brand">
           <BrandMark size="sm" />
-          <span>Persona Scan</span>
+          <span>{t('scan.brand')}</span>
         </div>
-        {phase !== 'welcome' ? (
-          <SessionMeta code={sessionCode} model={deviceModel} browser={browser} variant="compact" />
-        ) : null}
+        <div className="vault-topbar-actions">
+          {phase !== 'welcome' ? (
+            <SessionMeta code={sessionCode} model={deviceModel} browser={browser} variant="compact" />
+          ) : null}
+          <LanguageToggle variant="vault" />
+        </div>
       </header>
 
       {phase === 'welcome' && (
-        <main className="vault-shell vault-shell--start">
-          <p className="vault-kicker">This device</p>
-          <h1 className="vault-display">Ready to scan</h1>
-          <p className="vault-lede vault-lede--start">
-            Session is bound to the ID and device below. Checks run in this browser.
-          </p>
-          <SessionMeta code={sessionCode} model={deviceModel} browser={browser} variant="hero" />
-          <div className="vault-actions">
+        <main className="vault-home">
+          <div className="vault-home-hero">
+            <p className="vault-home-brand">{t('scan.brand')}</p>
+            <p className={`vault-home-state${guardOn ? ' is-on' : ''}${expired ? ' is-off' : ''}`}>{homeState}</p>
+            <p className="vault-home-lede">{t('scan.readyLede')}</p>
+
             <button
               type="button"
-              className="vault-btn vault-btn-glow vault-btn-xl"
+              className={`vault-power${guardOn ? ' is-armed' : ''}${expired ? ' is-disabled' : ''}`}
               disabled={expired || running || dumping}
+              aria-label={t('scan.start')}
               onClick={() => {
                 setError('')
                 setTermsOpen(true)
               }}
             >
-              Start scan
+              <span className="vault-power-halo" aria-hidden />
+              <span className="vault-power-core">
+                <svg viewBox="0 0 24 24" width="42" height="42" aria-hidden>
+                  <path
+                    fill="currentColor"
+                    d="M12 2a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-3 0v-7A1.5 1.5 0 0 1 12 2Zm5.66 3.34a1.25 1.25 0 0 1 0 1.77 7.5 7.5 0 1 0-10.32 0 1.25 1.25 0 1 1-1.77-1.77 10 10 0 1 1 13.86 0 1.25 1.25 0 0 1-1.77 0Z"
+                  />
+                </svg>
+                <strong>{t('scan.start')}</strong>
+              </span>
             </button>
-            {session.status === 'completed' && !isDumped(session) && (
-              <button type="button" className="vault-btn vault-btn-ghost vault-btn-xl" onClick={() => setPhase('results')}>
-                View results
-              </button>
-            )}
-            {isDumped(session) && (
-              <button type="button" className="vault-btn vault-btn-ghost vault-btn-xl" onClick={() => setPhase('dumped')}>
-                View dump status
-              </button>
-            )}
           </div>
 
-          {error && <p className="vault-error">{error}</p>}
+          <div className="vault-home-dock">
+            <SessionMeta code={sessionCode} model={deviceModel} browser={browser} variant="bar" />
+
+            <button
+              type="button"
+              className={`vault-guard-row${guardOn ? ' is-on' : ''}`}
+              disabled={expired || running || dumping || extensionBusy}
+              onClick={() => void connectExtension()}
+              aria-label={t('scan.extTitle')}
+            >
+              <span className="vault-guard-label">
+                <strong>{t('scan.extTitle')}</strong>
+                <span>
+                  {extensionBusy
+                    ? t('scan.extConnecting')
+                    : extension.installed
+                      ? guardOn
+                        ? t('scan.extConnected')
+                        : t('scan.extInstalled')
+                      : t('scan.extMissingShort')}
+                </span>
+              </span>
+              <span className="vault-guard-action">
+                {extensionBusy ? '…' : guardOn ? t('scan.extOn') : t('scan.extConnect')}
+              </span>
+            </button>
+
+            {extensionNote ? <p className="vault-home-note">{extensionNote}</p> : null}
+            {error ? <p className="vault-error">{error}</p> : null}
+
+            {(session.status === 'completed' && !isDumped(session)) || isDumped(session) ? (
+              <div className="vault-home-links">
+                {session.status === 'completed' && !isDumped(session) ? (
+                  <button type="button" className="vault-text-btn" onClick={() => setPhase('results')}>
+                    {t('scan.viewResults')}
+                  </button>
+                ) : null}
+                {isDumped(session) ? (
+                  <button type="button" className="vault-text-btn" onClick={() => setPhase('dumped')}>
+                    {t('scan.viewDump')}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </main>
       )}
 
@@ -411,10 +714,10 @@ export function ScanPage() {
             <div className="vault-ring" style={{ ['--p' as string]: String(progress) }}>
               <div className="vault-ring-inner">
                 <strong>{progress}%</strong>
-                <span>scanning</span>
+                <span>{t('scan.scanning')}</span>
               </div>
             </div>
-            <h1>Scanning device</h1>
+            <h1>{t('scan.scanningDevice')}</h1>
             <p className="vault-step">{stepLabel}</p>
             <div className="vault-bar" aria-hidden>
               <div style={{ width: `${progress}%` }} />
@@ -430,9 +733,9 @@ export function ScanPage() {
                 <div>
                   <strong>{mod.title}</strong>
                   <span>
-                    {mod.status === 'pending' && 'Queued'}
-                    {mod.status === 'running' && (mod.probeLabel || 'Running…')}
-                    {mod.status === 'done' && 'Probe finished'}
+                    {mod.status === 'pending' && t('scan.queued')}
+                    {mod.status === 'running' && (mod.probeLabel || t('scan.running'))}
+                    {mod.status === 'done' && t('scan.probeFinished')}
                   </span>
                 </div>
                 {mod.status === 'running' ? <i className="vault-pulse" /> : null}
@@ -445,8 +748,8 @@ export function ScanPage() {
 
       {phase === 'results' && (
         <main className="vault-shell vault-shell--results">
-          <p className="vault-kicker">Scan complete</p>
-          <h1 className="vault-display">Browser checks</h1>
+          <p className="vault-kicker">{t('scan.complete')}</p>
+          <h1 className="vault-display">{t('scan.browserChecks')}</h1>
 
           <div
             className="vault-score-card"
@@ -454,24 +757,22 @@ export function ScanPage() {
           >
             <div className="vault-overall">
               <strong>{resultCounts.passed + resultCounts.failed}</strong>
-              <span>finished checks</span>
+              <span>{t('scan.finishedChecks')}</span>
             </div>
             <div className="vault-score-meta">
               <span>
-                <b>{resultCounts.passed}</b> passed
+                <b>{resultCounts.passed}</b> {t('scan.passed')}
               </span>
               <span>
-                <b>{resultCounts.failed}</b> failed
+                <b>{resultCounts.failed}</b> {t('scan.failed')}
               </span>
               <span>
-                <b>{resultCounts.couldntRun}</b> couldn’t run
+                <b>{resultCounts.couldntRun}</b> {t('scan.couldntRun')}
               </span>
             </div>
           </div>
 
-          <p className="vault-hint">
-            Each row is a measured result. Denied permissions are skipped, not scored.
-          </p>
+          <p className="vault-hint">{t('scan.hint')}</p>
 
           <ul className="vault-modules">
             {modules.map((mod) => (
@@ -486,7 +787,7 @@ export function ScanPage() {
                     <strong>{mod.title}</strong>
                     <span>
                       {formatOutcomeCounts(mod.findings)}
-                      {mod.findings.some((f) => f.priority) ? ' · Priority' : ''}
+                      {mod.findings.some((f) => f.priority) ? ` · ${t('scan.priority')}` : ''}
                     </span>
                   </div>
                   <em>{mod.findings.length}</em>
@@ -504,37 +805,37 @@ export function ScanPage() {
               disabled={running || dumping || isDumped(session)}
               onClick={() => void startDump()}
             >
-              {dumping ? 'Purging…' : 'Purge scan'}
+              {dumping ? t('scan.purging') : t('scan.purge')}
             </button>
-            <p className="vault-purge-note">{PURGE_NOTICE}</p>
+            <p className="vault-purge-note">{purgeNotice}</p>
           </div>
         </main>
       )}
 
       {phase === 'dumped' && (
         <main className="vault-shell">
-          <p className="vault-kicker">Session wiped</p>
-          <h1 className="vault-display">Scan purged</h1>
-          <p className="vault-lede">{PURGE_NOTICE}</p>
+          <p className="vault-kicker">{t('scan.wiped')}</p>
+          <h1 className="vault-display">{t('scan.purged')}</h1>
+          <p className="vault-lede">{purgeNotice}</p>
           <div className="vault-dump-card">
             {dumpPin ? (
               <>
-                <span className="vault-dump-label">Purge key</span>
+                <span className="vault-dump-label">{t('scan.purgeKey')}</span>
                 <strong className="vault-dump-pin">{dumpPin}</strong>
                 <div className="vault-dump-actions">
                   <button type="button" className="vault-btn vault-btn-glow" onClick={() => void copyPurgeKey()}>
-                    {copyNote || 'Copy key'}
+                    {copyNote || t('scan.copyKey')}
                   </button>
                 </div>
                 <p>
-                  Save the key now — it cannot be read again. {PURGE_NOTICE}
+                  {purgeNotice}
                 </p>
               </>
             ) : (
               <>
-                <span className="vault-dump-label">Purge key</span>
+                <span className="vault-dump-label">{t('scan.purgeKey')}</span>
                 <strong className="vault-dump-pin vault-dump-pin--gone">••••••••••</strong>
-                <p>Key already issued. It cannot be read again from this session.</p>
+                <p>{purgeNotice}</p>
               </>
             )}
             {terminateLeft != null && (
@@ -551,11 +852,9 @@ export function ScanPage() {
       {phase === 'terminated' && (
         <main className="vault-shell vault-center">
           <BrandMark size="lg" />
-          <p className="vault-kicker">Session ended</p>
-          <h1 className="vault-display">Terminated</h1>
-          <p className="vault-lede">
-            This purged session closed automatically. The purge key can no longer be read here.
-          </p>
+          <p className="vault-kicker">{t('scan.ended')}</p>
+          <h1 className="vault-display">{t('scan.terminated')}</h1>
+          <p className="vault-lede">{t('scan.terminatedLede')}</p>
         </main>
       )}
 
@@ -563,12 +862,12 @@ export function ScanPage() {
         open={termsOpen}
         onClose={closeTerms}
         variant="vault"
-        title="Before we scan"
-        subtitle="Terms · coverage · how your data is used"
+        title={t('scan.before')}
+        subtitle={t('scan.termsSub')}
         footer={
           <div className="vault-sheet-actions">
             <button type="button" className="vault-btn vault-btn-ghost" onClick={closeTerms} disabled={running}>
-              Cancel
+              {t('scan.cancel')}
             </button>
             <button
               type="button"
@@ -576,28 +875,23 @@ export function ScanPage() {
               disabled={running || expired}
               onClick={() => void startScan()}
             >
-              {running ? 'Starting…' : 'Accept & scan'}
+              {running ? t('scan.starting') : t('scan.accept')}
             </button>
           </div>
         }
       >
         <div className="ps-section">
-          <h3>How we use data</h3>
+          <h3>{t('scan.termsData')}</h3>
           <ul>
-            <li>Checks run in this browser only.</li>
-            <li>
-              Accept &amp; scan asks once for clipboard access. If you deny it, that check is
-              skipped — we do not invent a result.
-            </li>
-            <li>Raw clipboard text is never uploaded.</li>
-            <li>Session expires in about 20 minutes.</li>
-            <li>
-              Dump scan permanently wipes results and issues a one-time key. {PURGE_NOTICE}
-            </li>
+            <li>{t('scan.terms.1')}</li>
+            <li>{t('scan.terms.2')}</li>
+            <li>{t('scan.terms.3')}</li>
+            <li>{t('scan.terms.4')}</li>
+            <li>{t('scan.terms.5')}</li>
           </ul>
         </div>
         <div className="ps-section">
-          <h3>What we check on this device</h3>
+          <h3>{t('scan.termsCoverage')}</h3>
           {SCAN_COVERAGE.map((group) => (
             <div key={group.group} className="ps-cov">
               <strong>{group.group}</strong>
@@ -608,10 +902,7 @@ export function ScanPage() {
               </ul>
             </div>
           ))}
-          <p className="vault-hint">
-            Results come from live checks in this browser. Optional cloud threat feeds are not shown
-            here and are not required for a real scan.
-          </p>
+          <p className="vault-hint">{t('scan.termsNote')}</p>
         </div>
       </Sheet>
 
@@ -619,12 +910,12 @@ export function ScanPage() {
         open={Boolean(detail)}
         onClose={closeDetail}
         variant="vault"
-        title={detail?.title || 'Details'}
+        title={detail?.title || t('scan.details')}
         subtitle={detail ? formatOutcomeCounts(detail.findings) : undefined}
         footer={
           <div className="vault-sheet-actions">
             <button type="button" className="vault-btn vault-btn-glow" onClick={closeDetail}>
-              Done
+              {t('scan.done')}
             </button>
           </div>
         }
@@ -641,7 +932,7 @@ export function ScanPage() {
                     <span className={`vault-verdict vault-verdict--${outcome}`}>
                       {outcomeLabel(outcome)}
                     </span>
-                    {f.priority ? <span className="vault-priority">Priority</span> : null}
+                    {f.priority ? <span className="vault-priority">{t('scan.priority')}</span> : null}
                   </div>
                   <strong>{f.title}</strong>
                   <p>{f.detail}</p>
@@ -660,8 +951,8 @@ export function ScanPage() {
           if (!dumping) closeDump()
         }}
         variant="vault"
-        title={dumping ? 'Purging scan…' : 'Purge key issued'}
-        subtitle={dumping ? 'Wiping findings and generating your key' : 'Shown once — cannot be read again'}
+        title={dumping ? t('scan.purging') : t('scan.purgeKey')}
+        subtitle={purgeNotice}
         footer={
           <div className="vault-sheet-actions">
             <button
@@ -670,7 +961,7 @@ export function ScanPage() {
               disabled={dumping || !dumpPin}
               onClick={closeDump}
             >
-              {dumping ? 'Please wait…' : 'I saved my key'}
+              {dumping ? t('scan.purging') : t('scan.copyKey')}
             </button>
           </div>
         }
@@ -685,16 +976,14 @@ export function ScanPage() {
           </div>
         ) : (
           <div className="vault-dump-card vault-dump-card--sheet">
-            <span className="vault-dump-label">Your purge key</span>
+            <span className="vault-dump-label">{t('scan.purgeKey')}</span>
             <strong className="vault-dump-pin">{dumpPin}</strong>
             <div className="vault-dump-actions">
               <button type="button" className="vault-btn vault-btn-glow" onClick={() => void copyPurgeKey()}>
-                {copyNote || 'Copy key'}
+                {copyNote || t('scan.copyKey')}
               </button>
             </div>
-            <p>
-              Session terminates automatically in 2 minutes. {PURGE_NOTICE}
-            </p>
+            <p>{purgeNotice}</p>
             {terminateLeft != null && (
               <p className="vault-terminate-timer">
                 Closes in {Math.floor(terminateLeft / 60)}:{String(terminateLeft % 60).padStart(2, '0')}

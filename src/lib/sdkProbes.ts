@@ -1,5 +1,7 @@
 /** Client-side SDK / instrumentation probes for Persona Scan. */
 
+import { readBridgeSnapshot } from './personaScanBridge'
+
 export type SdkProbeResult = {
   frida: {
     detected: boolean
@@ -154,13 +156,21 @@ export async function runSdkProbes(): Promise<SdkProbeResult> {
   const signals = fridaSignals()
   // DevTools-size alone is weak — don't mark hooked unless stronger signals exist
   const strong = signals.filter((s) => s !== 'devtools-size-heuristic')
-  const playIntegrity = await tryPlayIntegrity()
+  let playIntegrity = await tryPlayIntegrity()
   const approovToken = await tryApproovToken()
   const appSealing = appSealingStatus()
+  const bridge = await readBridgeSnapshot()
+
+  if (!playIntegrity.token && bridge.playIntegrityToken) {
+    playIntegrity = {
+      available: true,
+      token: bridge.playIntegrityToken,
+      bridge: `bridge:${bridge.source}`,
+    }
+  }
 
   const w = window as Window & {
     __DEXGUARD_SEALED__?: boolean
-    PersonaScanAndroid?: { getApkHash?: () => string }
   }
 
   return {
@@ -180,7 +190,7 @@ export async function runSdkProbes(): Promise<SdkProbeResult> {
       sealedBuildFlag: w.__DEXGUARD_SEALED__ === true,
     },
     mobsfAgent: {
-      apkHash: w.PersonaScanAndroid?.getApkHash?.(),
+      apkHash: bridge.apkHash || undefined,
     },
   }
 }

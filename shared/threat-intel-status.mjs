@@ -16,6 +16,7 @@ const PROVIDERS = [
   ['cloudmersive', 'CLOUDMERSIVE_API_KEY'],
   ['google_safe_browsing', 'GOOGLE_SAFE_BROWSING_API_KEY'],
   ['virustotal', 'VIRUSTOTAL_API_KEY'],
+  ['crowdstrike', 'CROWDSTRIKE_CLIENT_ID'],
   ['scamsniffer', 'SCAMSNIFFER_API_KEY'],
   ['blockaid', 'BLOCKAID_API_KEY'],
   ['phishtank', 'PHISHTANK_API_KEY'],
@@ -29,9 +30,18 @@ const PROVIDERS = [
 ]
 
 export function threatIntelStatus() {
-  return PROVIDERS.map(([id, key]) => ({
-    id,
-    configured: Boolean(env(key) || (id === 'snyk' && env('SNYK_API_TOKEN'))),
-    key,
-  }))
+  return PROVIDERS.map(([id, key]) => {
+    let configured = Boolean(env(key) || (id === 'snyk' && env('SNYK_API_TOKEN')))
+    if (id === 'crowdstrike') {
+      configured = Boolean(
+        (env('CROWDSTRIKE_CLIENT_ID') || env('FALCON_CLIENT_ID')) &&
+          (env('CROWDSTRIKE_CLIENT_SECRET') || env('FALCON_CLIENT_SECRET')),
+      )
+    }
+    return {
+      id,
+      configured,
+      key: id === 'crowdstrike' ? 'CROWDSTRIKE_CLIENT_ID + CROWDSTRIKE_CLIENT_SECRET' : key,
+    }
+  })
 }

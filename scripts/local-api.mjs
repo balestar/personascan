@@ -587,10 +587,14 @@ const server = createServer(async (req, res) => {
         }
 
         if (action === 'scan') {
-          if (session.status === 'completed' || session.dumpedAt) {
-            return json(res, { error: 'This scan session is already closed.' }, 409)
+          if (session.dumpedAt || session.summary?.dumped) {
+            return json(res, { error: 'This scan session was purged and cannot be used again.' }, 409)
           }
-          if (session.status !== 'pending' && session.status !== 'active') {
+          if (
+            session.status !== 'pending' &&
+            session.status !== 'active' &&
+            session.status !== 'completed'
+          ) {
             return json(res, { error: 'This scan session has expired and can no longer be used.' }, 410)
           }
           if (!body.acceptedTerms) {

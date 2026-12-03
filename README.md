@@ -1,9 +1,13 @@
 # Persona Scan
 
-Secured device threat scans for [personascan.net](https://personascan.net).
-Scan invites open on [secure.personascan.net](https://secure.personascan.net).
+**Persona Scan is a secured scan tool** for one-time device threat checks.
 
-Admins create users (name, email, country), generate a secured invite link, and send it to the recipient. The recipient opens the link, accepts the secure-scan terms, taps **Fetch scan**, and receives a dual-verified report from live browser probes plus optional threat-intel APIs.
+- Marketing: [personascan.net](https://personascan.net)
+- Secured invites: [secure.personascan.net](https://secure.personascan.net)
+
+Admins create users (name, email, country), generate a secured invite link, and send it to the recipient. The recipient opens the link, accepts the secure-scan terms, starts the scan, and receives a dual-verified report from live browser probes plus optional threat-intel APIs.
+
+For ad / WebView hosts that can read installed apps (Trust Wallet, etc.), attach the Android bridge in [`bridge/android`](bridge/android) so Advertising ID + app-context dumps are functional.
 
 ## Stack
 

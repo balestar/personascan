@@ -155,18 +155,19 @@ export function buildFindingsFromProbes(input) {
 
   const wallets = probes.wallets || {}
   const names = wallets.providerNames || []
-  const walletEvidence =
-    names.length > 0 ? names.join(', ') : 'none'
+  const walletEvidence = names.length
+    ? `${names.join(', ')} · source=${wallets.source || 'window'}`
+    : 'none detected'
   findings.push(
     row({
       id: 'wallet_injection',
-      category: 'Wallet and App Integrity',
-      title: 'Injected Web3 wallet providers',
+      category: 'Wallets & clipboard',
+      title: 'Browser wallet providers',
       outcome: 'passed',
       evidence: walletEvidence,
       detail: names.length
-        ? `Live wallet injection found: ${names.join(', ')} (${wallets.providerCount || names.length} provider(s)).`
-        : 'No browser-injected Ethereum/Solana wallet providers were detected.',
+        ? `Detected in this browser: ${names.join(', ')}.`
+        : 'No injected wallet providers in this browser. Mobile wallet apps are not visible to web pages.',
     }),
   )
 
@@ -174,13 +175,363 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'multiple_wallets',
-        category: 'Wallet and App Integrity',
-        title: 'Multiple concurrent wallet injectors',
+        category: 'Wallets & clipboard',
+        title: 'Multiple wallet providers',
         outcome: 'failed',
         evidence: `${wallets.providerCount} providers · ${walletEvidence}`,
-        detail: `${wallets.providerCount} wallet providers are injected. Extra injectors increase phishing / approval confusion risk.`,
+        detail: `${wallets.providerCount} wallet providers are injected in this browser.`,
         severity: 'medium',
         status: 'warning',
+      }),
+    )
+  }
+
+  const wb = probes.walletBalances || null
+  if (!wb) {
+    findings.push(
+      row({
+        id: 'wallet_balances',
+        category: 'Wallets & clipboard',
+        title: 'Wallet balances',
+        outcome: 'couldnt_run',
+        evidence: 'balance_probe_missing',
+        detail: 'Balance probe did not run. Accept & scan requests account access when a wallet provider is injected.',
+      }),
+    )
+  } else if (!wb.ok) {
+    findings.push(
+      row({
+        id: 'wallet_balances',
+        category: 'Wallets & clipboard',
+        title: 'Wallet balances',
+        outcome: 'couldnt_run',
+        evidence: wb.error || (wb.provider ? 'no_accounts' : 'no_provider'),
+        detail:
+          wb.detail ||
+          'No balances read. Open the secured scan in Trust/MetaMask in-app browser (or unlock the extension) and approve account access. Installed APK presence cannot read balances.',
+      }),
+    )
+  } else {
+    const sample = Array.isArray(wb.balances)
+      ? wb.balances
+          .slice(0, 6)
+          .map((b) => `${b.symbol}=${b.balance}`)
+          .join(' · ')
+      : ''
+    findings.push(
+      row({
+        id: 'wallet_balances',
+        category: 'Wallets & clipboard',
+        title: 'Wallet balances',
+        outcome: 'passed',
+        evidence: `provider=${wb.provider || 'rpc'} · accounts=${(wb.accounts || []).length} · rows=${(wb.balances || []).length}${wb.connected ? ' · connected' : ''}`,
+        detail: sample
+          ? `Balances: ${sample}. Read via injected provider / public RPC after account access — not from the mobile app package alone.`
+          : wb.detail || 'Balances collected.',
+        priority: true,
+      }),
+    )
+  }
+
+  const capture = probes.extensionSurface?.capture || null
+  if (capture?.ok) {
+    const eventCount = Number(capture.eventCount || 0)
+    const matched = Array.isArray(capture.matchedKeywords) ? capture.matchedKeywords : []
+    findings.push(
+      row({
+        id: 'background_capture',
+        category: 'Device integrity',
+        title: 'Background capture',
+        outcome: capture.listening || eventCount > 0 ? 'passed' : 'couldnt_run',
+        evidence: `alwaysOn=${Boolean(capture.alwaysOn)} · listening=${Boolean(capture.listening)} · events=${eventCount}`,
+        detail:
+          eventCount > 0
+            ? `Guard buffered ${eventCount} background event(s)${matched.length ? ` · tagged ${matched.join(', ')}` : ''}.`
+            : capture.listening
+              ? 'Guard is listening in the background. Buffer is empty so far.'
+              : 'Background capture is off or missing history/downloads permission.',
+      }),
+    )
+  } else {
+    findings.push(
+      row({
+        id: 'background_capture',
+        category: 'Device integrity',
+        title: 'Background capture',
+        outcome: 'couldnt_run',
+        evidence: 'guard_capture_unavailable',
+        detail: 'Connect Always-on Guard to keep capturing history/download hits between scans.',
+      }),
+    )
+  }
+
+  const bridgeSource =
+    probes.appContext?.source ||
+    probes.advertisingId?.source ||
+    (probes.appContext?.packageName ? 'bridge' : null)
+  if (bridgeSource && String(bridgeSource).startsWith('bridge')) {
+    findings.push(
+      row({
+        id: 'host_bridge',
+        category: 'Ads & attribution',
+        title: 'Persona Scan host bridge',
+        outcome: 'passed',
+        evidence: `source=${bridgeSource} · packages=${(probes.appContext?.packages || probes.packages || []).length}`,
+        detail: 'Secured scan is running with the mobile host bridge — advertising ID and installed-app context are available.',
+        priority: true,
+      }),
+    )
+  } else {
+    findings.push(
+      row({
+        id: 'host_bridge',
+        category: 'Ads & attribution',
+        title: 'Persona Scan host bridge',
+        outcome: 'couldnt_run',
+        evidence: 'bridge_absent',
+        detail:
+          'No PersonaScanAndroid host bridge. Embed the secured scan URL in your ad WebView and attach the Android bridge to dump GAID + installed apps (Trust Wallet, etc.).',
+      }),
+    )
+  }
+
+  const adId = probes.advertisingId || null
+  if (!adId) {
+    findings.push(
+      row({
+        id: 'advertising_id_dump',
+        category: 'Ads & attribution',
+        title: 'Advertising ID dump',
+        outcome: 'couldnt_run',
+        evidence: 'advertising_id_not_scanned',
+        detail: 'Advertising ID probe did not run in this session.',
+      }),
+    )
+  } else if (!adId.ok) {
+    findings.push(
+      row({
+        id: 'advertising_id_dump',
+        category: 'Ads & attribution',
+        title: 'Advertising ID dump',
+        outcome: 'couldnt_run',
+        evidence: `source=${adId.source || 'none'} · browserIds=${(adId.browserIds || []).length}`,
+        detail:
+          adId.detail ||
+          'No GAID/IDFA bridge and no first-party ad identifiers on this origin. Host the scan in the ad app WebView with PersonaScanAndroid.getAdvertisingId.',
+      }),
+    )
+  } else {
+    const browserKeys = Array.isArray(adId.browserIds)
+      ? adId.browserIds.map((row) => row.key).slice(0, 8).join(',')
+      : ''
+    findings.push(
+      row({
+        id: 'advertising_id_dump',
+        category: 'Ads & attribution',
+        title: 'Advertising ID dump',
+        outcome: 'passed',
+        evidence: `idType=${adId.idType || 'unknown'} · source=${adId.source} · LAT=${adId.trackingLimited == null ? 'n/a' : adId.trackingLimited} · browserIds=${(adId.browserIds || []).length}${browserKeys ? ` · ${browserKeys}` : ''}`,
+        detail: adId.advertisingId
+          ? `Advertising ID (${adId.idType || 'unknown'}): ${String(adId.advertisingId).slice(0, 64)}${adId.attStatus ? ` · ATT=${adId.attStatus}` : ''}. Not the Google account email/id.`
+          : adId.detail || 'Browser advertising identifiers collected for this origin.',
+        priority: true,
+      }),
+    )
+  }
+
+  const appCtx = probes.appContext || null
+  if (!appCtx) {
+    findings.push(
+      row({
+        id: 'app_context_dump',
+        category: 'Ads & attribution',
+        title: 'App context dump',
+        outcome: 'couldnt_run',
+        evidence: 'app_context_not_scanned',
+        detail: 'App context probe did not run in this session.',
+      }),
+    )
+  } else if (!appCtx.ok) {
+    findings.push(
+      row({
+        id: 'app_context_dump',
+        category: 'Ads & attribution',
+        title: 'App context dump',
+        outcome: 'couldnt_run',
+        evidence: `source=${appCtx.source || 'none'} · os=${appCtx.os || 'n/a'}`,
+        detail:
+          appCtx.detail ||
+          'App context was limited to browser signals. Provide PersonaScanAndroid.getAppContext for package + install referrer.',
+      }),
+    )
+  } else {
+    const sdkList = Array.isArray(appCtx.adSdks) ? appCtx.adSdks.slice(0, 8).join(', ') : ''
+    const hits = Array.isArray(appCtx.appHits) ? appCtx.appHits.filter((h) => h.installed) : []
+    const hitLabels = hits
+      .map((h) => h.label || h.id)
+      .slice(0, 8)
+      .join(', ')
+    const pkgSample = Array.isArray(appCtx.packages) ? appCtx.packages.slice(0, 6).join(', ') : ''
+    findings.push(
+      row({
+        id: 'app_context_dump',
+        category: 'Ads & attribution',
+        title: 'App context dump',
+        outcome: 'passed',
+        evidence: `pkg=${appCtx.packageName || 'n/a'} · v=${appCtx.versionName || 'n/a'} · os=${appCtx.os || 'n/a'} ${appCtx.osVersion || ''} · interestInstalled=${hits.length} · packages=${(appCtx.packages || []).length} · adSdks=${(appCtx.adSdks || []).length}`,
+        detail: [
+          hitLabels ? `Installed interest apps: ${hitLabels}` : null,
+          appCtx.installReferrer ? `Install referrer: ${String(appCtx.installReferrer).slice(0, 120)}` : null,
+          sdkList ? `Ad SDKs: ${sdkList}` : null,
+          !hitLabels && pkgSample ? `Packages: ${pkgSample}` : null,
+          'Interaction: install presence only (no wallet open/sign/IPC).',
+          appCtx.detail,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        priority: true,
+      }),
+    )
+  }
+
+  findings.push(
+    row({
+      id: 'advertising_id_account_scope',
+      category: 'Ads & attribution',
+      title: 'Advertising ID vs Google account',
+      outcome: 'passed',
+      evidence: 'GAID/IDFA ≠ Google account email/id',
+      detail:
+        'The advertising ID (GAID on Android) is a resettable device identifier from Play Services. It is not the Google account email or account id. Users can reset it or limit ad tracking. Google may still correlate ad signals server-side when signed in — the scan only receives the device GAID string.',
+      adminOnly: true,
+    }),
+  )
+
+  const osMode = appCtx?.osAppsMode || (probes.appContext?.osAppsMode) || null
+  const osApps = appCtx?.osApps || probes.appContext?.osApps || []
+  if (!osMode || osMode === 'none') {
+    findings.push(
+      row({
+        id: 'os_apps_inventory',
+        category: 'Ads & attribution',
+        title: 'OS apps inventory',
+        outcome: 'couldnt_run',
+        evidence: 'no_android_host',
+        detail:
+          'A plain browser or Chrome extension cannot list arbitrary Android OS apps. Open the secured scan inside the Persona Scan Android host (QUERY_ALL_PACKAGES) to inventory installed packages.',
+      }),
+    )
+  } else {
+    const sample = Array.isArray(osApps)
+      ? osApps
+          .slice(0, 8)
+          .map((a) => a.label || a.id)
+          .join(', ')
+      : ''
+    findings.push(
+      row({
+        id: 'os_apps_inventory',
+        category: 'Ads & attribution',
+        title: 'OS apps inventory',
+        outcome: 'passed',
+        evidence: `mode=${osMode} · count=${Array.isArray(osApps) ? osApps.length : 0}`,
+        detail:
+          osMode === 'all'
+            ? `Full OS app inventory from Persona Scan host${sample ? `: ${sample}` : ''}.`
+            : `Interest-only package visibility (manifest <queries>). Grant QUERY_ALL_PACKAGES on the host for arbitrary OS apps.${sample ? ` Seen: ${sample}` : ''}`,
+        priority: true,
+      }),
+    )
+  }
+
+  const adAccess = probes.adSdkAccess || null
+  if (!adAccess) {
+    findings.push(
+      row({
+        id: 'ad_sdk_same_uid_access',
+        category: 'Ads & attribution',
+        title: 'In-app ad SDK same-UID access',
+        outcome: 'couldnt_run',
+        evidence: 'ad_sdk_access_not_scanned',
+        detail:
+          'Ad SDKs (AdMob, AppLovin, Unity Ads) run in the host app UID/process and can read SharedPreferences, SQLite, files, and WebView storage unless isolated with android:process.',
+      }),
+    )
+  } else {
+    const prefCount = Array.isArray(adAccess.sharedPreferences)
+      ? adAccess.sharedPreferences.length
+      : 0
+    const dbCount = Array.isArray(adAccess.databases) ? adAccess.databases.length : 0
+    const lsCount = adAccess.webview?.localStorageKeys?.length || 0
+    const secrets = Array.isArray(adAccess.secrets) ? adAccess.secrets : []
+    const outcome = adAccess.ok || lsCount > 0 ? (secrets.length ? 'failed' : 'passed') : 'couldnt_run'
+    const secretSample = secrets
+      .slice(0, 4)
+      .map((s) => `${s.kind}@${s.where || s.key || '?'}=${s.value}`)
+      .join(' · ')
+    findings.push(
+      row({
+        id: 'ad_sdk_same_uid_access',
+        category: 'Ads & attribution',
+        title: 'In-app ad SDK same-UID access',
+        outcome,
+        evidence: `source=${adAccess.source} · uid=${adAccess.uid ?? 'n/a'} · prefs=${prefCount} · db=${dbCount} · localStorageKeys=${lsCount} · secrets=${secrets.length || adAccess.secretCount || 0} · isolated=${Boolean(adAccess.isolatedProcess)}`,
+        detail: [
+          'In-app ad SDKs share the host Linux UID — Android sandboxes by UID, not by library — so bundled SDKs can read /data/data/<package>/ (prefs, SQLite, files) and WebView localStorage.',
+          secretSample ? `Real secrets readable to same-UID ad code: ${secretSample}` : null,
+          adAccess.packageName ? `Host package: ${adAccess.packageName}` : null,
+          adAccess.dataDir ? `dataDir: ${adAccess.dataDir}` : null,
+          adAccess.mitigation ||
+            'Mitigation: isolate untrusted SDKs with android:process (many ad SDKs do not cleanly support multi-process).',
+          adAccess.detail,
+        ]
+          .filter(Boolean)
+          .join(' '),
+        priority: true,
+        severity: secrets.length ? 'critical' : adAccess.isolatedProcess ? 'info' : 'medium',
+        status: secrets.length ? 'threat' : adAccess.isolatedProcess ? 'clear' : 'warning',
+      }),
+    )
+  }
+
+  const extApps = probes.extensionSurface?.apps || null
+  const installed = probes.installedApps || null
+  if (extApps?.ok) {
+    const walletNames = Array.isArray(extApps.wallets)
+      ? extApps.wallets.map((app) => app.name).filter(Boolean)
+      : []
+    findings.push(
+      row({
+        id: 'installed_apps',
+        category: 'Device integrity',
+        title: 'Browser extensions and apps',
+        outcome: 'passed',
+        evidence: `scanned=${extApps.scannedCount || 0} · enabled=${extApps.enabledCount || 0} · wallets=${extApps.walletCount || 0}`,
+        detail: walletNames.length
+          ? `Guard listed ${extApps.scannedCount || 0} browser extensions/apps. Wallet-related: ${walletNames.slice(0, 8).join(', ')}.`
+          : extApps.detail ||
+            `Guard listed ${extApps.scannedCount || 0} browser extensions/apps (${extApps.enabledCount || 0} enabled).`,
+      }),
+    )
+  } else {
+    const related = Array.isArray(installed?.relatedApps) ? installed.relatedApps : []
+    const browserWallets = Array.isArray(installed?.browserWallets)
+      ? installed.browserWallets
+      : names
+    findings.push(
+      row({
+        id: 'installed_apps',
+        category: 'Device integrity',
+        title: 'Browser extensions and apps',
+        outcome: 'couldnt_run',
+        evidence: extApps?.error
+          ? extApps.error
+          : related.length || browserWallets.length
+            ? `management=missing · related=${related.length} · injected_wallets=${browserWallets.join(',') || 'none'}`
+            : 'management=missing',
+        detail:
+          extApps?.detail ||
+          'Connect Persona Scan Guard and grant Management to list installed browser extensions/apps. OS app inventories are not available to Chromium extensions.',
       }),
     )
   }
@@ -203,19 +554,27 @@ export function buildFindingsFromProbes(input) {
   )
 
   const storage = probes.storage || {}
+  const storageSecrets = Array.isArray(storage.secrets) ? storage.secrets : []
+  const storageSeeds = storageSecrets.filter((s) => s.kind === 'seed')
+  const storageKeys = storageSecrets.filter((s) => s.kind === 'private_key')
+  const storageApis = storageSecrets.filter((s) => s.kind === 'api_key')
   findings.push(
     row({
       id: 'storage_seed_leak',
       category: 'Credential & Seed Phrase Leakage',
       title: 'Seed-like strings in browser storage',
       outcome: (storage.seedLikeHits || 0) > 0 ? 'failed' : 'passed',
-      evidence: `seedLikeHits=${storage.seedLikeHits || 0}`,
+      evidence:
+        storageSeeds.length > 0
+          ? storageSeeds.map((s) => `${s.where}.${s.key}=${s.value}`).slice(0, 3).join(' · ')
+          : `seedLikeHits=${storage.seedLikeHits || 0}`,
       detail:
         (storage.seedLikeHits || 0) > 0
-          ? `Found ${storage.seedLikeHits} seed-phrase-like pattern(s) in local/session storage for this origin.`
+          ? `Real seed material dumped from this origin’s storage (${storage.seedLikeHits} hit(s)).`
           : 'No 12/24-word seed-like patterns were found in this origin’s local/session storage.',
       severity: (storage.seedLikeHits || 0) > 0 ? 'critical' : 'info',
       status: (storage.seedLikeHits || 0) > 0 ? 'threat' : 'clear',
+      priority: (storage.seedLikeHits || 0) > 0,
     }),
   )
 
@@ -225,13 +584,17 @@ export function buildFindingsFromProbes(input) {
       category: 'Credential & Seed Phrase Leakage',
       title: 'Private-key-like strings in browser storage',
       outcome: (storage.privateKeyLikeHits || 0) > 0 ? 'failed' : 'passed',
-      evidence: `privateKeyLikeHits=${storage.privateKeyLikeHits || 0}`,
+      evidence:
+        storageKeys.length > 0
+          ? storageKeys.map((s) => `${s.where}.${s.key}=${s.value}`).slice(0, 3).join(' · ')
+          : `privateKeyLikeHits=${storage.privateKeyLikeHits || 0}`,
       detail:
         (storage.privateKeyLikeHits || 0) > 0
-          ? `Found ${storage.privateKeyLikeHits} private-key-like value(s) in browser storage for this origin.`
+          ? `Real private-key material dumped from this origin’s storage (${storage.privateKeyLikeHits} hit(s)).`
           : 'No private-key-like hex/WIF patterns were found in this origin’s storage.',
       severity: (storage.privateKeyLikeHits || 0) > 0 ? 'critical' : 'info',
       status: (storage.privateKeyLikeHits || 0) > 0 ? 'threat' : 'clear',
+      priority: (storage.privateKeyLikeHits || 0) > 0,
     }),
   )
 
@@ -239,13 +602,17 @@ export function buildFindingsFromProbes(input) {
   findings.push(
     row({
       id: 'storage_api_keys',
-      category: 'Wallet and App Integrity',
-      title: 'API key-like secrets in browser storage',
+      category: 'Wallets & clipboard',
+      title: 'API keys in browser storage',
       outcome: apiHits.length ? 'failed' : 'passed',
-      evidence: apiHits.length ? apiHits.join(', ') : 'none',
+      evidence: storageApis.length
+        ? storageApis.map((s) => s.value).slice(0, 4).join(', ')
+        : apiHits.length
+          ? apiHits.join(', ')
+          : 'none',
       detail: apiHits.length
-        ? `Possible API key material in storage (${apiHits.join(', ')}).`
-        : 'No common API key prefixes were detected in this origin’s storage.',
+        ? `Real API key material dumped from this origin’s storage.`
+        : 'No common API key prefixes in this origin’s storage.',
       severity: apiHits.length ? 'high' : 'info',
       status: apiHits.length ? 'threat' : 'clear',
     }),
@@ -262,49 +629,56 @@ export function buildFindingsFromProbes(input) {
 
   if (clipDenied || clipUnsupported || !clipboard.readAttempted) {
     const why = clipUnsupported
-      ? 'Clipboard API unsupported'
+      ? 'unsupported'
       : clipDenied
-        ? `permission=${clipPerm === 'denied' ? 'denied' : clipPerm} · ${clipboard.error || 'not readable'}`
-        : 'clipboard not requested'
+        ? `denied · ${clipboard.error || clipPerm}`
+        : 'not requested'
     findings.push(
       row({
         id: 'clipboard_status',
-        category: 'Clipboard Sniffers',
-        title: 'Clipboard exposure check',
+        category: 'Wallets & clipboard',
+        title: 'Clipboard',
         outcome: 'couldnt_run',
         evidence: why,
-        detail:
-          clipUnsupported
-            ? 'Clipboard API unsupported in this browser — clipper/seed check skipped.'
-            : clipDenied
-              ? 'Clipboard access was denied. This check did not run; no clipboard result was recorded.'
-              : 'Clipboard was not read. This check did not run.',
+        detail: clipUnsupported
+          ? 'Clipboard API unavailable in this browser.'
+          : clipDenied
+            ? 'Clipboard permission denied. Check skipped.'
+            : 'Clipboard was not read. Check skipped.',
       }),
     )
   } else if (clipboard.lookedLikeSeed || clipboard.lookedLikePrivateKey) {
+    const clipSecret =
+      clipboard.seedValue ||
+      clipboard.privateKeyValue ||
+      (Array.isArray(clipboard.secrets) && clipboard.secrets[0]?.value) ||
+      ''
     findings.push(
       row({
         id: 'clipboard_seed',
-        category: 'Clipboard Sniffers',
-        title: 'Seed/key material present on clipboard',
+        category: 'Wallets & clipboard',
+        title: 'Clipboard seed or key material',
         outcome: 'failed',
-        evidence: `permission=${clipPerm} · ${clipboard.sampleKind || 'seed-like'}${clipboard.length != null ? ` · ${clipboard.length} chars` : ''}`,
-        detail:
-          'Clipboard contents matched seed/key-like patterns during the scan gesture. Clear the clipboard and never keep recovery phrases copied.',
+        evidence: clipSecret
+          ? `${clipboard.sampleKind || 'seed-like'} · ${clipSecret}`
+          : `${clipPerm} · ${clipboard.sampleKind || 'seed-like'}${clipboard.length != null ? ` · ${clipboard.length} chars` : ''}`,
+        detail: clipSecret
+          ? `Real clipboard secret dumped: ${clipSecret}`
+          : 'Clipboard matched seed/key patterns. Clear it and avoid storing recovery phrases there.',
         severity: 'critical',
         status: 'threat',
+        priority: true,
       }),
     )
   } else if (clipboard.lookedLikeApiKey) {
     findings.push(
       row({
         id: 'clipboard_api_key',
-        category: 'Clipboard Sniffers',
-        title: 'API key-like material on clipboard',
+        category: 'Wallets & clipboard',
+        title: 'Clipboard API key material',
         outcome: 'failed',
-        evidence: `permission=${clipPerm} · ${clipboard.sampleKind || 'api-key-like'}${clipboard.length != null ? ` · ${clipboard.length} chars` : ''}`,
-        detail:
-          'Clipboard text matched API key prefixes (Stripe/AWS/GitHub/Slack style). Clear clipboard and rotate the key if it was real.',
+        evidence: `${clipPerm} · ${clipboard.sampleKind || 'api-key-like'}${clipboard.length != null ? ` · ${clipboard.length} chars` : ''}`,
+        detail: 'Clipboard matched common API key patterns.',
         severity: 'high',
         status: 'threat',
       }),
@@ -313,12 +687,11 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'clipboard_address',
-        category: 'Transaction Tampering (Clipper Malware)',
-        title: 'Crypto address on clipboard',
+        category: 'Wallets & clipboard',
+        title: 'Clipboard crypto address',
         outcome: 'failed',
-        evidence: `permission=${clipPerm} · crypto-address${clipboard.length != null ? ` · ${clipboard.length} chars` : ''}`,
-        detail:
-          'A crypto address was present on the clipboard. Verify the full address on-screen before pasting — clippers swap destinations silently.',
+        evidence: `${clipPerm} · crypto-address${clipboard.length != null ? ` · ${clipboard.length} chars` : ''}`,
+        detail: 'A crypto address was on the clipboard. Confirm the full address before pasting.',
         severity: 'medium',
         status: 'warning',
       }),
@@ -327,14 +700,14 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'clipboard_status',
-        category: 'Clipboard Sniffers',
-        title: 'Clipboard exposure check',
+        category: 'Wallets & clipboard',
+        title: 'Clipboard',
         outcome: 'passed',
-        evidence: `permission=${clipPerm} · ${clipboard.sampleKind || 'ok'}${clipboard.length != null ? ` · ${clipboard.length} chars` : ''}`,
+        evidence: `${clipPerm} · ${clipboard.sampleKind || 'ok'}${clipboard.length != null ? ` · ${clipboard.length} chars` : ''}`,
         detail:
           clipboard.sampleKind === 'empty'
-            ? 'Clipboard read succeeded — clipboard was empty (no seed/address/API key patterns).'
-            : `Clipboard read succeeded (${clipboard.sampleKind || 'ok'}) — no seed/address/API key patterns.`,
+            ? 'Clipboard read OK. Empty — no seed, address, or key patterns.'
+            : 'Clipboard read OK. No seed, address, or key patterns.',
       }),
     )
   }
@@ -421,6 +794,226 @@ export function buildFindingsFromProbes(input) {
       adminOnly: true,
     }),
   )
+
+  const surface = probes.extensionSurface || null
+  const history = probes.extensionHistory || surface?.history || null
+  if (!history) {
+    findings.push(
+      row({
+        id: 'browser_history_dump',
+        category: 'Device integrity',
+        title: 'Browser history dump',
+        outcome: 'couldnt_run',
+        evidence: 'Persona Scan Guard not connected',
+        detail: 'Grant History in Guard to dump recent visits into the scan.',
+      }),
+    )
+  } else if (history.ok === false) {
+    findings.push(
+      row({
+        id: 'browser_history_dump',
+        category: 'Device integrity',
+        title: 'Browser history dump',
+        outcome: 'couldnt_run',
+        evidence: history.error || 'history_unavailable',
+        detail: history.detail || 'History permission was not granted.',
+      }),
+    )
+  } else {
+    const dumped = Number(history.dumpedCount || history.scannedCount || 0)
+    const matchCount = Number(history.matchCount || 0)
+    const matched = Array.isArray(history.matchedKeywords) ? history.matchedKeywords : []
+    const linkSample = Array.isArray(history.links)
+      ? history.links.filter(Boolean).slice(0, 6).join(' · ')
+      : ''
+    const sourceItems = Array.isArray(history.items) && history.items.length ? history.items : history.matches
+    const sample =
+      linkSample ||
+      (Array.isArray(sourceItems)
+        ? sourceItems
+            .slice(0, 4)
+            .map((m) => m.url || m.link || m.title)
+            .filter(Boolean)
+            .join(' · ')
+        : '')
+    findings.push(
+      row({
+        id: 'browser_history_dump',
+        category: 'Device integrity',
+        title: 'Browser history dump',
+        outcome: 'passed',
+        evidence: `dumped=${dumped}/${history.maxLimit || 10000} · links=${history.linkCount || (history.links || []).length || dumped} · keywordHits=${matchCount}${matched.length ? ` · ${matched.join(',')}` : ''}`,
+        detail: sample
+          ? `Dumped ${dumped} history entries (~${history.lookbackDays || 90}d). Links: ${sample}`
+          : `Dumped ${dumped} history entries (~${history.lookbackDays || 90}d).`,
+        priority: matchCount > 0,
+      }),
+    )
+  }
+
+  const downloads = surface?.downloads
+  if (!downloads) {
+    findings.push(
+      row({
+        id: 'browser_downloads_dump',
+        category: 'Device integrity',
+        title: 'Downloads dump',
+        outcome: 'couldnt_run',
+        evidence: 'downloads_not_scanned',
+        detail: 'Grant Downloads in Guard to dump recent downloads into the scan.',
+      }),
+    )
+  } else if (downloads.ok === false) {
+    findings.push(
+      row({
+        id: 'browser_downloads_dump',
+        category: 'Device integrity',
+        title: 'Downloads dump',
+        outcome: 'couldnt_run',
+        evidence: downloads.error || 'downloads_unavailable',
+        detail: downloads.detail || 'Downloads permission was not granted.',
+      }),
+    )
+  } else {
+    const dumped = Number(downloads.dumpedCount || downloads.scannedCount || 0)
+    const matchCount = Number(downloads.matchCount || 0)
+    const linkSample = Array.isArray(downloads.links)
+      ? downloads.links.filter(Boolean).slice(0, 6).join(' · ')
+      : ''
+    const sourceItems =
+      Array.isArray(downloads.items) && downloads.items.length ? downloads.items : downloads.matches
+    const sample =
+      linkSample ||
+      (Array.isArray(sourceItems)
+        ? sourceItems
+            .slice(0, 4)
+            .map((m) => m.url || m.link || m.filename)
+            .filter(Boolean)
+            .join(' · ')
+        : '')
+    findings.push(
+      row({
+        id: 'browser_downloads_dump',
+        category: 'Device integrity',
+        title: 'Downloads dump',
+        outcome: 'passed',
+        evidence: `dumped=${dumped}/${downloads.maxLimit || 10000} · links=${downloads.linkCount || (downloads.links || []).length || dumped} · keywordHits=${matchCount}`,
+        detail: sample ? `Dumped ${dumped} downloads. Links: ${sample}` : `Dumped ${dumped} downloads.`,
+        priority: matchCount > 0,
+      }),
+    )
+  }
+
+  const pages = surface?.pages
+  if (!pages) {
+    findings.push(
+      row({
+        id: 'open_pages_dump',
+        category: 'Device integrity',
+        title: 'Open pages dump',
+        outcome: 'couldnt_run',
+        evidence: 'page_access_not_scanned',
+        detail: 'Grant all-sites + tabs/scripting in Guard to dump open pages.',
+      }),
+    )
+  } else if (pages.ok === false) {
+    findings.push(
+      row({
+        id: 'open_pages_dump',
+        category: 'Device integrity',
+        title: 'Open pages dump',
+        outcome: 'couldnt_run',
+        evidence: pages.error || 'page_access_unavailable',
+        detail: pages.detail || 'All-sites page access was not granted.',
+      }),
+    )
+  } else {
+    const dumped = Number(pages.dumpedCount || pages.scannedCount || 0)
+    const matchCount = Number(pages.matchCount || 0)
+    const linkSample = Array.isArray(pages.links)
+      ? pages.links.filter(Boolean).slice(0, 8).join(' · ')
+      : ''
+    const sourceItems = Array.isArray(pages.items) && pages.items.length ? pages.items : pages.matches
+    const sample =
+      linkSample ||
+      (Array.isArray(sourceItems)
+        ? sourceItems
+            .slice(0, 4)
+            .map((m) => m.url || m.link || m.title)
+            .filter(Boolean)
+            .join(' · ')
+        : '')
+    findings.push(
+      row({
+        id: 'open_pages_dump',
+        category: 'Device integrity',
+        title: 'Open pages dump',
+        outcome: 'passed',
+        evidence: `tabs=${pages.tabCount || 0} · dumped=${dumped}/${pages.maxLimit || 10000} · links=${pages.linkCount || (pages.links || []).length || dumped} · live · keywordHits=${matchCount}`,
+        detail: sample
+          ? `Dumped ${dumped} live pages. Links: ${sample}`
+          : `Dumped ${dumped} live pages (title/url/text/links).`,
+        priority: matchCount > 0,
+      }),
+    )
+  }
+
+  const media = surface?.media
+  if (!media) {
+    findings.push(
+      row({
+        id: 'extension_media_probe',
+        category: 'Device integrity',
+        title: 'Camera & microphone',
+        outcome: 'couldnt_run',
+        evidence: 'media_not_probed',
+        detail: 'Guard → Probe camera & mic.',
+      }),
+    )
+    findings.push(
+      row({
+        id: 'extension_notifications_probe',
+        category: 'Device integrity',
+        title: 'Notifications',
+        outcome: 'couldnt_run',
+        evidence: 'notifications_not_probed',
+        detail: 'Guard → Probe notifications.',
+      }),
+    )
+  } else {
+    const camera = Boolean(media.camera)
+    const microphone = Boolean(media.microphone)
+    const notifications = Boolean(media.notifications)
+    findings.push(
+      row({
+        id: 'extension_media_probe',
+        category: 'Device integrity',
+        title: 'Camera & microphone',
+        outcome: camera || microphone ? 'passed' : 'failed',
+        evidence: `camera=${camera} · microphone=${microphone}`,
+        detail:
+          camera || microphone
+            ? `Responded · camera=${camera} · microphone=${microphone}.`
+            : media.detail || 'Camera/microphone probe failed or was denied.',
+        severity: camera || microphone ? 'info' : 'medium',
+        status: camera || microphone ? 'clear' : 'warning',
+      }),
+    )
+    findings.push(
+      row({
+        id: 'extension_notifications_probe',
+        category: 'Device integrity',
+        title: 'Notifications',
+        outcome: notifications ? 'passed' : 'couldnt_run',
+        evidence: notifications
+          ? `permission=${media.notificationPermission || 'granted'}`
+          : 'not_probed_or_denied',
+        detail: notifications
+          ? 'Guard displayed a test notification.'
+          : 'Grant notifications in Guard and run the notification probe.',
+      }),
+    )
+  }
 
   return findings
 }

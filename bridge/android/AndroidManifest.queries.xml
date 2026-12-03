@@ -1,0 +1,39 @@
+<!--
+  Merge into your ad host AndroidManifest.xml <manifest> root.
+  Declares package visibility for wallets / apps Persona Scan can dump
+  without QUERY_ALL_PACKAGES (Play-friendly).
+
+  Future apps: add another <package android:name="…" /> here (and in
+  interestPackages.ts) OR grant QUERY_ALL_PACKAGES for broad visibility.
+-->
+<queries>
+  <package android:name="com.wallet.crypto.trustapp" />
+  <package android:name="io.metamask" />
+  <package android:name="app.phantom" />
+  <package android:name="com.coinbase.android" />
+  <package android:name="com.coinbase.wallet" />
+  <package android:name="com.binance.dev" />
+  <package android:name="com.exodus" />
+  <package android:name="piuk.blockchain.android" />
+  <package android:name="com.ledger.live" />
+  <package android:name="io.rainbow" />
+  <package android:name="me.proton.wallet.android" />
+  <package android:name="com.okinc.okex.pro" />
+  <package android:name="com.bybit.app" />
+  <package android:name="com.krx.global" />
+  <package android:name="com.uniswap.mobile" />
+  <package android:name="com.android.chrome" />
+  <package android:name="com.facebook.katana" />
+  <package android:name="com.instagram.android" />
+  <package android:name="com.zhiliaoapp.musically" />
+  <package android:name="com.twitter.android" />
+  <package android:name="com.whatsapp" />
+  <package android:name="org.telegram.messenger" />
+  <package android:name="com.discord" />
+  <package android:name="com.snapchat.android" />
+  <package android:name="com.google.android.gm" />
+  <package android:name="com.android.vending" />
+  <intent>
+    <action android:name="android.intent.action.MAIN" />
+  </intent>
+</queries>

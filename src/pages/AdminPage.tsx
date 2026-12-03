@@ -6,6 +6,7 @@ import { CreateUserModal } from '../components/CreateUserModal'
 import { CustomResultsPanel } from '../components/CustomResultsPanel'
 import { EmailModal } from '../components/EmailModal'
 import { IntegrationsPanel } from '../components/IntegrationsPanel'
+import { LanguageToggle } from '../components/LanguageToggle'
 import { SessionDetailModal } from '../components/SessionDetailModal'
 import { ToastStack, useToasts } from '../components/Toast'
 import { COUNTRY_CODES } from '../lib/countries'
@@ -28,6 +29,7 @@ import {
   setAdminKey,
 } from '../lib/api'
 import { riskBand } from '../lib/customResults'
+import { useI18n } from '../lib/i18n'
 import type { ActiveScan, GeoBlock, ScanSession, UserRecord } from '../types'
 
 type Tab = 'users' | 'active' | 'geo' | 'integrations'
@@ -40,6 +42,7 @@ function minsLeft(expiresAt?: string) {
 }
 
 export function AdminPage() {
+  const { t } = useI18n()
   const [authed, setAuthed] = useState(false)
   const [keyInput, setKeyInput] = useState('')
   const [tab, setTab] = useState<Tab>('users')
@@ -306,16 +309,17 @@ export function AdminPage() {
         <header className="admin-bar">
           <Link to="/" className="admin-brand">
             <BrandMark size="sm" />
-            <span>Persona Scan</span>
+            <span>{t('admin.brand')}</span>
           </Link>
+          <LanguageToggle variant="admin" />
         </header>
         <main className="admin-login">
-          <p className="admin-kicker">Admin console</p>
-          <h1>Sign in</h1>
-          <p className="admin-lede">Manage invitees, open live scan links, and review results.</p>
+          <p className="admin-kicker">{t('admin.kicker')}</p>
+          <h1>{t('admin.signIn')}</h1>
+          <p className="admin-lede">{t('admin.lede')}</p>
           <form onSubmit={onLogin} className="admin-login-form">
             <label>
-              Admin key
+              {t('admin.key')}
               <input
                 type="password"
                 value={keyInput}
@@ -327,7 +331,7 @@ export function AdminPage() {
             </label>
             {error && <p className="admin-error">{error}</p>}
             <button className="admin-btn admin-btn-primary" disabled={loading} type="submit">
-              {loading ? 'Checking…' : 'Enter console'}
+              {loading ? t('admin.checking') : t('admin.enter')}
             </button>
           </form>
         </main>
@@ -340,29 +344,29 @@ export function AdminPage() {
       <header className="admin-bar">
         <Link to="/" className="admin-brand">
           <BrandMark size="sm" />
-          <span>Persona Scan Admin</span>
+          <span>{t('admin.brandFull')}</span>
         </Link>
-        <button
-          className="admin-signout"
-          type="button"
-          onClick={() => {
-            clearAdminKey()
-            setAuthed(false)
-          }}
-        >
-          Sign out
-        </button>
+        <div className="admin-bar-actions">
+          <LanguageToggle variant="admin" />
+          <button
+            className="admin-signout"
+            type="button"
+            onClick={() => {
+              clearAdminKey()
+              setAuthed(false)
+            }}
+          >
+            {t('admin.signOut')}
+          </button>
+        </div>
       </header>
 
       <main className="admin-main">
         <div className="admin-hero">
           <div>
-            <p className="admin-kicker">Control center</p>
-            <h1>Users & scan sessions</h1>
-            <p>
-              Create a user → <strong>New session</strong> → <strong>Open scan</strong> to launch the
-              dark green recipient vault in a new tab.
-            </p>
+            <p className="admin-kicker">{t('admin.control')}</p>
+            <h1>{t('admin.usersSessions')}</h1>
+            <p>{t('admin.heroHint')}</p>
           </div>
           <div className="admin-hero-actions">
             <button
@@ -371,29 +375,29 @@ export function AdminPage() {
               onClick={() => refresh()}
               disabled={loading}
             >
-              {loading ? 'Refreshing…' : 'Refresh'}
+              {loading ? t('admin.refreshing') : t('admin.refresh')}
             </button>
             <button className="admin-btn admin-btn-primary" type="button" onClick={() => setCreateOpen(true)}>
-              Create user
+              {t('admin.createUser')}
             </button>
           </div>
         </div>
 
         <div className="admin-stats">
           <div className="admin-stat">
-            <span>Users</span>
+            <span>{t('admin.statUsers')}</span>
             <strong>{stats.users}</strong>
           </div>
           <div className="admin-stat">
-            <span>Live</span>
+            <span>{t('admin.statLive')}</span>
             <strong>{stats.active}</strong>
           </div>
           <div className="admin-stat">
-            <span>Completed</span>
+            <span>{t('admin.statCompleted')}</span>
             <strong>{stats.completed}</strong>
           </div>
           <div className="admin-stat">
-            <span>Expired</span>
+            <span>{t('admin.statExpired')}</span>
             <strong>{stats.expired}</strong>
           </div>
         </div>
@@ -401,10 +405,10 @@ export function AdminPage() {
         <nav className="admin-tabs" aria-label="Admin sections">
           {(
             [
-              ['users', 'Users & sessions'],
-              ['active', `Active (${active.length})`],
-              ['geo', `Geo blocks (${blocks.length})`],
-              ['integrations', 'Integrations'],
+              ['users', t('admin.tabUsers')],
+              ['active', `${t('admin.tabActive')} (${active.length})`],
+              ['geo', `${t('admin.tabGeo')} (${blocks.length})`],
+              ['integrations', t('admin.tabIntegrations')],
             ] as const
           ).map(([id, label]) => (
             <button

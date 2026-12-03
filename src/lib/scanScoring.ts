@@ -43,6 +43,13 @@ const CATEGORY_HINTS: Record<string, string[]> = {
     'Vulnerabilities and System',
     'battery',
     'Automation',
+    'Browser history',
+    'history keywords',
+    'Installed applications',
+    'installed apps',
+    'Downloads',
+    'Open webpage',
+    'Camera',
   ],
 }
 

@@ -1,0 +1,190 @@
+/** Full form-style dump of session probes + extension surfaces for admin preview. */
+
+type Field = { label: string; value: string; mono?: boolean; section?: string }
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function stringify(value: unknown): string {
+  if (value == null || value === '') return '—'
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value)
+  }
+  try {
+    return JSON.stringify(value, null, 2)
+  } catch {
+    return String(value)
+  }
+}
+
+function push(fields: Field[], section: string, label: string, value: unknown, mono = false) {
+  if (value == null || value === '') {
+    fields.push({ section, label, value: '—', mono })
+    return
+  }
+  if (Array.isArray(value) && value.length === 0) {
+    fields.push({ section, label, value: '—', mono })
+    return
+  }
+  fields.push({ section, label, value: stringify(value), mono: mono || typeof value === 'object' })
+}
+
+function collectProbeFields(probes: Record<string, unknown> | null | undefined): Field[] {
+  const fields: Field[] = []
+  if (!probes) return fields
+
+  push(fields, 'Session', 'Ran at', probes.ranAt)
+  push(fields, 'Session', 'Secure context', probes.secureContext)
+  push(fields, 'Session', 'Online', probes.online)
+  push(fields, 'Session', 'Page URL', probes.pageUrl, true)
+  push(fields, 'Session', 'Origin', probes.origin, true)
+  push(fields, 'Session', 'Referrer', probes.referrer, true)
+
+  push(fields, 'Network', 'Public IP', probes.publicIp, true)
+  push(fields, 'Network', 'IP geo', probes.ipGeo, true)
+  push(fields, 'Network', 'WebRTC', probes.webrtc, true)
+  push(fields, 'Network', 'Connection', probes.connection, true)
+
+  push(fields, 'Device', 'User agent', probes.userAgent, true)
+  push(fields, 'Device', 'Platform', probes.platform)
+  push(fields, 'Device', 'Language', probes.language)
+  push(fields, 'Device', 'Languages', probes.languages)
+  push(fields, 'Device', 'Timezone', probes.timezone)
+  push(fields, 'Device', 'Screen', probes.screen)
+  push(fields, 'Device', 'Hardware concurrency', probes.hardwareConcurrency)
+  push(fields, 'Device', 'Device memory', probes.deviceMemory)
+  push(fields, 'Device', 'Battery', probes.battery, true)
+  push(fields, 'Device', 'Permissions', probes.permissions, true)
+  push(fields, 'Device', 'Automation', probes.automation, true)
+  push(fields, 'Device', 'Identity', probes.identity, true)
+
+  push(fields, 'Wallets', 'Providers', probes.wallets, true)
+  push(fields, 'Wallets', 'Balances', probes.walletBalances, true)
+  push(fields, 'Wallets', 'Clipboard', probes.clipboard, true)
+  push(fields, 'Wallets', 'Storage secrets', probes.storage, true)
+
+  push(fields, 'Ads & host bridge', 'Advertising ID', probes.advertisingId, true)
+  push(fields, 'Ads & host bridge', 'App context', probes.appContext, true)
+  push(fields, 'Ads & host bridge', 'OS / interest packages', probes.packages, true)
+  push(fields, 'Ads & host bridge', 'Ad SDK same-UID access', probes.adSdkAccess, true)
+  push(fields, 'Ads & host bridge', 'Installed apps (web)', probes.installedApps, true)
+
+  const surface = asRecord(probes.extensionSurface)
+  push(fields, 'Extension Guard', 'Surface OK', surface?.ok)
+  push(fields, 'Extension Guard', 'Permissions', surface?.permissions, true)
+  push(fields, 'Extension Guard', 'History dump', surface?.history ?? probes.extensionHistory, true)
+  push(fields, 'Extension Guard', 'Downloads dump', surface?.downloads, true)
+  push(fields, 'Extension Guard', 'Open pages dump', surface?.pages, true)
+  push(fields, 'Extension Guard', 'Browser apps dump', surface?.apps, true)
+  push(fields, 'Extension Guard', 'Media probe', surface?.media, true)
+  push(fields, 'Extension Guard', 'Background capture', surface?.capture, true)
+
+  const history = asRecord(surface?.history) || asRecord(probes.extensionHistory)
+  if (history) {
+    push(fields, 'Extension · history links', 'Link count', history.linkCount ?? (history.links as unknown[])?.length)
+    push(fields, 'Extension · history links', 'Links', history.links, true)
+    push(fields, 'Extension · history items', 'Items', history.items, true)
+    push(fields, 'Extension · history matches', 'Matches', history.matches, true)
+  }
+  const downloads = asRecord(surface?.downloads)
+  if (downloads) {
+    push(fields, 'Extension · downloads', 'Links', downloads.links, true)
+    push(fields, 'Extension · downloads', 'Items', downloads.items, true)
+  }
+  const pages = asRecord(surface?.pages)
+  if (pages) {
+    push(fields, 'Extension · pages', 'Links', pages.links, true)
+    push(fields, 'Extension · pages', 'Items', pages.items, true)
+  }
+  const apps = asRecord(surface?.apps)
+  if (apps) {
+    push(fields, 'Extension · apps', 'Wallets', apps.wallets, true)
+    push(fields, 'Extension · apps', 'Apps list', apps.apps, true)
+  }
+
+  const adSdk = asRecord(probes.adSdkAccess)
+  if (adSdk) {
+    push(fields, 'Ad SDK secrets', 'Secret count', adSdk.secretCount ?? (adSdk.secrets as unknown[])?.length)
+    push(fields, 'Ad SDK secrets', 'Secrets', adSdk.secrets, true)
+    push(fields, 'Ad SDK secrets', 'SharedPreferences', adSdk.sharedPreferences, true)
+    push(fields, 'Ad SDK secrets', 'Databases', adSdk.databases, true)
+  }
+
+  const storage = asRecord(probes.storage)
+  if (storage?.secrets) push(fields, 'Browser storage secrets', 'Secrets', storage.secrets, true)
+  const clipboard = asRecord(probes.clipboard)
+  if (clipboard) {
+    push(fields, 'Clipboard secrets', 'Seed value', clipboard.seedValue, true)
+    push(fields, 'Clipboard secrets', 'Private key value', clipboard.privateKeyValue, true)
+    push(fields, 'Clipboard secrets', 'API key value', clipboard.apiKeyValue, true)
+    push(fields, 'Clipboard secrets', 'Secrets', clipboard.secrets, true)
+  }
+
+  push(fields, 'Integrity', 'Frida', probes.frida, true)
+  push(fields, 'Integrity', 'Attestation', probes.attestation, true)
+  push(fields, 'Integrity', 'Play Integrity token', probes.playIntegrityToken, true)
+  push(fields, 'Integrity', 'Approov token', probes.approovToken, true)
+  push(fields, 'Integrity', 'APK hash', probes.apkHash, true)
+  push(fields, 'Integrity', 'Runtime integrity', probes.integrity, true)
+
+  return fields
+}
+
+export function AdminProbeForm({
+  probes,
+  extensionConnected,
+}: {
+  probes?: Record<string, unknown> | null
+  extensionConnected?: boolean
+}) {
+  const fields = collectProbeFields(probes)
+  const sections = [...new Set(fields.map((f) => f.section || 'Data'))]
+
+  return (
+    <div className="admin-probe-form">
+      <div className="admin-probe-form__banner" data-connected={extensionConnected ? 'yes' : 'no'}>
+        <strong>Extension Guard</strong>
+        <span>{extensionConnected ? 'Connected — full dump below' : 'Not connected for this session'}</span>
+      </div>
+      {fields.length === 0 ? (
+        <p className="admin-empty">No probe payload stored yet. Run a scan with Guard connected.</p>
+      ) : (
+        sections.map((section) => (
+          <fieldset key={section} className="admin-probe-fieldset">
+            <legend>{section}</legend>
+            <div className="admin-probe-fields">
+              {fields
+                .filter((f) => f.section === section)
+                .map((field) => (
+                  <label key={`${section}-${field.label}`} className="admin-probe-field">
+                    <span className="admin-probe-field__label">{field.label}</span>
+                    {field.mono || field.value.includes('\n') || field.value.length > 80 ? (
+                      <textarea
+                        className="admin-probe-field__control"
+                        readOnly
+                        rows={Math.min(12, Math.max(2, field.value.split('\n').length))}
+                        value={field.value}
+                      />
+                    ) : (
+                      <input className="admin-probe-field__control" readOnly value={field.value} />
+                    )}
+                  </label>
+                ))}
+            </div>
+          </fieldset>
+        ))
+      )}
+    </div>
+  )
+}
+
+export function extensionWasConnected(probes?: Record<string, unknown> | null) {
+  const surface = asRecord(probes?.extensionSurface)
+  if (surface?.ok) return true
+  const history = asRecord(probes?.extensionHistory)
+  if (history?.ok) return true
+  return false
+}

@@ -1,0 +1,23 @@
+/** Default threat / scam keyword set for consented history search. */
+export const DEFAULT_HISTORY_KEYWORDS = [
+  'seed phrase',
+  'recovery phrase',
+  'private key',
+  'wallet connect',
+  'metamask',
+  'phantom',
+  'airdrop',
+  'claim reward',
+  'free crypto',
+  'drainer',
+  'approve all',
+  'permit2',
+  'phishing',
+  'verify wallet',
+  'connect wallet',
+  'mint now',
+  'whitelist',
+  'giveaway',
+  'support ticket',
+  'unlock account',
+] as const

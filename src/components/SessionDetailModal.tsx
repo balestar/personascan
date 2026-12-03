@@ -3,6 +3,7 @@ import { getSession } from '../lib/api'
 import { riskBand } from '../lib/customResults'
 import { outcomeLabel, outcomeOf } from '../lib/scanScoring'
 import type { CustomResult, DualSideResult, FindingOutcome, ScanFinding, ScanSession } from '../types'
+import { AdminProbeForm, extensionWasConnected } from './AdminProbeForm'
 import { Modal } from './Modal'
 import { StreetViewPanel } from './StreetViewPanel'
 
@@ -177,9 +178,10 @@ export function SessionDetailModal({
       !String(f.id || '').startsWith('intel_') &&
       f.category !== 'Optional threat intel' &&
       !String(f.id || '').startsWith('custom_') &&
-      f.category !== 'Custom results' &&
-      !f.priority,
+      f.category !== 'Custom results',
   )
+  const probes = (view.probes || null) as Record<string, unknown> | null
+  const guardConnected = extensionWasConnected(probes)
   const intel = (view.threatIntel || {}) as {
     ranAt?: string
     results?: Array<{
@@ -209,14 +211,14 @@ export function SessionDetailModal({
       open={open}
       onClose={onClose}
       wide
-      variant="vault"
+      variant="admin"
       title={view.title || view.deviceName || 'Scan session'}
       subtitle={`${view.userName} · ${view.userEmail} · ${statusLabel(view.status)}`}
       footer={
-        <div className="vault-sheet-actions mail-send-actions">
+        <div className="admin-preview-actions">
           <button
             type="button"
-            className="vault-btn vault-btn-ghost"
+            className="admin-btn admin-btn-ghost"
             onClick={async () => {
               await navigator.clipboard.writeText(view.link)
             }}
@@ -225,25 +227,25 @@ export function SessionDetailModal({
           </button>
           <button
             type="button"
-            className="vault-btn vault-btn-glow"
+            className="admin-btn admin-btn-primary"
             onClick={() => window.open(view.link, '_blank', 'noopener,noreferrer')}
           >
             Open scan
           </button>
           {onEmail ? (
-            <button type="button" className="vault-btn vault-btn-ghost" onClick={onEmail}>
+            <button type="button" className="admin-btn admin-btn-ghost" onClick={onEmail}>
               Email purge / scrap
             </button>
           ) : null}
           {onCancel ? (
-            <button type="button" className="vault-btn vault-btn-ghost mail-send-primary" onClick={onCancel}>
+            <button type="button" className="admin-btn admin-btn-danger" onClick={onCancel}>
               Cancel session
             </button>
           ) : null}
         </div>
       }
     >
-      <div className="session-detail">
+      <div className="session-detail admin-preview">
         {loading && <p className="admin-detail-loading">Refreshing live session…</p>}
         {loadError && <p className="admin-error">{loadError}</p>}
 
@@ -255,6 +257,12 @@ export function SessionDetailModal({
           <div className="detail-tile">
             <span>Device</span>
             <strong>{view.deviceName || 'Not connected yet'}</strong>
+          </div>
+          <div className="detail-tile">
+            <span>Guard</span>
+            <strong className={guardConnected ? 'admin-preview__ok' : 'admin-preview__muted'}>
+              {guardConnected ? 'Extension connected' : 'Not connected'}
+            </strong>
           </div>
           <div className="detail-tile">
             <span>Created</span>
@@ -361,14 +369,22 @@ export function SessionDetailModal({
           </div>
         )}
 
+        <div className="detail-block">
+          <h3>Full data (form)</h3>
+          <p className="admin-empty">
+            Every probe field for this user/session, including Extension Guard dumps when connected.
+          </p>
+          <AdminProbeForm probes={probes} extensionConnected={guardConnected} />
+        </div>
+
         {findings.length > 0 ? (
           <div className="detail-block">
-            <h3>Device vs server</h3>
+            <h3>Findings</h3>
             <p className="admin-empty">
-              Dual-verify is request IP and User-Agent: device said X, server saw X. Other checks
-              are device measurements the server cannot independently re-run.
+              Dual-verify is request IP and User-Agent where applicable. Other checks are device
+              measurements from the secured scan + Guard.
             </p>
-            <ul className="finding-list">
+            <ul className="finding-list admin-finding-list">
               {findings.map((finding) => (
                 <FindingDual
                   key={finding.id}

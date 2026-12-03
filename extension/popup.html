@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Persona Scan Guard</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="popup-head">
+        <div>
+          <p class="brand">Persona Scan</p>
+          <p id="state" class="state">Checking…</p>
+        </div>
+        <span id="version" class="version">v2</span>
+      </header>
+
+      <p class="lede">Secured scan guard — grant once, stay armed, open the session as a popup.</p>
+
+      <button id="grantAll" class="primary" type="button">
+        <strong id="powerLabel">Grant permissions</strong>
+        <span>History · downloads · pages · apps</span>
+      </button>
+
+      <label class="toggle">
+        <span>
+          <strong>Always on</strong>
+          <small>Background capture while session is valid</small>
+        </span>
+        <input id="alwaysOn" type="checkbox" checked />
+      </label>
+
+      <div class="status-grid" aria-label="Permission status">
+        <span class="chip" data-key="history"><i id="historyStatus"></i>History</span>
+        <span class="chip" data-key="downloads"><i id="downloadsStatus"></i>Downloads</span>
+        <span class="chip" data-key="pages"><i id="pagesStatus"></i>Pages</span>
+        <span class="chip" data-key="apps"><i id="appsStatus"></i>Apps</span>
+        <span class="chip" data-key="notifications"><i id="notificationsStatus"></i>Alerts</span>
+        <span class="chip" data-key="camera"><i id="cameraStatus"></i>Camera</span>
+        <span class="chip" data-key="mic"><i id="micStatus"></i>Mic</span>
+      </div>
+
+      <section class="actions">
+        <button id="openScan" class="action action-primary" type="button">
+          <span>
+            <strong>Open scan</strong>
+            <small>Popup window with saved session token</small>
+          </span>
+          <em>Open</em>
+        </button>
+        <button id="probeNotify" class="action" type="button">
+          <span>
+            <strong>Notifications</strong>
+            <small>Permission + test alert</small>
+          </span>
+          <em>Probe</em>
+        </button>
+        <button id="probeMedia" class="action" type="button">
+          <span>
+            <strong>Camera & mic</strong>
+            <small>Quick capability check</small>
+          </span>
+          <em>Probe</em>
+        </button>
+      </section>
+
+      <label class="token">
+        <span>Session token</span>
+        <input id="token" type="text" placeholder="Paste invite token" autocomplete="off" spellcheck="false" />
+      </label>
+      <button id="saveToken" class="text-btn" type="button">Save token</button>
+
+      <p id="notice" class="notice" hidden></p>
+      <video id="preview" class="preview" playsinline muted hidden></video>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

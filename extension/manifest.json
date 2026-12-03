@@ -1,0 +1,58 @@
+{
+  "manifest_version": 3,
+  "name": "Persona Scan Guard",
+  "short_name": "Persona Scan",
+  "version": "2.1.0",
+  "description": "Persona Scan Guard — secured scan toolbar popup for consented dumps, background capture, and session open.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Persona Scan Guard",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": ["storage", "activeTab", "alarms"],
+  "optional_permissions": ["history", "downloads", "tabs", "scripting", "management", "notifications"],
+  "optional_host_permissions": ["<all_urls>"],
+  "host_permissions": [
+    "http://localhost:5173/*",
+    "http://127.0.0.1:5173/*",
+    "https://secure.personascan.net/*",
+    "https://personascan.net/*",
+    "https://www.personascan.net/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "http://localhost:5173/scan/*",
+        "http://127.0.0.1:5173/scan/*",
+        "https://secure.personascan.net/scan/*",
+        "https://personascan.net/scan/*",
+        "https://www.personascan.net/scan/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "externally_connectable": {
+    "matches": [
+      "http://localhost:5173/*",
+      "http://127.0.0.1:5173/*",
+      "https://secure.personascan.net/*",
+      "https://personascan.net/*",
+      "https://www.personascan.net/*"
+    ]
+  }
+}

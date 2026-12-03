@@ -21,7 +21,7 @@ export function oneTimeScanTemplate(input: {
       })
     : '20 minutes after issue'
 
-  const subject = 'Your secured Persona Scan invitation'
+  const subject = 'Your Persona Scan invitation — secured scan tool'
   const body = `Hello ${first},
 
 You have been invited to complete a one-time secured device threat scan with Persona Scan.

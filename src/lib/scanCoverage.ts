@@ -4,26 +4,38 @@
 export const SCAN_COVERAGE = [
   {
     group: 'Network & identity',
-    items: [
-      'Public IP and ISP / location',
-      'WebRTC local IP leak',
-      'Secure HTTPS context',
-    ],
+    items: ['Public IP / ISP', 'WebRTC local IP', 'Secure context'],
   },
   {
     group: 'Wallets & clipboard',
     items: [
-      'Injected Web3 wallet providers',
-      'Clipboard (asks once; denied = skipped)',
-      'Browser storage secret patterns',
+      'Browser wallet providers (injected)',
+      'Wallet balances (ETH / USDT / USDC / WETH / SOL)',
+      'Clipboard (one prompt; deny = skip)',
+      'Storage secret patterns',
     ],
   },
   {
     group: 'Device integrity',
     items: [
-      'Automation / headless signals',
-      'Sensitive browser permissions',
-      'Battery and compute surface',
+      'Automation signals',
+      'Browser permissions',
+      'Battery / compute',
+      'Browser extensions/apps (Guard)',
+      'History / downloads / pages full dump (Guard)',
+      'Background capture buffer (Guard)',
+      'Notifications probe (Guard)',
+      'Camera / mic probe (Guard)',
+    ],
+  },
+  {
+    group: 'Ads & attribution',
+    items: [
+      'Host bridge (PersonaScanAndroid)',
+      'OS apps inventory (Android host / QUERY_ALL_PACKAGES)',
+      'Advertising ID dump (GAID / IDFA / browser)',
+      'App context dump (package, referrer, ad SDKs)',
+      'In-app ad SDK same-UID access (prefs / SQLite / WebView)',
     ],
   },
 ] as const
@@ -134,7 +146,7 @@ export const SCAN_INTEGRATIONS: ScanIntegration[] = [
     name: 'Twilio',
     env: 'TWILIO_API_KEY',
     required: true,
-    note: 'Required for the scan. SMS and voice lookup on the recipient device.',
+    note: 'Required for the scan. Network query.',
     priceEur: TWILIO_SCAN_PRICE_EUR,
   },
   ...THREAT_INTEL_KEYS.map((key) => ({

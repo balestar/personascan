@@ -734,10 +734,14 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
       }
 
       if (action === 'scan') {
-        if (session.status === 'completed' || session.dumped_at) {
-          return json({ error: 'This scan session is already closed.' }, 409)
+        if (session.dumped_at) {
+          return json({ error: 'This scan session was purged and cannot be used again.' }, 409)
         }
-        if (session.status !== 'pending' && session.status !== 'active') {
+        if (
+          session.status !== 'pending' &&
+          session.status !== 'active' &&
+          session.status !== 'completed'
+        ) {
           return json({ error: 'This scan session has expired and can no longer be used.' }, 410)
         }
         if (!body?.acceptedTerms) return json({ error: 'You must accept the secure scan terms before continuing.' }, 400)
