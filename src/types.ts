@@ -127,6 +127,8 @@ export type ScanSession = {
     dumpedAt?: string
     terminateAt?: string
     progress?: ScanProgress | null
+    pendingCommands?: Array<Record<string, unknown>>
+    commandLog?: Array<Record<string, unknown>>
   }
   probes?: Record<string, unknown>
   threatIntel?: Record<string, unknown>

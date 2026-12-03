@@ -3,6 +3,7 @@ import type { Config, Context } from '@netlify/functions'
 import {
   badRequest,
   clientIpFromRequest,
+  createId,
   isGeoBlocked,
   json,
   lookupGeo,
@@ -132,6 +133,11 @@ export default async (req: Request, context: Context) => {
       label?: string
       phase?: string
       extensionConnected?: boolean
+      commandId?: string
+      command?: string
+      ok?: boolean
+      result?: unknown
+      error?: string
       device?: {
         name?: string
         model?: string
@@ -394,7 +400,27 @@ export default async (req: Request, context: Context) => {
         results: intel.results,
       }
       session.findings = mergeCustomFindings(findings, user.customResults)
-      session.summary = summarizeDual(session.findings)
+      const priorSummary =
+        session.summary && typeof session.summary === 'object'
+          ? { ...(session.summary as Record<string, unknown>) }
+          : {}
+      session.summary = {
+        ...summarizeDual(session.findings),
+        // Keep live progress + Guard command queue across completion so admin still sees them.
+        progress: {
+          pct: 100,
+          label: 'Complete',
+          phase: 'completed',
+          at: completedAt,
+          extensionConnected: Boolean(
+            (probes.extensionSurface as { ok?: boolean } | undefined)?.ok ||
+              (priorSummary.progress as { extensionConnected?: boolean } | undefined)
+                ?.extensionConnected,
+          ),
+        },
+        pendingCommands: priorSummary.pendingCommands || [],
+        commandLog: priorSummary.commandLog || [],
+      } as typeof session.summary
       session.completedAt = completedAt
       session.openedAt = session.openedAt || completedAt
       session.status = 'completed'
@@ -408,6 +434,116 @@ export default async (req: Request, context: Context) => {
 
       return json({
         scan: publicSession(session as unknown as Record<string, unknown>, user.customResults || []),
+        session: publicSession(session as unknown as Record<string, unknown>, user.customResults || []),
+      })
+    }
+
+    if (action === 'commands_pull') {
+      if (session.status === 'expired' || session.status === 'blocked') {
+        return json({ error: 'Session closed' }, 410)
+      }
+      const prior =
+        session.summary && typeof session.summary === 'object'
+          ? { ...(session.summary as Record<string, unknown>) }
+          : {}
+      const pending = Array.isArray(prior.pendingCommands)
+        ? [...(prior.pendingCommands as Record<string, unknown>[])]
+        : []
+      const commands = pending.splice(0, pending.length)
+      session.summary = {
+        ...prior,
+        pendingCommands: [],
+        progress: {
+          ...(typeof prior.progress === 'object' && prior.progress
+            ? (prior.progress as Record<string, unknown>)
+            : {}),
+          extensionConnected: true,
+          label: commands.length
+            ? `Guard pulled ${commands.length} command(s)`
+            : (prior.progress as { label?: string } | undefined)?.label || 'Guard listening',
+          at: new Date().toISOString(),
+          phase: 'guard',
+        },
+      } as typeof session.summary
+      await saveSessionRecord(session)
+      user.lastSeenAt = new Date().toISOString()
+      await saveUser(user)
+      return json({ ok: true, commands })
+    }
+
+    if (action === 'command_result') {
+      const prior =
+        session.summary && typeof session.summary === 'object'
+          ? { ...(session.summary as Record<string, unknown>) }
+          : {}
+      const log = Array.isArray(prior.commandLog)
+        ? [...(prior.commandLog as unknown[])]
+        : []
+      const entry = {
+        id: String(body.commandId || createId('cmd')),
+        command: String(body.command || ''),
+        ok: body.ok !== false,
+        result: body.result ?? null,
+        error: body.error ? String(body.error) : undefined,
+        at: new Date().toISOString(),
+      }
+      log.push(entry)
+      // Merge extension dumps into probes when SCAN_* succeeds.
+      if (
+        entry.ok &&
+        body.result &&
+        typeof body.result === 'object' &&
+        String(body.command || '').startsWith('SCAN_')
+      ) {
+        const priorProbes =
+          session.probes && typeof session.probes === 'object'
+            ? { ...(session.probes as Record<string, unknown>) }
+            : {}
+        const result = body.result as Record<string, unknown>
+        if (String(body.command) === 'SCAN_FULL') {
+          session.probes = {
+            ...priorProbes,
+            extensionSurface: result,
+            extensionHistory: result.history || priorProbes.extensionHistory,
+            __live: true,
+            ranAt: new Date().toISOString(),
+          }
+        } else if (String(body.command) === 'SCAN_HISTORY') {
+          session.probes = {
+            ...priorProbes,
+            extensionHistory: result,
+            __live: true,
+            ranAt: new Date().toISOString(),
+          }
+        } else {
+          session.probes = {
+            ...priorProbes,
+            [`extension_${String(body.command).toLowerCase()}`]: result,
+            __live: true,
+            ranAt: new Date().toISOString(),
+          }
+        }
+      }
+      session.summary = {
+        ...prior,
+        commandLog: log.slice(-40),
+        progress: {
+          ...(typeof prior.progress === 'object' && prior.progress
+            ? (prior.progress as Record<string, unknown>)
+            : {}),
+          extensionConnected: true,
+          label: `Guard ${entry.command || 'command'}: ${entry.ok ? 'ok' : 'failed'}`,
+          at: entry.at,
+          phase: 'guard-command',
+          pct: entry.ok ? 100 : 0,
+        },
+      } as typeof session.summary
+      if (session.status === 'pending') session.status = 'active'
+      await saveSessionRecord(session)
+      user.lastSeenAt = entry.at
+      await saveUser(user)
+      return json({
+        ok: true,
         session: publicSession(session as unknown as Record<string, unknown>, user.customResults || []),
       })
     }

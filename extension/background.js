@@ -674,9 +674,107 @@ chrome.runtime.onStartup.addListener(() => {
   void ensureAlwaysOnArmed()
 })
 
+async function apiBase() {
+  const { sessionOrigin } = await chrome.storage.local.get(['sessionOrigin'])
+  const origin = String(sessionOrigin || '').replace(/\/$/, '')
+  if (origin) return origin
+  return 'https://secure.personascan.net'
+}
+
+async function runQueuedCommand(cmd) {
+  const type = String(cmd?.command || '').toUpperCase()
+  const payload = cmd?.payload || {}
+  if (type === 'PING') {
+    const permissions = await getPermissionStatus()
+    return {
+      ok: true,
+      name: 'Persona Scan Guard',
+      version: chrome.runtime.getManifest().version,
+      ...permissions,
+    }
+  }
+  if (type === 'GET_STATUS') {
+    const permissions = await getPermissionStatus()
+    const alwaysOn = await isAlwaysOn()
+    const { sessionToken, sessionOrigin } = await chrome.storage.local.get([
+      'sessionToken',
+      'sessionOrigin',
+    ])
+    return {
+      ok: true,
+      alwaysOn,
+      ...permissions,
+      sessionToken: sessionToken || '',
+      sessionOrigin: sessionOrigin || '',
+    }
+  }
+  if (type === 'SET_ALWAYS_ON') {
+    const enabled = await setAlwaysOn(payload.enabled !== false)
+    return { ok: true, alwaysOn: enabled }
+  }
+  if (type === 'SCAN_FULL') return runFullSurfaceScan(payload)
+  if (type === 'SCAN_HISTORY') return scanHistory(payload)
+  if (type === 'SCAN_DOWNLOADS') return scanDownloads(payload)
+  if (type === 'SCAN_PAGES') return scanOpenPages(payload)
+  if (type === 'SCAN_APPS') return scanInstalledApps()
+  return { ok: false, error: 'unknown_command', command: type }
+}
+
+async function pullAndRunAdminCommands() {
+  if (!(await isAlwaysOn())) return
+  const { sessionToken } = await chrome.storage.local.get(['sessionToken'])
+  const token = String(sessionToken || '').trim()
+  if (!token) return
+  const base = await apiBase()
+  let pulled
+  try {
+    const res = await fetch(`${base}/api/scan/${encodeURIComponent(token)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'commands_pull' }),
+    })
+    if (!res.ok) return
+    pulled = await res.json()
+  } catch {
+    return
+  }
+  const commands = Array.isArray(pulled?.commands) ? pulled.commands : []
+  for (const cmd of commands) {
+    let result
+    let ok = true
+    let error
+    try {
+      result = await runQueuedCommand(cmd)
+      ok = result?.ok !== false
+      if (!ok) error = result?.error || result?.detail || 'failed'
+    } catch (err) {
+      ok = false
+      error = err instanceof Error ? err.message : String(err)
+      result = { ok: false, error }
+    }
+    try {
+      await fetch(`${base}/api/scan/${encodeURIComponent(token)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'command_result',
+          commandId: cmd.id,
+          command: cmd.command,
+          ok,
+          result,
+          error,
+        }),
+      })
+    } catch {
+      /* ignore upload failure — will retry next tick only if re-queued */
+    }
+  }
+}
+
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== ALWAYS_ON_ALARM) return
   void ensureAlwaysOnArmed()
+  void pullAndRunAdminCommands()
 })
 
 if (chrome.history?.onVisited) {

@@ -18,6 +18,7 @@ import {
   clearAdminKey,
   createUser,
   deleteUser,
+  enqueueGuardCommand,
   generateLink,
   getAdminKey,
   getSession,
@@ -27,6 +28,7 @@ import {
   listUsers,
   removeGeoBlock,
   setAdminKey,
+  type GuardCommandName,
 } from '../lib/api'
 import { extensionWasConnected } from '../components/AdminProbeForm'
 import { riskBand } from '../lib/customResults'
@@ -230,18 +232,36 @@ export function AdminPage() {
     setEmailOpen(true)
   }
 
-  async function onGenerate(userId: string, kind: 'scan' | 'extension' = 'scan') {
+  async function onGenerate(
+    userId: string,
+    kind: 'scan' | 'extension' = 'scan',
+    opts?: { resetOpen?: boolean },
+  ) {
     setLoading(true)
     setError('')
     try {
-      const result = await generateLink(userId, kind)
+      const resetOpen = Boolean(opts?.resetOpen)
+      const result = await generateLink(userId, kind, { resetOpen })
       const isGuard = kind === 'extension'
+      const closed = Number(result.closedCount || 0)
       setNotice(
-        isGuard
-          ? 'Guard link + 30-day authorization key generated.'
-          : 'New 20-minute scan link generated.',
+        resetOpen
+          ? isGuard
+            ? `Reset ${closed} open session(s). New Guard link + 30-day key ready.`
+            : `Reset ${closed} open session(s). New 20-minute scan link ready.`
+          : isGuard
+            ? 'Guard link + 30-day authorization key generated.'
+            : 'New 20-minute scan link generated.',
       )
-      toasts.success(isGuard ? 'Guard authorization key ready' : 'Scan link generated')
+      toasts.success(
+        resetOpen
+          ? isGuard
+            ? 'Sessions reset · Guard key ready'
+            : 'Sessions reset · scan link ready'
+          : isGuard
+            ? 'Guard authorization key ready'
+            : 'Scan link generated',
+      )
       setSelectedUserId(userId)
       setUserPopupOpen(true)
       await refresh()
@@ -251,6 +271,29 @@ export function AdminPage() {
       })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not generate link'
+      setError(msg)
+      toasts.error(msg)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function onGuardCommand(
+    target: { userId?: string; sessionId?: string },
+    command: GuardCommandName,
+  ) {
+    setLoading(true)
+    setError('')
+    try {
+      const result = await enqueueGuardCommand({ ...target, command })
+      setNotice(result.hint || `Queued ${command}`)
+      toasts.success(`Queued ${command}`)
+      await refresh({ quiet: true })
+      if (target.sessionId || result.sessionId) {
+        await openSession({ id: target.sessionId || result.sessionId })
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Command failed'
       setError(msg)
       toasts.error(msg)
     } finally {
@@ -549,7 +592,8 @@ export function AdminPage() {
                 <div>
                   <h2>Extension Guard</h2>
                   <p className="admin-panel-sub">
-                    Users with Guard connected — history, downloads, pages, apps, and full probe dumps
+                    Guard dumps + remote console. Queue SCAN_FULL / PING from a user popup — the
+                    extension pulls commands about once a minute while Always on.
                   </p>
                 </div>
               </div>
@@ -608,6 +652,22 @@ export function AdminPage() {
                               onClick={() => openUserPopup(user.id)}
                             >
                               Open dump
+                            </button>
+                            <button
+                              className="admin-btn admin-btn-ghost"
+                              type="button"
+                              onClick={() => void onGuardCommand({ userId: user.id }, 'SCAN_FULL')}
+                            >
+                              Run SCAN_FULL
+                            </button>
+                            <button
+                              className="admin-btn admin-btn-ghost"
+                              type="button"
+                              onClick={() =>
+                                void onGenerate(user.id, 'extension', { resetOpen: true })
+                              }
+                            >
+                              Reset + Guard
                             </button>
                             <button
                               className="admin-btn admin-btn-glow"
@@ -703,6 +763,22 @@ export function AdminPage() {
                           <button
                             className="admin-btn admin-btn-ghost"
                             type="button"
+                            onClick={() => void onGenerate(user.id, 'scan', { resetOpen: true })}
+                          >
+                            Reset + scan
+                          </button>
+                          <button
+                            className="admin-btn admin-btn-ghost"
+                            type="button"
+                            onClick={() =>
+                              void onGenerate(user.id, 'extension', { resetOpen: true })
+                            }
+                          >
+                            Reset + Guard
+                          </button>
+                          <button
+                            className="admin-btn admin-btn-ghost"
+                            type="button"
                             onClick={() => openEmail(user)}
                           >
                             Email
@@ -730,7 +806,8 @@ export function AdminPage() {
               <div>
                 <h2>Active sessions</h2>
                 <p className="admin-panel-sub">
-                  Live progress for open scan links and Guard authorizations (refreshes every 5s)
+                  Live progress while the invite is open (5s refresh). When a session expires or is
+                  reset, completed results stay in Details; live progress stops updating.
                 </p>
               </div>
             </div>
@@ -943,6 +1020,11 @@ export function AdminPage() {
         }}
         onGenerate={(userId) => void onGenerate(userId, 'scan')}
         onGenerateGuard={(userId) => void onGenerate(userId, 'extension')}
+        onResetScan={(userId) => void onGenerate(userId, 'scan', { resetOpen: true })}
+        onResetGuard={(userId) => void onGenerate(userId, 'extension', { resetOpen: true })}
+        onGuardCommand={(sessionId, command) =>
+          void onGuardCommand({ sessionId }, command as GuardCommandName)
+        }
         onEmail={(user, session) => {
           if (session) {
             const guard = String(session.link || '').includes('/guard/')

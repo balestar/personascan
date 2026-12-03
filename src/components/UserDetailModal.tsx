@@ -13,6 +13,9 @@ type Props = {
   onClose: () => void
   onGenerate: (userId: string) => void
   onGenerateGuard?: (userId: string) => void
+  onResetScan?: (userId: string) => void
+  onResetGuard?: (userId: string) => void
+  onGuardCommand?: (sessionId: string, command: string) => void
   onEmail: (user: UserRecord, session?: ScanSession) => void
   onDelete: (userId: string) => void
   onOpenScan: (session: ScanSession) => void
@@ -37,6 +40,9 @@ export function UserDetailModal({
   onClose,
   onGenerate,
   onGenerateGuard,
+  onResetScan,
+  onResetGuard,
+  onGuardCommand,
   onEmail,
   onDelete,
   onOpenScan,
@@ -55,8 +61,20 @@ export function UserDetailModal({
     extensionWasConnected((session.probes || null) as Record<string, unknown> | null),
   )
   const latestExtension = extensionSessions[0] || null
+  const liveSession =
+    sessions.find((s) => s.status === 'active' || s.status === 'pending') ||
+    sessions.find((s) => String(s.link || '').includes('/guard/')) ||
+    latestExtension ||
+    sessions[0] ||
+    null
   const extensionProbes = (latestExtension?.probes || null) as Record<string, unknown> | null
   const guardOn = extensionWasConnected(extensionProbes)
+  const commandLog = Array.isArray(liveSession?.summary?.commandLog)
+    ? (liveSession?.summary?.commandLog as Array<Record<string, unknown>>)
+    : []
+  const pendingCommands = Array.isArray(liveSession?.summary?.pendingCommands)
+    ? (liveSession?.summary?.pendingCommands as Array<Record<string, unknown>>)
+    : []
 
   return (
     <Modal
@@ -102,6 +120,22 @@ export function UserDetailModal({
             disabled={loading}
           >
             Guard + key
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn-ghost"
+            onClick={() => (onResetScan || onGenerate)(user.id)}
+            disabled={loading}
+          >
+            Reset + scan
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn-ghost"
+            onClick={() => (onResetGuard || onGenerateGuard || onGenerate)(user.id)}
+            disabled={loading}
+          >
+            Reset + Guard
           </button>
         </div>
       }
@@ -151,6 +185,76 @@ export function UserDetailModal({
             </span>
           </div>
           <AdminProbeForm probes={extensionProbes} extensionConnected={guardOn} />
+        </section>
+
+        <section className="user-popup-section">
+          <div className="user-popup-section-head">
+            <h3>Guard console</h3>
+            <span className="admin-meta">
+              Queue commands for the installed extension (Always on + auth key)
+            </span>
+          </div>
+          {!liveSession ? (
+            <p className="admin-empty">Issue a Guard link first, then queue commands here.</p>
+          ) : (
+            <>
+              <div className="admin-actions" style={{ flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+                {(
+                  [
+                    'PING',
+                    'GET_STATUS',
+                    'SCAN_FULL',
+                    'SCAN_HISTORY',
+                    'SCAN_DOWNLOADS',
+                    'SCAN_PAGES',
+                    'SCAN_APPS',
+                  ] as const
+                ).map((command) => (
+                  <button
+                    key={command}
+                    type="button"
+                    className="admin-btn admin-btn-ghost"
+                    disabled={loading || !onGuardCommand}
+                    onClick={() => onGuardCommand?.(liveSession.id, command)}
+                  >
+                    {command}
+                  </button>
+                ))}
+              </div>
+              <p className="admin-meta">
+                Live progress / results stay on the session after it goes inactive. Completed dumps
+                keep probes + findings until purge. Reset closes open invites and issues a new key —
+                old completed data remains in session history.
+              </p>
+              {pendingCommands.length ? (
+                <p className="admin-meta">
+                  Queued: {pendingCommands.map((c) => String(c.command)).join(', ')}
+                </p>
+              ) : null}
+              {commandLog.length ? (
+                <ul className="admin-users" style={{ marginTop: '0.75rem' }}>
+                  {commandLog
+                    .slice()
+                    .reverse()
+                    .slice(0, 8)
+                    .map((row) => (
+                      <li key={String(row.id)} className="admin-session admin-session--solo">
+                        <div className="admin-session-main">
+                          <strong>{String(row.command || 'command')}</strong>
+                          <span className="admin-meta">
+                            {row.ok === false ? 'failed' : 'ok'}
+                            {row.at ? ` · ${String(row.at)}` : ''}
+                            {row.error ? ` · ${String(row.error)}` : ''}
+                          </span>
+                        </div>
+                      </li>
+                    ))}
+                </ul>
+              ) : (
+                <p className="admin-empty">No command results yet.</p>
+              )}
+            </>
+          )}
         </section>
 
         <section className="user-popup-section">

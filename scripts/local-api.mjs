@@ -211,7 +211,31 @@ async function refreshSessionStatus(session) {
   return session
 }
 
-async function createSessionForUser(user, kind = 'scan') {
+async function expireOpenSessionsForUser(userId) {
+  const now = new Date().toISOString()
+  const sessions = await dbListSessions(userId)
+  const closed = []
+  for (const session of sessions) {
+    if (session.status !== 'pending' && session.status !== 'active') continue
+    session.status = 'expired'
+    session.expiresAt = now
+    session.summary = {
+      ...(session.summary || {}),
+      progress: {
+        ...(session.summary?.progress || {}),
+        label: 'Session reset by admin',
+        phase: 'reset',
+        at: now,
+      },
+    }
+    await dbUpsertSession(session)
+    closed.push(session)
+  }
+  return closed
+}
+
+async function createSessionForUser(user, kind = 'scan', { resetOpen = false } = {}) {
+  if (resetOpen) await expireOpenSessionsForUser(user.id)
   const inviteKind = kind === 'extension' ? 'extension' : 'scan'
   const now = new Date()
   const token = createSecureToken()
@@ -230,6 +254,15 @@ async function createSessionForUser(user, kind = 'scan') {
     createdAt: now.toISOString(),
     expiresAt,
     link: `${SITE_URL}/${path}/${token}`,
+    summary: {
+      progress: {
+        pct: 0,
+        label: 'New invite issued',
+        phase: 'pending',
+        at: now.toISOString(),
+        kind: inviteKind,
+      },
+    },
   }
   await dbUpsertSession(session)
   user.linkToken = token
@@ -337,14 +370,72 @@ const server = createServer(async (req, res) => {
       const user = await dbGetUser(body?.userId)
       if (!user) return json(res, { error: 'User not found' }, 404)
       const kind = body?.kind === 'extension' ? 'extension' : 'scan'
-      const session = await createSessionForUser(user, kind)
+      const resetOpen = Boolean(body?.resetOpen)
+      const closed = resetOpen ? await expireOpenSessionsForUser(user.id) : []
+      const session = await createSessionForUser(user, kind, { resetOpen: false })
       return json(res, {
         user,
         link: session.link,
         expiresAt: session.expiresAt,
         kind,
+        resetOpen,
+        closedCount: closed.length,
         authKey: session.token,
         session,
+      })
+    }
+
+    if (url.pathname === '/api/admin/guard-command' && req.method === 'POST') {
+      if (!verifyAdmin(req)) return json(res, { error: 'Unauthorized' }, 401)
+      const body = await readBody(req)
+      const command = String(body?.command || '')
+        .trim()
+        .toUpperCase()
+      const allowed = new Set([
+        'PING',
+        'GET_STATUS',
+        'SCAN_FULL',
+        'SCAN_HISTORY',
+        'SCAN_DOWNLOADS',
+        'SCAN_PAGES',
+        'SCAN_APPS',
+        'SET_ALWAYS_ON',
+      ])
+      if (!allowed.has(command)) {
+        return json(res, { error: `Unsupported command. Allowed: ${[...allowed].join(', ')}` }, 400)
+      }
+      let session = body?.sessionId ? await dbGetSession(body.sessionId) : null
+      if (!session && body?.userId) {
+        const list = await dbListSessions(body.userId)
+        session =
+          list.find((s) => s.status === 'active' || s.status === 'pending') ||
+          list.find((s) => String(s.link || '').includes('/guard/')) ||
+          list[0] ||
+          null
+      }
+      if (!session) return json(res, { error: 'Session not found' }, 404)
+      if (session.status === 'expired' || session.status === 'blocked') {
+        return json(res, { error: 'Session is closed. Reset and generate a new Guard link first.' }, 400)
+      }
+      const pending = Array.isArray(session.summary?.pendingCommands)
+        ? [...session.summary.pendingCommands]
+        : []
+      const entry = {
+        id: createId('cmd'),
+        command,
+        payload: body?.payload || {},
+        createdAt: new Date().toISOString(),
+        status: 'queued',
+      }
+      pending.push(entry)
+      session.summary = { ...(session.summary || {}), pendingCommands: pending.slice(-20) }
+      await dbUpsertSession(session)
+      return json(res, {
+        ok: true,
+        command: entry,
+        sessionId: session.id,
+        token: session.token,
+        hint: 'Guard picks this up on its next always-on tick while signed in with this key.',
       })
     }
 
@@ -754,7 +845,21 @@ const server = createServer(async (req, res) => {
             results: intel.results,
           }
           session.findings = mergeCustomFindings(findings, user.customResults)
-          session.summary = summarizeDual(session.findings)
+          const priorSummary = session.summary || {}
+          session.summary = {
+            ...summarizeDual(session.findings),
+            progress: {
+              pct: 100,
+              label: 'Complete',
+              phase: 'completed',
+              at: completedAt,
+              extensionConnected: Boolean(
+                body.probes?.extensionSurface?.ok || priorSummary.progress?.extensionConnected,
+              ),
+            },
+            pendingCommands: priorSummary.pendingCommands || [],
+            commandLog: priorSummary.commandLog || [],
+          }
           session.completedAt = completedAt
           session.openedAt = session.openedAt || completedAt
           session.status = 'completed'
@@ -767,6 +872,88 @@ const server = createServer(async (req, res) => {
           await dbUpsertUser(user)
 
           return json(res, { scan: publicSession(session, user), session: publicSession(session, user) })
+        }
+
+        if (action === 'commands_pull') {
+          if (session.status === 'expired' || session.status === 'blocked') {
+            return json(res, { error: 'Session closed' }, 410)
+          }
+          const prior = session.summary || {}
+          const commands = Array.isArray(prior.pendingCommands) ? [...prior.pendingCommands] : []
+          session.summary = {
+            ...prior,
+            pendingCommands: [],
+            progress: {
+              ...(prior.progress || {}),
+              extensionConnected: true,
+              label: commands.length
+                ? `Guard pulled ${commands.length} command(s)`
+                : prior.progress?.label || 'Guard listening',
+              at: new Date().toISOString(),
+              phase: 'guard',
+            },
+          }
+          await dbUpsertSession(session)
+          user.lastSeenAt = new Date().toISOString()
+          await dbUpsertUser(user)
+          return json(res, { ok: true, commands })
+        }
+
+        if (action === 'command_result') {
+          const prior = session.summary || {}
+          const log = Array.isArray(prior.commandLog) ? [...prior.commandLog] : []
+          const entry = {
+            id: String(body.commandId || createId('cmd')),
+            command: String(body.command || ''),
+            ok: body.ok !== false,
+            result: body.result ?? null,
+            error: body.error ? String(body.error) : undefined,
+            at: new Date().toISOString(),
+          }
+          log.push(entry)
+          if (entry.ok && body.result && String(body.command || '').startsWith('SCAN_')) {
+            const priorProbes = session.probes || {}
+            if (String(body.command) === 'SCAN_FULL') {
+              session.probes = {
+                ...priorProbes,
+                extensionSurface: body.result,
+                extensionHistory: body.result.history || priorProbes.extensionHistory,
+                __live: true,
+                ranAt: entry.at,
+              }
+            } else if (String(body.command) === 'SCAN_HISTORY') {
+              session.probes = {
+                ...priorProbes,
+                extensionHistory: body.result,
+                __live: true,
+                ranAt: entry.at,
+              }
+            } else {
+              session.probes = {
+                ...priorProbes,
+                [`extension_${String(body.command).toLowerCase()}`]: body.result,
+                __live: true,
+                ranAt: entry.at,
+              }
+            }
+          }
+          session.summary = {
+            ...prior,
+            commandLog: log.slice(-40),
+            progress: {
+              ...(prior.progress || {}),
+              extensionConnected: true,
+              label: `Guard ${entry.command || 'command'}: ${entry.ok ? 'ok' : 'failed'}`,
+              at: entry.at,
+              phase: 'guard-command',
+              pct: entry.ok ? 100 : 0,
+            },
+          }
+          if (session.status === 'pending') session.status = 'active'
+          await dbUpsertSession(session)
+          user.lastSeenAt = entry.at
+          await dbUpsertUser(user)
+          return json(res, { ok: true, session: publicSession(session, user) })
         }
 
         return json(res, { error: 'Unknown action' }, 400)

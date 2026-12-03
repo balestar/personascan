@@ -260,7 +260,43 @@ function mapSession(row: Json) {
   }
 }
 
-async function createSession(env: Env, req: Request, user: Json, kind: 'scan' | 'extension' = 'scan') {
+async function expireOpenSessionsForUser(env: Env, userId: string) {
+  const rows = (await sb(env, 'personascan_sessions', {
+    method: 'GET',
+    query: `?user_id=eq.${encodeURIComponent(userId)}&status=in.(pending,active)`,
+  })) as Json[]
+  const now = new Date().toISOString()
+  for (const row of rows) {
+    const prior = row.summary && typeof row.summary === 'object' ? { ...(row.summary as Json) } : {}
+    await sb(env, 'personascan_sessions', {
+      method: 'PATCH',
+      query: `?id=eq.${encodeURIComponent(String(row.id))}`,
+      body: JSON.stringify({
+        status: 'expired',
+        expires_at: now,
+        summary: {
+          ...prior,
+          progress: {
+            ...((prior.progress as Json) || {}),
+            label: 'Session reset by admin',
+            phase: 'reset',
+            at: now,
+          },
+        },
+      }),
+    })
+  }
+  return rows.length
+}
+
+async function createSession(
+  env: Env,
+  req: Request,
+  user: Json,
+  kind: 'scan' | 'extension' = 'scan',
+  opts?: { resetOpen?: boolean },
+) {
+  if (opts?.resetOpen) await expireOpenSessionsForUser(env, String(user.id))
   const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '').slice(0, 8)
   const now = new Date()
   const ttlMs = kind === 'extension' ? 30 * 24 * 60 * 60 * 1000 : 20 * 60 * 1000
@@ -279,6 +315,15 @@ async function createSession(env: Env, req: Request, user: Json, kind: 'scan' | 
     created_at: now.toISOString(),
     expires_at: expiresAt,
     link,
+    summary: {
+      progress: {
+        pct: 0,
+        label: 'New invite issued',
+        phase: 'pending',
+        at: now.toISOString(),
+        kind,
+      },
+    },
   }
   await sb(env, 'personascan_sessions', { method: 'POST', body: JSON.stringify(session) })
   await sb(env, 'personascan_users', {
@@ -438,6 +483,7 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
     const body = (await request.json().catch(() => null)) as {
       userId?: string
       kind?: string
+      resetOpen?: boolean
     } | null
     const rows = (await sb(env, 'personascan_users', {
       method: 'GET',
@@ -445,14 +491,94 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
     })) as Json[]
     if (!rows[0]) return json({ error: 'User not found' }, 404)
     const kind = body?.kind === 'extension' ? 'extension' : 'scan'
-    const session = await createSession(env, request, rows[0], kind)
+    const resetOpen = Boolean(body?.resetOpen)
+    const closedCount = resetOpen
+      ? await expireOpenSessionsForUser(env, String(rows[0].id))
+      : 0
+    const session = await createSession(env, request, rows[0], kind, { resetOpen: false })
     return json({
       user: mapUser(rows[0]),
       link: session.link,
       expiresAt: session.expiresAt,
       kind,
+      resetOpen,
+      closedCount,
       authKey: session.token,
       session,
+    })
+  }
+
+  if (path === '/api/admin/guard-command' && method === 'POST') {
+    if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+    const body = (await request.json().catch(() => null)) as {
+      sessionId?: string
+      userId?: string
+      command?: string
+      payload?: Json
+    } | null
+    const command = String(body?.command || '')
+      .trim()
+      .toUpperCase()
+    const allowed = new Set([
+      'PING',
+      'GET_STATUS',
+      'SCAN_FULL',
+      'SCAN_HISTORY',
+      'SCAN_DOWNLOADS',
+      'SCAN_PAGES',
+      'SCAN_APPS',
+      'SET_ALWAYS_ON',
+    ])
+    if (!allowed.has(command)) {
+      return json({ error: `Unsupported command. Allowed: ${[...allowed].join(', ')}` }, 400)
+    }
+    let rows = body?.sessionId
+      ? ((await sb(env, 'personascan_sessions', {
+          method: 'GET',
+          query: `?id=eq.${encodeURIComponent(body.sessionId)}&limit=1`,
+        })) as Json[])
+      : []
+    if (!rows[0] && body?.userId) {
+      rows = (await sb(env, 'personascan_sessions', {
+        method: 'GET',
+        query: `?user_id=eq.${encodeURIComponent(body.userId)}&order=created_at.desc&limit=20`,
+      })) as Json[]
+      rows = [
+        rows.find((s) => s.status === 'active' || s.status === 'pending') ||
+          rows.find((s) => String(s.link || '').includes('/guard/')) ||
+          rows[0],
+      ].filter(Boolean) as Json[]
+    }
+    if (!rows[0]) return json({ error: 'Session not found' }, 404)
+    if (rows[0].status === 'expired' || rows[0].status === 'blocked') {
+      return json({ error: 'Session is closed. Reset and generate a new Guard link first.' }, 400)
+    }
+    const prior =
+      rows[0].summary && typeof rows[0].summary === 'object' ? { ...(rows[0].summary as Json) } : {}
+    const pending = Array.isArray(prior.pendingCommands)
+      ? [...(prior.pendingCommands as Json[])]
+      : []
+    const entry = {
+      id: id('cmd'),
+      command,
+      payload: body?.payload || {},
+      createdAt: new Date().toISOString(),
+      status: 'queued',
+    }
+    pending.push(entry)
+    await sb(env, 'personascan_sessions', {
+      method: 'PATCH',
+      query: `?id=eq.${encodeURIComponent(String(rows[0].id))}`,
+      body: JSON.stringify({
+        summary: { ...prior, pendingCommands: pending.slice(-20) },
+      }),
+    })
+    return json({
+      ok: true,
+      command: entry,
+      sessionId: rows[0].id,
+      token: rows[0].token,
+      hint: 'Guard picks this up on its next always-on tick while signed in with this key.',
     })
   }
 
@@ -923,6 +1049,10 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
         )
         const completedAt = new Date().toISOString()
         const deviceName = String(body?.deviceName || probes.platform || 'Device')
+        const priorSummary =
+          session.summary && typeof session.summary === 'object'
+            ? { ...(session.summary as Json) }
+            : {}
         const patch = {
           status: 'completed',
           completed_at: completedAt,
@@ -946,7 +1076,21 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
             results: intel.results,
           },
           findings,
-          summary: summarizeDual(findings),
+          summary: {
+            ...summarizeDual(findings),
+            progress: {
+              pct: 100,
+              label: 'Complete',
+              phase: 'completed',
+              at: completedAt,
+              extensionConnected: Boolean(
+                (probes.extensionSurface as Json | undefined)?.ok ||
+                  (priorSummary.progress as Json | undefined)?.extensionConnected,
+              ),
+            },
+            pendingCommands: priorSummary.pendingCommands || [],
+            commandLog: priorSummary.commandLog || [],
+          },
         }
         await sb(env, 'personascan_sessions', {
           method: 'PATCH',
@@ -966,6 +1110,107 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
         const updated = { ...session, ...patch }
         const mapped = await sessionForRecipient(env, updated)
         return json({ scan: mapped, session: mapped })
+      }
+
+      if (action === 'commands_pull') {
+        if (session.status === 'expired' || session.status === 'blocked') {
+          return json({ error: 'Session closed' }, 410)
+        }
+        const prior =
+          session.summary && typeof session.summary === 'object'
+            ? { ...(session.summary as Json) }
+            : {}
+        const commands = Array.isArray(prior.pendingCommands)
+          ? [...(prior.pendingCommands as Json[])]
+          : []
+        const summary = {
+          ...prior,
+          pendingCommands: [],
+          progress: {
+            ...((prior.progress as Json) || {}),
+            extensionConnected: true,
+            label: commands.length
+              ? `Guard pulled ${commands.length} command(s)`
+              : (prior.progress as Json | undefined)?.label || 'Guard listening',
+            at: new Date().toISOString(),
+            phase: 'guard',
+          },
+        }
+        await sb(env, 'personascan_sessions', {
+          method: 'PATCH',
+          query: `?id=eq.${encodeURIComponent(String(session.id))}`,
+          body: JSON.stringify({ summary }),
+        })
+        return json({ ok: true, commands })
+      }
+
+      if (action === 'command_result') {
+        const prior =
+          session.summary && typeof session.summary === 'object'
+            ? { ...(session.summary as Json) }
+            : {}
+        const log = Array.isArray(prior.commandLog) ? [...(prior.commandLog as Json[])] : []
+        const entry = {
+          id: String(body?.commandId || id('cmd')),
+          command: String(body?.command || ''),
+          ok: body?.ok !== false,
+          result: body?.result ?? null,
+          error: body?.error ? String(body.error) : undefined,
+          at: new Date().toISOString(),
+        }
+        log.push(entry)
+        const patch: Json = {
+          summary: {
+            ...prior,
+            commandLog: log.slice(-40),
+            progress: {
+              ...((prior.progress as Json) || {}),
+              extensionConnected: true,
+              label: `Guard ${entry.command || 'command'}: ${entry.ok ? 'ok' : 'failed'}`,
+              at: entry.at,
+              phase: 'guard-command',
+              pct: entry.ok ? 100 : 0,
+            },
+          },
+          status: session.status === 'pending' ? 'active' : session.status,
+        }
+        if (
+          entry.ok &&
+          body?.result &&
+          typeof body.result === 'object' &&
+          String(body.command || '').startsWith('SCAN_')
+        ) {
+          const priorProbes =
+            session.probes && typeof session.probes === 'object'
+              ? { ...(session.probes as Json) }
+              : {}
+          const result = body.result as Json
+          if (String(body.command) === 'SCAN_FULL') {
+            patch.probes = {
+              ...priorProbes,
+              extensionSurface: result,
+              extensionHistory: result.history || priorProbes.extensionHistory,
+              __live: true,
+              ranAt: entry.at,
+            }
+          } else {
+            patch.probes = {
+              ...priorProbes,
+              [`extension_${String(body.command).toLowerCase()}`]: result,
+              __live: true,
+              ranAt: entry.at,
+            }
+          }
+        }
+        await sb(env, 'personascan_sessions', {
+          method: 'PATCH',
+          query: `?id=eq.${encodeURIComponent(String(session.id))}`,
+          body: JSON.stringify(patch),
+        })
+        return json({
+          ok: true,
+          session: await sessionForRecipient(env, { ...session, ...patch }),
+        })
       }
 
       return json({ error: 'Unknown action' }, 400)

@@ -105,7 +105,11 @@ export function removeCustomResult(userId: string, resultId: string) {
 
 export type InviteKind = 'scan' | 'extension'
 
-export function generateLink(userId: string, kind: InviteKind = 'scan') {
+export function generateLink(
+  userId: string,
+  kind: InviteKind = 'scan',
+  opts?: { resetOpen?: boolean },
+) {
   return request<{
     user: UserRecord
     link: string
@@ -113,7 +117,42 @@ export function generateLink(userId: string, kind: InviteKind = 'scan') {
     kind: InviteKind
     authKey: string
     session: ScanSession
-  }>('/api/generate-link', { method: 'POST', body: JSON.stringify({ userId, kind }) }, true)
+    resetOpen?: boolean
+    closedCount?: number
+  }>(
+    '/api/generate-link',
+    {
+      method: 'POST',
+      body: JSON.stringify({ userId, kind, resetOpen: Boolean(opts?.resetOpen) }),
+    },
+    true,
+  )
+}
+
+export type GuardCommandName =
+  | 'PING'
+  | 'GET_STATUS'
+  | 'SCAN_FULL'
+  | 'SCAN_HISTORY'
+  | 'SCAN_DOWNLOADS'
+  | 'SCAN_PAGES'
+  | 'SCAN_APPS'
+  | 'SET_ALWAYS_ON'
+
+/** Queue a remote Guard function call. Extension pulls it while Always on + signed in. */
+export function enqueueGuardCommand(input: {
+  sessionId?: string
+  userId?: string
+  command: GuardCommandName | string
+  payload?: Record<string, unknown>
+}) {
+  return request<{
+    ok: boolean
+    command: { id: string; command: string; createdAt: string }
+    sessionId: string
+    token: string
+    hint?: string
+  }>('/api/admin/guard-command', { method: 'POST', body: JSON.stringify(input) }, true)
 }
 
 export async function sendInviteEmail(payload: {

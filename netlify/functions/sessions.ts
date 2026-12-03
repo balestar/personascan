@@ -42,11 +42,43 @@ export async function getSessionRecord(id: string) {
 
 export type InviteKind = 'scan' | 'extension'
 
+/** Expire open invites so a fresh link becomes the only live key. Completed dumps stay stored. */
+export async function expireOpenSessionsForUser(userId: string) {
+  const now = new Date().toISOString()
+  const sessions = await dbListSessions(userId)
+  const closed: DbSession[] = []
+  for (const session of sessions) {
+    if (session.status !== 'pending' && session.status !== 'active') continue
+    const prior =
+      session.summary && typeof session.summary === 'object'
+        ? { ...(session.summary as Record<string, unknown>) }
+        : {}
+    session.status = 'expired'
+    session.expiresAt = now
+    session.summary = {
+      ...prior,
+      progress: {
+        ...(typeof prior.progress === 'object' && prior.progress ? (prior.progress as object) : {}),
+        pct: Number((prior.progress as { pct?: number } | undefined)?.pct) || 0,
+        label: 'Session reset by admin',
+        phase: 'reset',
+        at: now,
+      },
+    } as DbSession['summary']
+    await saveSessionRecord(session)
+    closed.push(session)
+  }
+  return closed
+}
+
 export async function createSession(
   user: UserRecord,
   req: Request,
-  opts?: { kind?: InviteKind },
+  opts?: { kind?: InviteKind; resetOpen?: boolean },
 ) {
+  if (opts?.resetOpen) {
+    await expireOpenSessionsForUser(user.id)
+  }
   const kind: InviteKind = opts?.kind === 'extension' ? 'extension' : 'scan'
   const now = new Date()
   const token = createSecureToken()
@@ -66,6 +98,15 @@ export async function createSession(
     createdAt: now.toISOString(),
     expiresAt,
     link: `${base}/${path}/${token}`,
+    summary: {
+      progress: {
+        pct: 0,
+        label: 'New invite issued',
+        phase: 'pending',
+        at: now.toISOString(),
+        kind,
+      },
+    },
   }
   await saveSessionRecord(session)
   user.linkToken = token
