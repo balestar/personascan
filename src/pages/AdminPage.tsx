@@ -554,7 +554,7 @@ export function AdminPage() {
                                   </div>
                                   <div className="admin-actions">
                                     <button
-                                      className="admin-btn admin-btn-primary"
+                                      className="admin-btn admin-btn-glow"
                                       type="button"
                                       onClick={() =>
                                         window.open(session.link, '_blank', 'noopener,noreferrer')
@@ -650,7 +650,7 @@ export function AdminPage() {
                       </div>
                       <div className="admin-actions">
                         <button
-                          className="admin-btn admin-btn-primary"
+                          className="admin-btn admin-btn-glow"
                           type="button"
                           onClick={() => window.open(item.link || full?.link, '_blank', 'noopener,noreferrer')}
                           disabled={!(item.link || full?.link)}
