@@ -104,13 +104,13 @@ function host(): HostWindow {
   return window as HostWindow
 }
 
-function parseMaybeJson<T>(value: unknown): T | unknown {
+function parseMaybeJson(value: unknown): unknown {
   if (typeof value !== 'string') return value
   const trimmed = value.trim()
   if (!trimmed) return value
   if (!(trimmed.startsWith('{') || trimmed.startsWith('['))) return value
   try {
-    return JSON.parse(trimmed) as T
+    return JSON.parse(trimmed) as unknown
   } catch {
     return value
   }
@@ -137,7 +137,7 @@ function asBool(value: unknown): boolean | null {
 }
 
 function asStringList(value: unknown): string[] {
-  const parsed = parseMaybeJson<string[]>(value)
+  const parsed = parseMaybeJson(value)
   if (Array.isArray(parsed)) return parsed.map((p) => String(p)).filter(Boolean)
   if (typeof parsed === 'string' && parsed.includes(',')) {
     return parsed
@@ -149,7 +149,7 @@ function asStringList(value: unknown): string[] {
 }
 
 function asAppContext(value: unknown): BridgeAppContext | null {
-  const parsed = parseMaybeJson<BridgeAppContext>(value)
+  const parsed = parseMaybeJson(value)
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
   return parsed as BridgeAppContext
 }
@@ -361,10 +361,10 @@ async function probeInterestApps(bridge: PersonaScanNativeBridge, knownInstalled
 
   if (typeof bridge.checkPackages === 'function') {
     const raw = await call(() => bridge.checkPackages!(JSON.stringify(catalog)))
-    const parsed = parseMaybeJson<{
+    const parsed = parseMaybeJson(raw) as {
       hits?: Array<{ id: string; installed: boolean }>
       present?: string[]
-    }>(raw)
+    } | null
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const byId = new Map<string, boolean>()
       if (Array.isArray(parsed.hits)) {
@@ -444,10 +444,10 @@ export async function readBridgeSnapshot(): Promise<BridgeSnapshot> {
   let osAppsMode: BridgeSnapshot['osAppsMode'] = 'none'
   if (typeof bridge.getOsApps === 'function') {
     const rawOs = await call(() => bridge.getOsApps!())
-    const parsedOs = parseMaybeJson<{
+    const parsedOs = parseMaybeJson(rawOs) as {
       mode?: string
       apps?: Array<{ id: string; label?: string; system?: boolean }>
-    }>(rawOs)
+    } | null
     if (parsedOs && typeof parsedOs === 'object' && !Array.isArray(parsedOs)) {
       osAppsMode = parsedOs.mode === 'all' ? 'all' : 'interest'
       osApps = Array.isArray(parsedOs.apps)

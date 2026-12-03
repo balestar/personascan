@@ -10,10 +10,16 @@ export type ExtensionHistoryScan = {
   ranAt?: string
   permission?: string
   lookbackDays?: number
+  mode?: string
   scannedCount?: number
+  dumpedCount?: number
+  linkCount?: number
+  maxLimit?: number
   matchCount?: number
   keywordsChecked?: string[]
   matchedKeywords?: string[]
+  links?: string[]
+  items?: Array<Record<string, unknown>>
   matches?: Array<{
     title: string
     url: string
