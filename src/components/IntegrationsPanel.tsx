@@ -104,12 +104,14 @@ export function IntegrationsPanel() {
   return (
     <section className="admin-panel">
       <div className="admin-panel-head">
-        <h2>{t('integrations.title')}</h2>
+        <div>
+          <h2>{t('integrations.title')}</h2>
+          <p className="admin-panel-sub">{t('integrations.lede')}</p>
+        </div>
         <button className="admin-btn admin-btn-ghost" type="button" onClick={refillDefaults}>
           {t('integrations.fill')}
         </button>
       </div>
-      <p className="admin-empty">{t('integrations.lede')}</p>
 
       <ul className="admin-integrations">
         {required.map((item) => (

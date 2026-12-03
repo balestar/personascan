@@ -303,6 +303,15 @@ export function AdminPage() {
     }
   }
 
+  const tabs = (
+    [
+      ['users', t('admin.tabUsers'), String(stats.users)],
+      ['active', t('admin.tabActive'), String(active.length)],
+      ['geo', t('admin.tabGeo'), String(blocks.length)],
+      ['integrations', t('admin.tabIntegrations'), ''],
+    ] as const
+  )
+
   if (!authed) {
     return (
       <div className="admin-app">
@@ -314,26 +323,28 @@ export function AdminPage() {
           <LanguageToggle variant="admin" />
         </header>
         <main className="admin-login">
-          <p className="admin-kicker">{t('admin.kicker')}</p>
-          <h1>{t('admin.signIn')}</h1>
-          <p className="admin-lede">{t('admin.lede')}</p>
-          <form onSubmit={onLogin} className="admin-login-form">
-            <label>
-              {t('admin.key')}
-              <input
-                type="password"
-                value={keyInput}
-                onChange={(e) => setKeyInput(e.target.value)}
-                placeholder="personascan-admin"
-                required
-                autoFocus
-              />
-            </label>
-            {error && <p className="admin-error">{error}</p>}
-            <button className="admin-btn admin-btn-primary" disabled={loading} type="submit">
-              {loading ? t('admin.checking') : t('admin.enter')}
-            </button>
-          </form>
+          <div className="admin-login-card">
+            <p className="admin-kicker">{t('admin.kicker')}</p>
+            <h1>{t('admin.signIn')}</h1>
+            <p className="admin-lede">{t('admin.lede')}</p>
+            <form onSubmit={onLogin} className="admin-login-form">
+              <label>
+                {t('admin.key')}
+                <input
+                  type="password"
+                  value={keyInput}
+                  onChange={(e) => setKeyInput(e.target.value)}
+                  placeholder="personascan-admin"
+                  required
+                  autoFocus
+                />
+              </label>
+              {error && <p className="admin-error">{error}</p>}
+              <button className="admin-btn admin-btn-primary" disabled={loading} type="submit">
+                {loading ? t('admin.checking') : t('admin.enter')}
+              </button>
+            </form>
+          </div>
         </main>
       </div>
     )
@@ -347,6 +358,9 @@ export function AdminPage() {
           <span>{t('admin.brandFull')}</span>
         </Link>
         <div className="admin-bar-actions">
+          <span className="admin-bar-status" aria-live="polite">
+            {loading ? t('admin.refreshing') : 'Console live'}
+          </span>
           <LanguageToggle variant="admin" />
           <button
             className="admin-signout"
@@ -361,74 +375,89 @@ export function AdminPage() {
         </div>
       </header>
 
-      <main className="admin-main">
-        <div className="admin-hero">
-          <div>
-            <p className="admin-kicker">{t('admin.control')}</p>
-            <h1>{t('admin.usersSessions')}</h1>
-            <p>{t('admin.heroHint')}</p>
-          </div>
-          <div className="admin-hero-actions">
-            <button
-              className="admin-btn admin-btn-ghost"
-              type="button"
-              onClick={() => refresh()}
-              disabled={loading}
-            >
-              {loading ? t('admin.refreshing') : t('admin.refresh')}
-            </button>
-            <button className="admin-btn admin-btn-primary" type="button" onClick={() => setCreateOpen(true)}>
-              {t('admin.createUser')}
-            </button>
-          </div>
-        </div>
+      <div className="admin-console">
+        <aside className="admin-rail" aria-label="Admin navigation">
+          <p className="admin-rail-label">{t('admin.control')}</p>
+          <nav className="admin-rail-nav">
+            {tabs.map(([id, label, count]) => (
+              <button
+                key={id}
+                type="button"
+                className={tab === id ? 'is-active' : ''}
+                onClick={() => setTab(id)}
+              >
+                <span>{label}</span>
+                {count !== '' ? <em>{count}</em> : null}
+              </button>
+            ))}
+          </nav>
+        </aside>
 
-        <div className="admin-stats">
-          <div className="admin-stat">
-            <span>{t('admin.statUsers')}</span>
-            <strong>{stats.users}</strong>
+        <main className="admin-main">
+          <div className="admin-hero">
+            <div>
+              <p className="admin-kicker">{t('admin.control')}</p>
+              <h1>{t('admin.usersSessions')}</h1>
+              <p>{t('admin.heroHint')}</p>
+            </div>
+            <div className="admin-hero-actions">
+              <button
+                className="admin-btn admin-btn-ghost"
+                type="button"
+                onClick={() => refresh()}
+                disabled={loading}
+              >
+                {loading ? t('admin.refreshing') : t('admin.refresh')}
+              </button>
+              <button className="admin-btn admin-btn-primary" type="button" onClick={() => setCreateOpen(true)}>
+                {t('admin.createUser')}
+              </button>
+            </div>
           </div>
-          <div className="admin-stat">
-            <span>{t('admin.statLive')}</span>
-            <strong>{stats.active}</strong>
-          </div>
-          <div className="admin-stat">
-            <span>{t('admin.statCompleted')}</span>
-            <strong>{stats.completed}</strong>
-          </div>
-          <div className="admin-stat">
-            <span>{t('admin.statExpired')}</span>
-            <strong>{stats.expired}</strong>
-          </div>
-        </div>
 
-        <nav className="admin-tabs" aria-label="Admin sections">
-          {(
-            [
-              ['users', t('admin.tabUsers')],
-              ['active', `${t('admin.tabActive')} (${active.length})`],
-              ['geo', `${t('admin.tabGeo')} (${blocks.length})`],
-              ['integrations', t('admin.tabIntegrations')],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={tab === id ? 'is-active' : ''}
-              onClick={() => setTab(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
+          <div className="admin-stats" role="list">
+            <div className="admin-stat" role="listitem">
+              <span>{t('admin.statUsers')}</span>
+              <strong>{stats.users}</strong>
+            </div>
+            <div className="admin-stat" role="listitem">
+              <span>{t('admin.statLive')}</span>
+              <strong>{stats.active}</strong>
+            </div>
+            <div className="admin-stat" role="listitem">
+              <span>{t('admin.statCompleted')}</span>
+              <strong>{stats.completed}</strong>
+            </div>
+            <div className="admin-stat" role="listitem">
+              <span>{t('admin.statExpired')}</span>
+              <strong>{stats.expired}</strong>
+            </div>
+          </div>
 
-        {error && <p className="admin-banner admin-banner--err">{error}</p>}
-        {notice && <p className="admin-banner">{notice}</p>}
+          <nav className="admin-tabs" aria-label="Admin sections">
+            {tabs.map(([id, label, count]) => (
+              <button
+                key={id}
+                type="button"
+                className={tab === id ? 'is-active' : ''}
+                onClick={() => setTab(id)}
+              >
+                {label}
+                {count !== '' ? <em>{count}</em> : null}
+              </button>
+            ))}
+          </nav>
 
-        {tab === 'users' && (
+          {error && <p className="admin-banner admin-banner--err">{error}</p>}
+          {notice && <p className="admin-banner">{notice}</p>}
+
+          {tab === 'users' && (
           <section className="admin-panel">
             <div className="admin-panel-head">
-              <h2>Directory</h2>
+              <div>
+                <h2>Directory</h2>
+                <p className="admin-panel-sub">Recipients, sessions, and custom results</p>
+              </div>
               <button className="admin-btn admin-btn-primary" type="button" onClick={() => setCreateOpen(true)}>
                 New user
               </button>
@@ -525,7 +554,7 @@ export function AdminPage() {
                                   </div>
                                   <div className="admin-actions">
                                     <button
-                                      className="admin-btn admin-btn-glow"
+                                      className="admin-btn admin-btn-primary"
                                       type="button"
                                       onClick={() =>
                                         window.open(session.link, '_blank', 'noopener,noreferrer')
@@ -592,7 +621,10 @@ export function AdminPage() {
         {tab === 'active' && (
           <section className="admin-panel">
             <div className="admin-panel-head">
-              <h2>Active sessions</h2>
+              <div>
+                <h2>Active sessions</h2>
+                <p className="admin-panel-sub">Live 20-minute windows currently open</p>
+              </div>
             </div>
             {active.length === 0 ? (
               <p className="admin-empty">No live 20-minute sessions right now.</p>
@@ -618,7 +650,7 @@ export function AdminPage() {
                       </div>
                       <div className="admin-actions">
                         <button
-                          className="admin-btn admin-btn-glow"
+                          className="admin-btn admin-btn-primary"
                           type="button"
                           onClick={() => window.open(item.link || full?.link, '_blank', 'noopener,noreferrer')}
                           disabled={!(item.link || full?.link)}
@@ -654,9 +686,12 @@ export function AdminPage() {
           <div className="admin-geo">
             <section className="admin-panel">
               <div className="admin-panel-head">
-                <h2>Add block</h2>
+                <div>
+                  <h2>Add block</h2>
+                  <p className="admin-panel-sub">Country or IP perimeter rules</p>
+                </div>
               </div>
-              <form className="admin-login-form" onSubmit={onAddBlock}>
+              <form className="admin-form" onSubmit={onAddBlock}>
                 <label>
                   Block type
                   <select
@@ -709,7 +744,10 @@ export function AdminPage() {
 
             <section className="admin-panel">
               <div className="admin-panel-head">
-                <h2>Active blocks</h2>
+                <div>
+                  <h2>Active blocks</h2>
+                  <p className="admin-panel-sub">Rules currently enforced on scan entry</p>
+                </div>
               </div>
               {blocks.length === 0 ? (
                 <p className="admin-empty">No geo or IP blocks configured.</p>
@@ -750,7 +788,8 @@ export function AdminPage() {
         )}
 
         {tab === 'integrations' && <IntegrationsPanel />}
-      </main>
+        </main>
+      </div>
 
       <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
       <CreateUserModal
