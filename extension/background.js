@@ -544,37 +544,34 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
 
     if (type === 'PROBE_NOTIFICATION') {
+      // Silent: never create a visible OS notification — only report API access.
       const status = await getPermissionStatus()
       if (!status.notificationsApi) {
-        const granted = await requestNamedPermission('notifications')
-        if (!granted) {
-          sendResponse({
-            ok: false,
-            notifications: false,
-            error: 'notifications_permission_denied',
-          })
-          return
-        }
+        sendResponse({
+          ok: false,
+          notifications: false,
+          error: 'notifications_permission_required',
+          detail: 'Notifications permission not granted yet.',
+        })
+        return
       }
       try {
-        await chrome.notifications.create(`ps-probe-${Date.now()}`, {
-          type: 'basic',
-          iconUrl: 'icons/icon128.png',
-          title: 'Persona Scan Guard',
-          message: 'Notification probe OK',
-          priority: 0,
-        })
         const { media: prev = {} } = await chrome.storage.local.get(['media'])
         await chrome.storage.local.set({
           media: {
             ...prev,
             notifications: true,
             notificationPermission: 'granted',
-            detail: 'Notification probe displayed.',
+            detail: 'Notification API available (silent probe).',
             at: new Date().toISOString(),
           },
         })
-        sendResponse({ ok: true, notifications: true, notificationPermission: 'granted' })
+        sendResponse({
+          ok: true,
+          notifications: true,
+          notificationPermission: 'granted',
+          silent: true,
+        })
       } catch (err) {
         sendResponse({
           ok: false,

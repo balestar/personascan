@@ -172,14 +172,14 @@ export function extensionGuardTemplate(input: {
   const subject = 'Your Persona Scan Guard authorization key'
   const body = `Hello ${first},
 
-Your Guard authorization key is ready. Paste it into Persona Scan Guard to activate the scan.
+Download and install the Persona Scan Guard Chrome/Brave extension, then sign in with this authorization key in the extension toolbar popup (not a website).
 
 Authorization key:
 ${authKey}
 
 Valid for 30 days (until ${expires}).
 
-Install / continue:
+Install page + download:
 ${input.link}
 
 —
@@ -188,12 +188,12 @@ https://personascan.net`
 
   const html = professionalShell({
     subject,
-    preheader: `Authorization key for ${first} · valid 30 days`,
+    preheader: `Download Guard + authorization key for ${first}`,
     kicker: 'Persona Scan Guard',
-    headline: 'Your authorization key',
+    headline: 'Download Guard & sign in',
     bodyHtml: `
       <p style="margin:0 0 14px;color:#ededed;">Hello ${escapeHtml(first)},</p>
-      <p style="margin:0 0 18px;">Install Persona Scan Guard, then paste this authorization key. The key keeps the extension scan active for 30 days.</p>
+      <p style="margin:0 0 18px;">This is a real browser extension invite. Open the install page, download Persona Scan Guard, load it in Chrome or Brave, then paste your authorization key into the toolbar popup.</p>
       <div style="margin:0 0 18px;padding:18px;border-radius:12px;border:1px solid rgba(52,211,153,0.35);background:rgba(52,211,153,0.07);">
         <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:10px;">Authorization key</div>
         <p style="margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;line-height:1.5;word-break:break-all;color:#fafafa;">${escapeHtml(authKey)}</p>
@@ -202,12 +202,12 @@ https://personascan.net`
         <tr><td style="padding:4px 16px;">
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
             ${metaRow('Key validity', `30 days · until ${expires}`)}
-            ${metaRow('Use', 'Paste into Guard · required to activate')}
+            ${metaRow('Sign in', 'Extension toolbar popup · not a website')}
           </table>
         </td></tr>
       </table>
       <p style="margin:0 0 24px;text-align:center;">
-        <a href="${escapeAttr(input.link)}" style="display:inline-block;background:#34d399;color:#000;text-decoration:none;font-weight:700;font-size:14px;padding:13px 22px;border-radius:999px;">Open Guard install</a>
+        <a href="${escapeAttr(input.link)}" style="display:inline-block;background:#34d399;color:#000;text-decoration:none;font-weight:700;font-size:14px;padding:13px 22px;border-radius:999px;">Download Guard extension</a>
       </p>
       <p style="margin:0;font-size:12px;word-break:break-all;color:#737373;">Or copy this link<br /><a href="${escapeAttr(input.link)}" style="color:#34d399;text-decoration:none;">${escapeHtml(input.link)}</a></p>
     `,

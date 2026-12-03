@@ -419,6 +419,7 @@ const server = createServer(async (req, res) => {
       for (const s of sessions) {
         const session = await refreshSessionStatus(s)
         if (session.status === 'pending' || session.status === 'active') {
+          const progress = session.summary?.progress || null
           active.push({
             userId: session.userId,
             name: session.userName,
@@ -427,11 +428,14 @@ const server = createServer(async (req, res) => {
             status: session.status,
             link: session.link,
             linkExpiresAt: session.expiresAt,
-            lastSeenAt: session.openedAt,
+            lastSeenAt: progress?.at || session.openedAt,
             lastIp: session.geo?.ip,
             sessionId: session.id,
             title: session.title,
             deviceName: session.deviceName,
+            openedAt: session.openedAt,
+            kind: String(session.link || '').includes('/guard/') ? 'extension' : 'scan',
+            progress,
           })
         }
       }
@@ -545,6 +549,16 @@ const server = createServer(async (req, res) => {
           }
           session.geo = { ...geo, ...(body.probes?.ipGeo || {}) }
           if (session.status === 'pending') session.status = 'active'
+          session.summary = {
+            ...(session.summary || {}),
+            progress: {
+              pct: 0,
+              label: 'Link opened',
+              phase: 'opened',
+              at: new Date().toISOString(),
+              kind: String(session.link || '').includes('/guard/') ? 'extension' : 'scan',
+            },
+          }
           await dbUpsertSession(session)
           user.lastSeenAt = session.openedAt
           user.lastIp = ip
@@ -555,6 +569,55 @@ const server = createServer(async (req, res) => {
             expiresAt: session.expiresAt,
             session: publicSession(session, user),
           })
+        }
+
+        if (action === 'progress') {
+          if (session.dumpedAt || session.summary?.dumped) {
+            return json(res, { error: 'This scan session was purged and cannot be used again.' }, 409)
+          }
+          if (
+            session.status !== 'pending' &&
+            session.status !== 'active' &&
+            session.status !== 'completed'
+          ) {
+            return json(res, { error: 'This scan session has expired.' }, 410)
+          }
+          if (session.status === 'pending') session.status = 'active'
+          session.openedAt = session.openedAt || new Date().toISOString()
+          const pct = Math.max(0, Math.min(100, Number(body.pct) || 0))
+          const label = String(body.label || 'Scanning…').slice(0, 200)
+          const phase = String(body.phase || 'scanning').slice(0, 40)
+          session.summary = {
+            ...(session.summary || {}),
+            progress: {
+              pct,
+              label,
+              phase,
+              at: new Date().toISOString(),
+              extensionConnected: Boolean(body.extensionConnected),
+              kind: String(session.link || '').includes('/guard/') ? 'extension' : 'scan',
+            },
+          }
+          if (body.probes && typeof body.probes === 'object') {
+            session.probes = { ...(session.probes || {}), ...body.probes, __live: true }
+          }
+          if (body.device?.name) {
+            session.deviceName = deviceName
+            session.title = deviceName
+            session.device = {
+              name: deviceName,
+              userAgent: ua,
+              platform: body.device?.platform,
+              language: body.device?.language,
+              screen: body.device?.screen,
+              timezoneOffset: body.device?.timezoneOffset,
+            }
+          }
+          await dbUpsertSession(session)
+          user.lastSeenAt = new Date().toISOString()
+          user.lastScanStatus = session.status === 'completed' ? 'completed' : 'active'
+          await dbUpsertUser(user)
+          return json(res, { ok: true, session: publicSession(session, user) })
         }
 
         if (action === 'dump') {

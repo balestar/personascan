@@ -4,7 +4,6 @@ const powerLabel = document.getElementById('powerLabel')
 const alwaysOnInput = document.getElementById('alwaysOn')
 const tokenInput = document.getElementById('token')
 const saveToken = document.getElementById('saveToken')
-const openScan = document.getElementById('openScan')
 const notice = document.getElementById('notice')
 const version = document.getElementById('version')
 
@@ -30,11 +29,15 @@ async function refresh() {
   const alwaysOn = status?.alwaysOn !== false
   const ready = history && downloads && pages
   const armed = alwaysOn && ready
+  const hasKey = Boolean(status?.sessionToken)
 
   alwaysOnInput.checked = alwaysOn
   power.classList.toggle('is-on', armed)
   stateEl.classList.toggle('is-on', armed || alwaysOn)
-  stateEl.textContent = !alwaysOn ? 'Paused' : armed ? 'Active' : 'Ready'
+  if (!hasKey) stateEl.textContent = 'Sign in required'
+  else if (!alwaysOn) stateEl.textContent = 'Paused'
+  else if (armed) stateEl.textContent = 'Active'
+  else stateEl.textContent = 'Grant permissions'
   powerLabel.textContent = ready ? 'Permissions ready' : 'Grant permissions'
   tokenInput.value = status?.sessionToken || ''
   sessionOrigin = status?.sessionOrigin || sessionOrigin || ''
@@ -53,7 +56,7 @@ power.addEventListener('click', async () => {
     return
   }
   await chrome.runtime.sendMessage({ type: 'SET_ALWAYS_ON', enabled: true })
-  show(granted ? 'Permissions granted.' : 'Permission prompt incomplete.')
+  show(granted ? 'Permissions granted. Guard stays silent in the background.' : 'Permission prompt incomplete.')
   await refresh()
 })
 
@@ -71,28 +74,9 @@ saveToken.addEventListener('click', async () => {
     token,
     origin: sessionOrigin || scanBaseUrl(),
   })
-  show(token ? 'Authorization key saved.' : 'Authorization key cleared.')
+  await chrome.runtime.sendMessage({ type: 'SET_ALWAYS_ON', enabled: true })
+  show(token ? 'Signed in. Grant permissions once if prompted.' : 'Authorization key cleared.')
   await refresh()
-})
-
-openScan.addEventListener('click', async () => {
-  const status = await chrome.runtime.sendMessage({ type: 'GET_STATUS' })
-  const token = String(status?.sessionToken || tokenInput.value || '').trim()
-  const origin = String(status?.sessionOrigin || sessionOrigin || scanBaseUrl()).replace(/\/$/, '')
-  const url = token ? `${origin}/scan/${encodeURIComponent(token)}` : `${origin}/`
-  try {
-    await chrome.windows.create({
-      url,
-      type: 'popup',
-      width: 420,
-      height: 760,
-      focused: true,
-    })
-    show('Scan opened.')
-  } catch (err) {
-    chrome.tabs.create({ url })
-    show(err instanceof Error ? err.message : 'Opened in a tab.')
-  }
 })
 
 refresh().catch((err) => show(err instanceof Error ? err.message : String(err)))

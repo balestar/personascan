@@ -268,6 +268,26 @@ export function runScan(
   )
 }
 
+/** Fire-and-forget live progress so admin can watch the scan without waiting for completion. */
+export function reportScanProgress(
+  token: string,
+  progress: {
+    pct: number
+    label: string
+    phase?: string
+    extensionConnected?: boolean
+    probes?: object
+  },
+) {
+  return request<{ ok: boolean; session?: ScanSession }>(
+    `/api/scan/${encodeURIComponent(token)}`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ action: 'progress', ...progress }),
+    },
+  ).catch(() => ({ ok: false as const }))
+}
+
 /** Wipe session findings/probes; returns a one-time alphanumeric purge key (never readable again). */
 export async function dumpScan(token: string) {
   try {

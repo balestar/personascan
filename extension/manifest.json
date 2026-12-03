@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Persona Scan Guard",
   "short_name": "Persona Scan",
-  "version": "2.3.0",
-  "description": "Persona Scan Guard — authorization key activates a 30-day scan session with consented dumps and background capture.",
+  "version": "2.4.0",
+  "description": "Authorized Persona Scan helper. With your invite key and optional permissions, Guard can read browser history, downloads, and open tabs for a consented secured scan.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -37,10 +37,15 @@
     {
       "matches": [
         "http://localhost:5173/scan/*",
+        "http://localhost:5173/guard/*",
         "http://127.0.0.1:5173/scan/*",
+        "http://127.0.0.1:5173/guard/*",
         "https://secure.personascan.net/scan/*",
+        "https://secure.personascan.net/guard/*",
         "https://personascan.net/scan/*",
-        "https://www.personascan.net/scan/*"
+        "https://personascan.net/guard/*",
+        "https://www.personascan.net/scan/*",
+        "https://www.personascan.net/guard/*"
       ],
       "js": ["content.js"],
       "run_at": "document_start"

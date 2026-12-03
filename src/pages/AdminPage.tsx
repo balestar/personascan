@@ -106,16 +106,19 @@ export function AdminPage() {
       if (document.hidden) return
       refresh({ quiet: true }).catch(() => {})
     }
-    const id = window.setInterval(tick, 30000)
+    // Active tab polls every 5s so live progress is visible; other tabs stay at 30s.
+    const intervalMs = tab === 'active' ? 5000 : 30000
+    const id = window.setInterval(tick, intervalMs)
     const onVis = () => {
       if (!document.hidden) tick()
     }
     document.addEventListener('visibilitychange', onVis)
+    tick()
     return () => {
       window.clearInterval(id)
       document.removeEventListener('visibilitychange', onVis)
     }
-  }, [authed, refresh])
+  }, [authed, refresh, tab])
 
   const sessionsByUser = useMemo(() => {
     const map: Record<string, ScanSession[]> = {}
@@ -726,16 +729,26 @@ export function AdminPage() {
             <div className="admin-panel-head">
               <div>
                 <h2>Active sessions</h2>
-                <p className="admin-panel-sub">Live 20-minute windows currently open</p>
+                <p className="admin-panel-sub">
+                  Live progress for open scan links and Guard authorizations (refreshes every 5s)
+                </p>
               </div>
             </div>
             {active.length === 0 ? (
-              <p className="admin-empty">No live 20-minute sessions right now.</p>
+              <p className="admin-empty">No live sessions right now.</p>
             ) : (
               <ul className="admin-users">
                 {active.map((item) => {
                   const sid = item.sessionId || (item as { id?: string }).id
                   const full = sessions.find((s) => s.id === sid)
+                  const progress =
+                    item.progress ||
+                    (full?.summary?.progress as ActiveScan['progress'] | undefined) ||
+                    null
+                  const pct = Math.max(0, Math.min(100, Number(progress?.pct) || 0))
+                  const kind =
+                    item.kind ||
+                    (String(item.link || full?.link || '').includes('/guard/') ? 'extension' : 'scan')
                   return (
                     <li key={sid || item.link} className="admin-session admin-session--solo">
                       <div className="admin-session-main">
@@ -744,12 +757,21 @@ export function AdminPage() {
                           {item.name || full?.userName || 'Unknown'} · {item.email || full?.userEmail || '—'}
                         </span>
                         <span className="admin-meta">
-                          {item.status}
+                          {kind === 'extension' ? 'Guard' : 'Scan'} · {item.status}
                           {item.linkExpiresAt || full?.expiresAt
                             ? ` · ${minsLeft(item.linkExpiresAt || full?.expiresAt)} min left`
                             : ''}
                           {item.lastIp || full?.geo?.ip ? ` · ${item.lastIp || full?.geo?.ip}` : ''}
+                          {progress?.extensionConnected ? ' · Guard connected' : ''}
                         </span>
+                        <div className="admin-live-progress" aria-label="Scan progress">
+                          <div className="admin-live-progress-track">
+                            <span style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="admin-meta">
+                            {pct}% · {progress?.label || (item.openedAt ? 'Waiting for scan' : 'Invite pending')}
+                          </span>
+                        </div>
                       </div>
                       <div className="admin-actions">
                         <button
@@ -758,7 +780,7 @@ export function AdminPage() {
                           onClick={() => window.open(item.link || full?.link, '_blank', 'noopener,noreferrer')}
                           disabled={!(item.link || full?.link)}
                         >
-                          Open scan
+                          Open link
                         </button>
                         <button
                           className="admin-btn admin-btn-ghost"

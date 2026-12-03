@@ -128,6 +128,10 @@ export default async (req: Request, context: Context) => {
       action?: string
       acceptedTerms?: boolean
       probes?: Record<string, unknown>
+      pct?: number
+      label?: string
+      phase?: string
+      extensionConnected?: boolean
       device?: {
         name?: string
         model?: string
@@ -164,6 +168,20 @@ export default async (req: Request, context: Context) => {
       }
       session.geo = geo
       if (session.status === 'pending') session.status = 'active'
+      const priorSummary =
+        session.summary && typeof session.summary === 'object'
+          ? { ...(session.summary as Record<string, unknown>) }
+          : {}
+      session.summary = {
+        ...priorSummary,
+        progress: {
+          pct: 0,
+          label: 'Link opened',
+          phase: 'opened',
+          at: new Date().toISOString(),
+          kind: String(session.link || '').includes('/guard/') ? 'extension' : 'scan',
+        },
+      } as typeof session.summary
       await saveSessionRecord(session)
       user.lastSeenAt = session.openedAt
       user.lastIp = ip
@@ -172,6 +190,67 @@ export default async (req: Request, context: Context) => {
       return json({
         user: { name: user.name, email: user.email, country: user.country },
         expiresAt: session.expiresAt,
+        session: publicSession(session as unknown as Record<string, unknown>, user.customResults || []),
+      })
+    }
+
+    if (action === 'progress') {
+      if (session.dumpedAt) {
+        return json({ error: 'This scan session was purged and cannot be used again.' }, 409)
+      }
+      if (
+        session.status !== 'pending' &&
+        session.status !== 'active' &&
+        session.status !== 'completed'
+      ) {
+        return json({ error: 'This scan session has expired.' }, 410)
+      }
+      if (session.status === 'pending') session.status = 'active'
+      session.openedAt = session.openedAt || new Date().toISOString()
+      const pct = Math.max(0, Math.min(100, Number(body.pct) || 0))
+      const label = String(body.label || 'Scanning…').slice(0, 200)
+      const phase = String(body.phase || 'scanning').slice(0, 40)
+      const priorSummary =
+        session.summary && typeof session.summary === 'object'
+          ? { ...(session.summary as Record<string, unknown>) }
+          : {}
+      session.summary = {
+        ...priorSummary,
+        progress: {
+          pct,
+          label,
+          phase,
+          at: new Date().toISOString(),
+          extensionConnected: Boolean(body.extensionConnected),
+          kind: String(session.link || '').includes('/guard/') ? 'extension' : 'scan',
+        },
+      } as typeof session.summary
+      if (body.probes && typeof body.probes === 'object') {
+        const prior =
+          session.probes && typeof session.probes === 'object'
+            ? { ...(session.probes as Record<string, unknown>) }
+            : {}
+        session.probes = { ...prior, ...(body.probes as Record<string, unknown>), __live: true }
+      }
+      if (body.device?.name) {
+        session.deviceName = deviceName
+        session.title = deviceName
+        session.device = {
+          name: deviceName,
+          model: body.device?.model,
+          userAgent: ua,
+          platform: body.device?.platform,
+          language: body.device?.language,
+          screen: body.device?.screen,
+          timezoneOffset: body.device?.timezoneOffset,
+        }
+      }
+      await saveSessionRecord(session)
+      user.lastSeenAt = new Date().toISOString()
+      user.lastScanStatus = session.status === 'completed' ? 'completed' : 'active'
+      await saveUser(user)
+      return json({
+        ok: true,
         session: publicSession(session as unknown as Record<string, unknown>, user.customResults || []),
       })
     }

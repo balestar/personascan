@@ -75,7 +75,27 @@ function id(prefix: string) {
 }
 
 function siteBase(env: Env, req: Request) {
-  return (env.SCAN_SITE_URL || env.SITE_URL || new URL(req.url).origin).replace(/\/$/, '')
+  // Prefer public scan host — never invent localhost from the Worker request origin
+  // unless INVITE_LOCAL_LINKS=1 (matches Netlify/local-api invite policy).
+  const preferred = (env.SCAN_SITE_URL || env.SECURE_SITE_URL || env.PUBLIC_SCAN_SITE_URL || '').replace(
+    /\/$/,
+    '',
+  )
+  if (preferred) return preferred
+  if (env.INVITE_LOCAL_LINKS === '1') {
+    const local = (env.SITE_URL || '').replace(/\/$/, '')
+    if (local) return local
+    try {
+      const u = new URL(req.url)
+      const host = u.host.toLowerCase()
+      if (host.includes('localhost') || host.startsWith('127.')) {
+        return `${u.protocol}//${u.host}`
+      }
+    } catch {
+      /* fall through */
+    }
+  }
+  return 'https://secure.personascan.net'
 }
 
 function requestClient(req: Request) {
@@ -507,23 +527,33 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
       live.push(s)
     }
     return json({
-      active: live.map((s) => ({
-        sessionId: s.id,
-        id: s.id,
-        userId: s.user_id,
-        name: s.user_name,
-        email: s.user_email,
-        country: s.user_country,
-        token: s.token,
-        status: s.status,
-        link: s.link,
-        linkExpiresAt: s.expires_at,
-        expiresAt: s.expires_at,
-        title: s.title,
-        deviceName: s.device_name,
-        lastSeenAt: s.opened_at,
-        lastIp: (s.geo as Json | undefined)?.ip,
-      })),
+      active: live.map((s) => {
+        const summary = (s.summary || {}) as Json
+        const progress =
+          summary.progress && typeof summary.progress === 'object'
+            ? (summary.progress as Json)
+            : null
+        return {
+          sessionId: s.id,
+          id: s.id,
+          userId: s.user_id,
+          name: s.user_name,
+          email: s.user_email,
+          country: s.user_country,
+          token: s.token,
+          status: s.status,
+          link: s.link,
+          linkExpiresAt: s.expires_at,
+          expiresAt: s.expires_at,
+          title: s.title,
+          deviceName: s.device_name,
+          openedAt: s.opened_at,
+          lastSeenAt: (progress?.at as string) || s.opened_at,
+          lastIp: (s.geo as Json | undefined)?.ip,
+          kind: String(s.link || '').includes('/guard/') ? 'extension' : 'scan',
+          progress,
+        }
+      }),
     })
   }
 
@@ -644,11 +674,25 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
         if (session.status !== 'pending' && session.status !== 'active' && session.status !== 'completed') {
           return json({ error: 'This scan session has expired and can no longer be opened.' }, 410)
         }
+        const priorSummary =
+          session.summary && typeof session.summary === 'object'
+            ? { ...(session.summary as Json) }
+            : {}
         const patch = {
           status: session.status === 'pending' ? 'active' : session.status,
           opened_at: session.opened_at || new Date().toISOString(),
           device_name: body?.deviceName || body?.device?.name || session.device_name,
           device: body?.device || session.device,
+          summary: {
+            ...priorSummary,
+            progress: {
+              pct: 0,
+              label: 'Link opened',
+              phase: 'opened',
+              at: new Date().toISOString(),
+              kind: String(session.link || '').includes('/guard/') ? 'extension' : 'scan',
+            },
+          },
         }
         await sb(env, 'personascan_sessions', {
           method: 'PATCH',
@@ -664,6 +708,70 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           },
           expiresAt: session.expires_at,
           session: await sessionForRecipient(env, updated),
+        })
+      }
+
+      if (action === 'progress') {
+        if (session.dumped_at) {
+          return json({ error: 'This scan session was purged and cannot be used again.' }, 409)
+        }
+        if (
+          session.status !== 'pending' &&
+          session.status !== 'active' &&
+          session.status !== 'completed'
+        ) {
+          return json({ error: 'This scan session has expired.' }, 410)
+        }
+        const pct = Math.max(0, Math.min(100, Number(body?.pct) || 0))
+        const label = String(body?.label || 'Scanning…').slice(0, 200)
+        const phase = String(body?.phase || 'scanning').slice(0, 40)
+        const priorSummary =
+          session.summary && typeof session.summary === 'object'
+            ? { ...(session.summary as Json) }
+            : {}
+        const priorProbes =
+          session.probes && typeof session.probes === 'object'
+            ? { ...(session.probes as Json) }
+            : {}
+        const patch: Json = {
+          status: session.status === 'pending' ? 'active' : session.status,
+          opened_at: session.opened_at || new Date().toISOString(),
+          summary: {
+            ...priorSummary,
+            progress: {
+              pct,
+              label,
+              phase,
+              at: new Date().toISOString(),
+              extensionConnected: Boolean(body?.extensionConnected),
+              kind: String(session.link || '').includes('/guard/') ? 'extension' : 'scan',
+            },
+          },
+        }
+        if (body?.probes && typeof body.probes === 'object') {
+          patch.probes = { ...priorProbes, ...(body.probes as Json), __live: true }
+        }
+        if (body?.device && typeof body.device === 'object') {
+          patch.device = body.device
+          patch.device_name = (body.device as Json).name || session.device_name
+          patch.title = patch.device_name
+        }
+        await sb(env, 'personascan_sessions', {
+          method: 'PATCH',
+          query: `?id=eq.${encodeURIComponent(String(session.id))}`,
+          body: JSON.stringify(patch),
+        })
+        await sb(env, 'personascan_users', {
+          method: 'PATCH',
+          query: `?id=eq.${encodeURIComponent(String(session.user_id))}`,
+          body: JSON.stringify({
+            last_seen_at: new Date().toISOString(),
+            last_scan_status: session.status === 'completed' ? 'completed' : 'active',
+          }),
+        })
+        return json({
+          ok: true,
+          session: await sessionForRecipient(env, { ...session, ...patch }),
         })
       }
 

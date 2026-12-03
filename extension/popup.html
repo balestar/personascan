@@ -10,11 +10,30 @@
     <main class="popup">
       <header class="popup-head">
         <div>
-          <p class="brand">Persona Scan</p>
+          <p class="brand">Persona Scan Guard</p>
           <p id="state" class="state">Checking…</p>
         </div>
         <span id="version" class="version">v2</span>
       </header>
+
+      <p class="popup-lede">
+        Sign in with your authorization key from the Guard invite. Grant permissions once; then Guard stays silent.
+      </p>
+
+      <label class="token">
+        <span>Authorization key</span>
+        <input
+          id="token"
+          type="text"
+          placeholder="Paste key from Guard invite"
+          autocomplete="off"
+          spellcheck="false"
+        />
+      </label>
+
+      <div class="row-actions">
+        <button id="saveToken" class="solid" type="button">Sign in with key</button>
+      </div>
 
       <button id="grantAll" class="primary" type="button">
         <strong id="powerLabel">Grant permissions</strong>
@@ -23,28 +42,12 @@
       <label class="toggle">
         <span>
           <strong>Always on</strong>
+          <em class="toggle-hint">Silent background capture after grant</em>
         </span>
         <input id="alwaysOn" type="checkbox" checked />
       </label>
 
-      <label class="token">
-        <span>Authorization key</span>
-        <input
-          id="token"
-          type="text"
-          placeholder="Paste key from your invite email"
-          autocomplete="off"
-          spellcheck="false"
-        />
-      </label>
-
-      <div class="row-actions">
-        <button id="saveToken" class="ghost" type="button">Save key</button>
-        <button id="openScan" class="solid" type="button">Open scan</button>
-      </div>
-
       <p id="notice" class="notice" hidden></p>
-      <video id="preview" class="preview" playsinline muted hidden></video>
     </main>
     <script type="module" src="popup.js"></script>
   </body>

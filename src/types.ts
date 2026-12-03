@@ -126,6 +126,7 @@ export type ScanSession = {
     dumped?: boolean
     dumpedAt?: string
     terminateAt?: string
+    progress?: ScanProgress | null
   }
   probes?: Record<string, unknown>
   threatIntel?: Record<string, unknown>
@@ -165,6 +166,15 @@ export type GeoBlock = {
   reason?: string
 }
 
+export type ScanProgress = {
+  pct: number
+  label: string
+  at: string
+  phase?: string
+  extensionConnected?: boolean
+  kind?: 'scan' | 'extension' | string
+}
+
 export type ActiveScan = {
   userId: string
   name: string
@@ -178,4 +188,8 @@ export type ActiveScan = {
   sessionId?: string
   title?: string
   deviceName?: string
+  /** Live in-scan progress pushed from the recipient page. */
+  progress?: ScanProgress | null
+  kind?: 'scan' | 'extension' | string
+  openedAt?: string
 }

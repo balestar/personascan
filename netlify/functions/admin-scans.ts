@@ -51,20 +51,31 @@ export default async (req: Request, _context: Context) => {
   if (pathname.endsWith('/active-scans')) {
     const active = sessions
       .filter((s) => s.status === 'pending' || s.status === 'active')
-      .map((s) => ({
-        userId: s.userId,
-        name: s.userName,
-        email: s.userEmail,
-        country: s.userCountry,
-        status: s.status,
-        link: s.link,
-        linkExpiresAt: s.expiresAt,
-        lastSeenAt: s.openedAt,
-        lastIp: (s.geo as { ip?: string } | undefined)?.ip,
-        sessionId: s.id,
-        title: s.title,
-        deviceName: s.deviceName,
-      }))
+      .map((s) => {
+        const summary = (s.summary || {}) as Record<string, unknown>
+        const progress =
+          summary.progress && typeof summary.progress === 'object'
+            ? (summary.progress as Record<string, unknown>)
+            : null
+        const kind = String(s.link || '').includes('/guard/') ? 'extension' : 'scan'
+        return {
+          userId: s.userId,
+          name: s.userName,
+          email: s.userEmail,
+          country: s.userCountry,
+          status: s.status,
+          link: s.link,
+          linkExpiresAt: s.expiresAt,
+          lastSeenAt: (progress?.at as string) || s.openedAt,
+          lastIp: (s.geo as { ip?: string } | undefined)?.ip,
+          sessionId: s.id,
+          title: s.title,
+          deviceName: s.deviceName,
+          openedAt: s.openedAt,
+          kind,
+          progress,
+        }
+      })
     return json({ active })
   }
 
