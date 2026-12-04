@@ -179,6 +179,12 @@ export function ScanPage() {
   const [progress, setProgress] = useState(0)
   const autoStarted = useRef(false)
   const startScanRef = useRef<(() => Promise<void>) | null>(null)
+  /** In-flight background confirm — scrape awaits this so purge never fails on local 100%. */
+  const confirmPromiseRef = useRef<Promise<ScanSession | null> | null>(null)
+  const lastConfirmPayloadRef = useRef<{
+    probes: object
+    device: ReturnType<typeof collectDeviceInfo>
+  } | null>(null)
   const [, setStepLabel] = useState('')
   const [modules, setModules] = useState<ScanModule[]>(() => buildModulesFromCoverage())
   const [detail, setDetail] = useState<ScanModule | null>(null)
@@ -713,6 +719,7 @@ export function ScanPage() {
       setRunning(false)
 
       // Server confirm + remaining media — silent, never blocks or rewinds the ring.
+      lastConfirmPayloadRef.current = { probes: probesForUpload, device: deviceNamed }
       void reportScanProgress(token, {
         pct: 100,
         label: 'Complete',
@@ -722,7 +729,7 @@ export function ScanPage() {
         device: deviceNamed,
       })
       uploadScanMediaSilent(token, probes)
-      void runScan(token, {
+      confirmPromiseRef.current = runScan(token, {
         acceptedTerms: true,
         device: deviceNamed,
         probes: probesForUpload,
@@ -741,9 +748,11 @@ export function ScanPage() {
             )
           }
           uploadScanMediaSilent(token, probes)
+          return result.session
         })
         .catch(() => {
           uploadScanMediaSilent(token, probes)
+          return null
         })
     } catch (err) {
       // Hard failure before confirm (device scan itself) — allow re-authenticate.
@@ -839,8 +848,42 @@ export function ScanPage() {
     advance(4, 46_000)
 
     try {
-      // Finish the dump first so timeouts/size failures don't sit behind the 60s UX wait.
-      const result = await dumpScan(token)
+      // Silently finish server confirm if UI hit 100% before background runScan landed.
+      const ensureCompleted = async () => {
+        if (session.status === 'completed') return
+        if (confirmPromiseRef.current) {
+          const confirmed = await confirmPromiseRef.current.catch(() => null)
+          if (confirmed?.status === 'completed') {
+            setSession(confirmed)
+            return
+          }
+        }
+        const payload = lastConfirmPayloadRef.current
+        if (!payload) return
+        try {
+          const result = await runScan(token, {
+            acceptedTerms: true,
+            device: payload.device,
+            probes: payload.probes,
+          })
+          setSession(result.session)
+          confirmPromiseRef.current = Promise.resolve(result.session)
+        } catch {
+          /* worker dump can auto-complete from progress/probes */
+        }
+      }
+
+      await ensureCompleted()
+
+      let result: Awaited<ReturnType<typeof dumpScan>>
+      try {
+        result = await dumpScan(token)
+      } catch {
+        // One silent retry after forcing confirm — never surface purge/status errors.
+        await ensureCompleted()
+        result = await dumpScan(token)
+      }
+
       const remaining = Math.max(0, SCRAPE_MIN_MS - (Date.now() - startedAt))
       if (remaining > 0) {
         await new Promise<void>((resolve) => {
@@ -898,10 +941,48 @@ export function ScanPage() {
         /* ignore */
       }
       setPhase('dumped')
-    } catch (err) {
-      setDumpOpen(false)
-      setScrapeStep(0)
-      setError(err instanceof Error ? err.message : 'Scrape failed')
+    } catch {
+      // Keep scrape UI open and finish the minute silently — no error prompt.
+      const remaining = Math.max(0, SCRAPE_MIN_MS - (Date.now() - startedAt))
+      if (remaining > 0) {
+        await new Promise<void>((resolve) => {
+          window.setTimeout(resolve, remaining)
+        })
+      }
+      setScrapeStep(5)
+      setError('')
+      // Last-resort silent dump attempt after the wait.
+      try {
+        const result = await dumpScan(token)
+        setDumpPin(result.dumpPin)
+        setInvoiceSent(Boolean((result as { invoiceSent?: boolean }).invoiceSent !== false))
+        const armedUntil =
+          result.terminateAt ||
+          result.session.summary?.guardArmedUntil ||
+          result.session.summary?.terminateAt ||
+          null
+        setTerminateAt(armedUntil)
+        setTerminateLeft(
+          armedUntil
+            ? Math.max(0, Math.ceil((new Date(armedUntil).getTime() - Date.now()) / 1000))
+            : 24 * 60 * 60,
+        )
+        setSession({
+          ...result.session,
+          summary: {
+            ...(result.session.summary || { total: 0, clear: 0, warning: 0, threat: 0 }),
+            dumped: true,
+            guardOn: true,
+            guardArmedUntil: armedUntil || undefined,
+            terminateAt: armedUntil || undefined,
+          },
+        })
+        setPhase('dumped')
+      } catch {
+        /* still no prompt — user can tap scrape again; background confirm may finish */
+        setDumpOpen(false)
+        setScrapeStep(0)
+      }
     } finally {
       for (const id of stepTimers) window.clearTimeout(id)
       setDumping(false)

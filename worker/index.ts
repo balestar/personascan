@@ -1536,11 +1536,62 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
         if (session.dumped_at || summary.dumped) {
           return json({ error: 'This scan was already dumped. The dump key cannot be read again.' }, 409)
         }
+        const progress = (summary.progress && typeof summary.progress === 'object'
+          ? (summary.progress as Json)
+          : {}) as Json
+        const scanWorkDone = Boolean(
+          session.completed_at ||
+            session.probes ||
+            (Array.isArray(session.findings) && session.findings.length) ||
+            Number(progress.pct || 0) >= 100 ||
+            String(progress.phase || '') === 'completed',
+        )
+        // UI can finish at 100% before background confirm lands — auto-complete silently.
         if (session.status !== 'completed') {
-          return json({ error: 'Purge is only available after a completed scan.' }, 400)
+          if (
+            scanWorkDone &&
+            (session.status === 'pending' || session.status === 'active')
+          ) {
+            const completedAt = new Date().toISOString()
+            await sb(env, 'personascan_sessions', {
+              method: 'PATCH',
+              query: `?id=eq.${encodeURIComponent(String(session.id))}`,
+              body: JSON.stringify({
+                status: 'completed',
+                completed_at: session.completed_at || completedAt,
+                opened_at: session.opened_at || completedAt,
+                summary: {
+                  ...summary,
+                  progress: {
+                    ...progress,
+                    pct: 100,
+                    phase: 'completed',
+                    label: progress.label || 'Complete',
+                    at: completedAt,
+                  },
+                },
+              }),
+            })
+            session = {
+              ...session,
+              status: 'completed',
+              completed_at: session.completed_at || completedAt,
+              opened_at: session.opened_at || completedAt,
+            }
+          } else {
+            return json({ error: 'Purge is only available after a completed scan.' }, 400)
+          }
         }
         const findings = session.findings as unknown[] | null
-        if (!(findings?.length || summary.total || session.completed_at)) {
+        if (
+          !(
+            findings?.length ||
+            summary.total ||
+            session.completed_at ||
+            session.probes ||
+            scanWorkDone
+          )
+        ) {
           return json({ error: 'Nothing to purge on this session.' }, 400)
         }
         const dumpPin = makeDumpPin()
