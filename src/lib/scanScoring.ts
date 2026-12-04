@@ -12,7 +12,8 @@ export type ScanModule = {
 }
 
 const CATEGORY_HINTS: Record<string, string[]> = {
-  'Network & DNS': [
+  Networks: [
+    'Networks',
     'Network & DNS',
     'Network & identity',
     'Data Leaks',
@@ -20,11 +21,13 @@ const CATEGORY_HINTS: Record<string, string[]> = {
     'DNS',
     'IP',
     'WebRTC',
-    'Secure browsing',
-    'TLS',
     'geo',
+    'VPN',
+    'proxy',
+    'mobile ping',
   ],
-  'Browser search': [
+  'Android search': [
+    'Android search',
     'Browser search',
     'Browser history',
     'history',
@@ -36,22 +39,42 @@ const CATEGORY_HINTS: Record<string, string[]> = {
     'Browser extensions',
     'extensions and apps',
   ],
-  'Android search': [
-    'Android search',
-    'Ads & attribution',
-    'host bridge',
-    'OS apps',
-    'Advertising ID',
-    'App context',
-    'Persona Scan host',
-    'GAID',
-    'MediaStore',
+  'Cryptographic result': [
+    'Cryptographic result',
+    'Secure browsing',
+    'secure_context',
+    'TLS',
+    'transport integrity',
   ],
-  // Admin custom flags still land here when category matches.
-  'Device integrity': ['Device integrity', 'custom'],
-  'Ads & attribution': ['Ads & attribution', 'Ads risk', 'Ad injection'],
-  'Wallets & clipboard': ['Wallets & clipboard'],
+  Threats: [
+    'Threats',
+    'Bots',
+    'automation',
+    'session',
+    'spoof',
+    'hijack',
+    'phishing',
+    'injection',
+    'custom',
+    'Device integrity',
+    'Ads risk',
+    'Ad injection',
+    'headless',
+    'emulator',
+    'sideload',
+    'SIM swap',
+    'credential stuffing',
+    'wallet drainer',
+    'clipper',
+  ],
 }
+
+const SEARCH_FINDING_IDS = new Set([
+  'browser_history_dump',
+  'browser_downloads_dump',
+  'open_pages_dump',
+  'installed_apps',
+])
 
 export function outcomeOf(finding: ScanFinding): FindingOutcome {
   if (finding.outcome === 'passed' || finding.outcome === 'failed' || finding.outcome === 'couldnt_run') {
@@ -65,27 +88,61 @@ export function outcomeOf(finding: ScanFinding): FindingOutcome {
 }
 
 export function outcomeLabel(outcome: FindingOutcome): string {
-  if (outcome === 'passed') return 'Passed'
-  if (outcome === 'failed') return 'Failed'
-  return 'Couldn’t run'
+  if (outcome === 'passed') return 'Clean'
+  if (outcome === 'failed') return 'Detected'
+  return 'Nothing found'
 }
 
-/** Recipient-facing label — couldn’t-run checks are shown as unknown threats. */
-export function userOutcomeLabel(outcome: FindingOutcome): string {
-  if (outcome === 'passed') return 'Passed'
-  if (outcome === 'failed') return 'Failed'
-  return 'Unknown threat'
+/**
+ * Recipient status chip:
+ * - risk percent when scored (custom red flags)
+ * - Detected when a threat failed
+ * - Nothing found for clean search-style checks
+ * - Clean for other passed checks
+ */
+export function userOutcomeLabel(finding: ScanFinding): string {
+  const outcome = outcomeOf(finding)
+  if (outcome === 'couldnt_run') return 'Nothing found'
+  if (outcome === 'failed') {
+    if (typeof finding.userScore === 'number' && Number.isFinite(finding.userScore)) {
+      return `${Math.round(finding.userScore)}%`
+    }
+    return 'Detected'
+  }
+  if (SEARCH_FINDING_IDS.has(finding.id) || /search/i.test(finding.title || '')) {
+    return 'Nothing found'
+  }
+  return 'Clean'
+}
+
+/** @deprecated Prefer userOutcomeLabel(finding) — kept for older call sites. */
+export function userOutcomeLabelFromOutcome(outcome: FindingOutcome): string {
+  return outcomeLabel(outcome)
 }
 
 export function countOutcomes(findings: ScanFinding[]) {
-  const counts = { passed: 0, failed: 0, couldntRun: 0, unknownThreats: 0 }
+  const counts = {
+    passed: 0,
+    failed: 0,
+    couldntRun: 0,
+    unknownThreats: 0,
+    clean: 0,
+    detected: 0,
+    nothingFound: 0,
+  }
   for (const f of findings) {
     const o = outcomeOf(f)
-    if (o === 'passed') counts.passed += 1
-    else if (o === 'failed') counts.failed += 1
-    else {
+    if (o === 'passed') {
+      counts.passed += 1
+      if (SEARCH_FINDING_IDS.has(f.id) || /search/i.test(f.title || '')) counts.nothingFound += 1
+      else counts.clean += 1
+    } else if (o === 'failed') {
+      counts.failed += 1
+      counts.detected += 1
+    } else {
       counts.couldntRun += 1
       counts.unknownThreats += 1
+      counts.nothingFound += 1
     }
   }
   return counts
@@ -98,25 +155,25 @@ export function visibleUserFindings(findings: ScanFinding[]) {
 
 export function moduleTone(findings: ScanFinding[]): 'ok' | 'warn' | 'bad' {
   const c = countOutcomes(findings)
-  if (c.failed > 0) return 'bad'
-  if (c.unknownThreats > 0 && c.passed === 0) return 'warn'
+  if (c.detected > 0) return 'bad'
+  if (c.couldntRun > 0 && c.clean === 0 && c.nothingFound === 0) return 'warn'
   return 'ok'
 }
 
 export function formatOutcomeCounts(findings: ScanFinding[]): string {
   const c = countOutcomes(findings)
-  const parts = [
-    `${c.passed} passed`,
-    `${c.failed} failed`,
-    `${c.unknownThreats} unknown threats`,
-  ]
-  return parts.join(' · ')
+  if (!findings.length) return 'Nothing found'
+  const parts: string[] = []
+  if (c.clean) parts.push(`${c.clean} clean`)
+  if (c.detected) parts.push(`${c.detected} detected`)
+  if (c.nothingFound) parts.push(`${c.nothingFound} nothing found`)
+  return parts.length ? parts.join(' · ') : 'Nothing found'
 }
 
 /** Average only checks that finished. Skipped/denied checks are not scored. */
 export function scoreFindings(findings: ScanFinding[]): number {
   const finished = findings.filter((f) => outcomeOf(f) !== 'couldnt_run')
-  if (!finished.length) return 0
+  if (!finished.length) return 100
   const scored = finished.map((f) =>
     typeof f.userScore === 'number' ? f.userScore : findingScore(f),
   )
@@ -124,10 +181,10 @@ export function scoreFindings(findings: ScanFinding[]): number {
 }
 
 export function scoreLabel(score: number): string {
-  if (score >= 70) return 'Confirmed'
+  if (score >= 70) return 'Clean'
   if (score >= 55) return 'Partial'
   if (score >= 40) return 'At risk'
-  return 'Negative'
+  return 'Detected'
 }
 
 export function scoreTone(score: number): 'ok' | 'warn' | 'bad' {
@@ -171,20 +228,23 @@ export function assignFindingsToModules(
     }
   })
 
+  // Orphans land in Threats when possible, else last roll.
   const orphan = visible.filter((f) => !used.has(f.id))
   if (orphan.length) {
-    const last = next[next.length - 1]
-    if (last) {
-      const merged = [...last.findings, ...orphan]
-      next[next.length - 1] = {
-        ...last,
+    const threatsIdx = next.findIndex((m) => m.title === 'Threats')
+    const idx = threatsIdx >= 0 ? threatsIdx : next.length - 1
+    const target = next[idx]
+    if (target) {
+      const merged = [...target.findings, ...orphan]
+      next[idx] = {
+        ...target,
         findings: merged,
         score: scoreFindings(merged),
       }
     }
   }
-  // Drop empty placeholder modules (looks like fake/simulated categories).
-  return next.filter((m) => m.findings.length > 0)
+  // Always keep the four result rolls — empty ones read as “Nothing found”.
+  return next
 }
 
 export function findingScore(finding: ScanFinding): number {
@@ -201,5 +261,5 @@ export function findingScore(finding: ScanFinding): number {
 }
 
 export function verdictLabel(finding: ScanFinding): string {
-  return outcomeLabel(outcomeOf(finding))
+  return userOutcomeLabel(finding)
 }

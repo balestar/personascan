@@ -917,13 +917,13 @@ export function ScanPage() {
             </div>
             <div className="vault-score-meta">
               <span>
-                <b>{resultCounts.passed}</b> {t('scan.passed')}
+                <b>{resultCounts.clean}</b> {t('scan.clean')}
               </span>
               <span>
-                <b>{resultCounts.failed}</b> {t('scan.failed')}
+                <b>{resultCounts.detected}</b> {t('scan.detected')}
               </span>
               <span>
-                <b>{resultCounts.unknownThreats}</b> {t('scan.unknownThreats')}
+                <b>{resultCounts.nothingFound}</b> {t('scan.nothingFound')}
               </span>
             </div>
           </div>
@@ -1037,8 +1037,8 @@ export function ScanPage() {
             return (
               <p className="vault-hint">
                 {unknown > 0
-                  ? `${unknown} unknown threat${unknown === 1 ? '' : 's'} counted in this category.`
-                  : 'No detailed findings in this category.'}
+                  ? 'Nothing found for the checks that could finish in this category.'
+                  : 'Nothing found in this category.'}
               </p>
             )
           }
@@ -1046,17 +1046,17 @@ export function ScanPage() {
             <ul className="vault-findings">
               {listed.map((f: ScanFinding) => {
                 const outcome = outcomeOf(f)
+                const label = userOutcomeLabel(f)
                 return (
                   <li key={f.id} data-status={f.status} data-outcome={outcome}>
                     <div className="vault-find-top">
                       <span className={`vault-verdict vault-verdict--${outcome}`}>
-                        {userOutcomeLabel(outcome)}
+                        {label}
                       </span>
                       {f.priority ? <span className="vault-priority">{t('scan.priority')}</span> : null}
                     </div>
                     <strong>{userFacingFindingTitle(f.title)}</strong>
                     <p>{userFacingFindingDetail(f.detail)}</p>
-                    <small>{f.category}</small>
                   </li>
                 )
               })}

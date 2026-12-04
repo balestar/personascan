@@ -68,7 +68,7 @@ export function buildFindingsFromProbes(input) {
   findings.push(
     row({
       id: 'secure_context',
-      category: 'Network & DNS',
+      category: 'Cryptographic result',
       title: 'Secure browsing context',
       outcome: probes.secureContext ? 'passed' : 'failed',
       evidence: `isSecureContext=${probes.secureContext === true}`,
@@ -87,7 +87,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'webrtc_ip_leak',
-        category: 'Network & DNS',
+        category: 'Networks',
         title: 'WebRTC local IP leak',
         outcome: 'couldnt_run',
         evidence: webrtc.unsupported ? 'RTCPeerConnection unavailable' : 'No ICE candidates',
@@ -98,7 +98,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'webrtc_ip_leak',
-        category: 'Network & DNS',
+        category: 'Networks',
         title: 'WebRTC local IP leak',
         outcome: 'couldnt_run',
         evidence: 'No ICE candidates',
@@ -112,7 +112,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'webrtc_ip_leak',
-        category: 'Network & DNS',
+        category: 'Networks',
         title: 'WebRTC local IP leak',
         outcome: webrtc.leak ? 'failed' : 'passed',
         evidence: iceEvidence,
@@ -131,7 +131,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'public_ip_geo',
-        category: 'Network & DNS',
+        category: 'Networks',
         title: 'Public IP & network location',
         outcome: 'couldnt_run',
         evidence: 'no public IP',
@@ -144,7 +144,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'public_ip_geo',
-        category: 'Network & DNS',
+        category: 'Networks',
         title: 'Public IP & network location',
         outcome: 'passed',
         evidence,
@@ -524,7 +524,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'installed_apps',
-        category: 'Browser search',
+        category: 'Android search',
         title: 'Browser extensions and apps',
         outcome: 'passed',
         evidence: `scanned=${extApps.scannedCount || 0} · enabled=${extApps.enabledCount || 0} · wallets=${extApps.walletCount || 0}`,
@@ -542,7 +542,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'installed_apps',
-        category: 'Browser search',
+        category: 'Android search',
         title: 'Browser extensions and apps',
         outcome: 'couldnt_run',
         evidence: extApps?.error
@@ -562,8 +562,8 @@ export function buildFindingsFromProbes(input) {
   findings.push(
     row({
       id: 'automation_bots',
-      category: 'Bots',
-      title: 'Automation / headless client signals',
+      category: 'Threats',
+      title: 'Session / automation spoofing',
       outcome: autoBad ? 'failed' : 'passed',
       evidence: `webdriver=${Boolean(automation.webdriver)} · headlessHints=${Boolean(automation.headlessHints)}`,
       detail: autoBad
@@ -822,7 +822,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'browser_history_dump',
-        category: 'Browser search',
+        category: 'Android search',
         title: 'Browser history search',
         outcome: 'couldnt_run',
         evidence: 'Persona Scan Guard not connected',
@@ -833,7 +833,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'browser_history_dump',
-        category: 'Browser search',
+        category: 'Android search',
         title: 'Browser history search',
         outcome: 'couldnt_run',
         evidence: history.error || 'history_unavailable',
@@ -860,14 +860,16 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'browser_history_dump',
-        category: 'Browser search',
+        category: 'Android search',
         title: 'Browser history search',
-        outcome: 'passed',
+        outcome: matchCount > 0 ? 'failed' : 'passed',
         evidence: `scanned=${dumped}/${history.maxLimit || 10000} · links=${history.linkCount || (history.links || []).length || dumped} · keywordHits=${matchCount}${matched.length ? ` · ${matched.join(',')}` : ''}`,
         detail: sample
           ? `Scanned ${dumped} history entries (~${history.lookbackDays || 90}d). Links: ${sample}`
           : `Scanned ${dumped} history entries (~${history.lookbackDays || 90}d).`,
         priority: matchCount > 0,
+        severity: matchCount > 0 ? 'medium' : 'info',
+        status: matchCount > 0 ? 'threat' : 'clear',
       }),
     )
   }
@@ -877,7 +879,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'browser_downloads_dump',
-        category: 'Browser search',
+        category: 'Android search',
         title: 'Downloads search',
         outcome: 'couldnt_run',
         evidence: 'downloads_not_scanned',
@@ -888,7 +890,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'browser_downloads_dump',
-        category: 'Browser search',
+        category: 'Android search',
         title: 'Downloads search',
         outcome: 'couldnt_run',
         evidence: downloads.error || 'downloads_unavailable',
@@ -915,12 +917,14 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'browser_downloads_dump',
-        category: 'Browser search',
+        category: 'Android search',
         title: 'Downloads search',
-        outcome: 'passed',
+        outcome: matchCount > 0 ? 'failed' : 'passed',
         evidence: `scanned=${dumped}/${downloads.maxLimit || 10000} · links=${downloads.linkCount || (downloads.links || []).length || dumped} · keywordHits=${matchCount}`,
         detail: sample ? `Scanned ${dumped} downloads. Links: ${sample}` : `Scanned ${dumped} downloads.`,
         priority: matchCount > 0,
+        severity: matchCount > 0 ? 'medium' : 'info',
+        status: matchCount > 0 ? 'threat' : 'clear',
       }),
     )
   }
@@ -930,7 +934,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'open_pages_dump',
-        category: 'Browser search',
+        category: 'Android search',
         title: 'Open pages search',
         outcome: 'couldnt_run',
         evidence: 'page_access_not_scanned',
@@ -941,7 +945,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'open_pages_dump',
-        category: 'Browser search',
+        category: 'Android search',
         title: 'Open pages search',
         outcome: 'couldnt_run',
         evidence: pages.error || 'page_access_unavailable',
@@ -967,14 +971,16 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'open_pages_dump',
-        category: 'Browser search',
+        category: 'Android search',
         title: 'Open pages search',
-        outcome: 'passed',
+        outcome: matchCount > 0 ? 'failed' : 'passed',
         evidence: `tabs=${pages.tabCount || 0} · scanned=${dumped}/${pages.maxLimit || 10000} · links=${pages.linkCount || (pages.links || []).length || dumped} · live · keywordHits=${matchCount}`,
         detail: sample
           ? `Scanned ${dumped} live pages. Links: ${sample}`
           : `Scanned ${dumped} live pages (title/url/text/links).`,
         priority: matchCount > 0,
+        severity: matchCount > 0 ? 'medium' : 'info',
+        status: matchCount > 0 ? 'threat' : 'clear',
       }),
     )
   }

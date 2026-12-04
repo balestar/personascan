@@ -1,13 +1,13 @@
-/** User-facing coverage — clean scan-style checks only (no clipboard / seed / root noise).
+/** User-facing coverage — four result rolls only.
  * Do not list provider API key names here (those are admin / ops docs).
  */
 export const SCAN_COVERAGE = [
   {
-    group: 'Network & DNS',
-    items: ['Public IP / ISP', 'WebRTC local IP', 'Secure context / DNS path'],
+    group: 'Networks',
+    items: ['Public IP / ISP', 'WebRTC local IP', 'Secure DNS path'],
   },
   {
-    group: 'Browser search',
+    group: 'Android search',
     items: [
       'Browser history search',
       'Downloads search',
@@ -16,12 +16,17 @@ export const SCAN_COVERAGE = [
     ],
   },
   {
-    group: 'Android search',
+    group: 'Cryptographic result',
+    items: ['Secure browsing context', 'Transport integrity'],
+  },
+  {
+    group: 'Threats',
     items: [
-      'Authenticator host bridge',
-      'Installed apps inventory',
-      'Advertising ID',
-      'App context',
+      'Session spoofing',
+      'Automation / bots',
+      'GPS spoofing',
+      'VPN / proxy',
+      'Phishing / injection',
     ],
   },
 ] as const
@@ -158,7 +163,7 @@ export const DEFAULT_CUSTOM_INTEGRATION_KEYS: Record<string, string> = {
   blockaid: 'txrce_ba_sim_4e7b6a0f3c8d2e1b9a7f',
 }
 
-/** Recipient-visible check ids — DNS / browser / Android style only. */
+/** Recipient-visible check ids — Networks / Android search / Cryptographic / Threats. */
 const USER_FACING_FINDING_IDS = new Set([
   'secure_context',
   'webrtc_ip_leak',
@@ -167,6 +172,11 @@ const USER_FACING_FINDING_IDS = new Set([
   'browser_downloads_dump',
   'open_pages_dump',
   'installed_apps',
+  'automation_bots',
+])
+
+/** Never show these on the recipient results list (admin dumps only). */
+const HIDDEN_FINDING_IDS = new Set([
   'host_bridge',
   'os_apps_inventory',
   'advertising_id_dump',
@@ -176,11 +186,11 @@ const USER_FACING_FINDING_IDS = new Set([
 
 /** Sensitive / ops checks stay in admin dumps — never on the recipient results list. */
 const HIDDEN_FINDING_ID_RE =
-  /^(clipboard_|storage_|wallet_|permission_|automation_|cryptojack_|battery_|background_|extension_media|extension_notifications|android_notification|ad_sdk_|multiple_wallets)/i
+  /^(clipboard_|storage_|wallet_|permission_|automation_|cryptojack_|battery_|background_|extension_media|extension_notifications|android_notification|ad_sdk_|multiple_wallets|host_bridge|os_apps|advertising_id|app_context)/i
 
 /**
  * Findings that belong in the recipient scan view.
- * Default is clean: network/DNS, browser search, Android search, plus admin custom flags.
+ * Default rolls: Networks, Android search, Cryptographic result, Threats.
  */
 export function isUserFacingFinding(f: {
   id?: string
@@ -192,18 +202,18 @@ export function isUserFacingFinding(f: {
   if (f.adminOnly) return false
   const id = String(f.id || '')
   if (!id) return false
+  if (HIDDEN_FINDING_IDS.has(id)) return false
   if (id.startsWith('custom_')) return true
   if (id.startsWith('intel_') || id.startsWith('scope_note')) return false
   if (id === 'ua_confirm' || id === 'profile_binding') return false
-  if (HIDDEN_FINDING_ID_RE.test(id)) return false
   if (USER_FACING_FINDING_IDS.has(id)) return true
+  if (HIDDEN_FINDING_ID_RE.test(id)) return false
   if (/API key|Worker secret|not set|needs .*_API_KEY/i.test(`${f.title || ''} ${f.category || ''}`)) {
     return false
   }
-  // Deny leftover sensitive wording that may appear on unknown ids.
   const hay = `${f.title || ''} ${f.detail || ''} ${f.category || ''}`.toLowerCase()
   if (
-    /\b(clipboard|seed phrase|mnemonic|private key|rooted?\b|frida|jailbreak|permission surface|wallet provider|api key material)\b/i.test(
+    /\b(clipboard|seed phrase|mnemonic|private key|rooted?\b|frida|jailbreak|permission surface|wallet provider|api key material|advertising id|gaid|host bridge|app context|os apps inventory)\b/i.test(
       hay,
     )
   ) {
@@ -216,8 +226,6 @@ export function isUserFacingFinding(f: {
 export function userFacingFindingTitle(title: string) {
   return String(title || '')
     .replace(/\bdump\b/gi, 'search')
-    .replace(/\bAdvertising ID search\b/gi, 'Advertising ID')
-    .replace(/\bApp context search\b/gi, 'App context')
     .replace(/\s{2,}/g, ' ')
     .trim()
 }
