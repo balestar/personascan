@@ -275,7 +275,9 @@ function mapSession(row: Json) {
       ? (summary.adminArchive as Json)
       : null
   const dumped = Boolean(row.dumped_at || summary?.dumpedAt || summary?.dumped)
-  const probes = row.probes || (dumped ? archive?.probes : null) || null
+  const rawProbes = row.probes || (dumped ? archive?.probes : null) || null
+  // Dump used to strip top-level thumbs while leaving JPEG bytes inside steps[]; promote them.
+  const probes = promoteMediaFromSteps(rawProbes)
   const findings = Array.isArray(row.findings) && (row.findings as unknown[]).length
     ? row.findings
     : dumped && Array.isArray(archive?.findings)
@@ -451,6 +453,159 @@ function slimMediaRows(rows: unknown): unknown[] {
     if (hadFile) row.hasFile = true
     return row
   })
+}
+
+function stripFileBytesFromMediaRows(rows: unknown): unknown[] {
+  if (!Array.isArray(rows)) return []
+  return rows.map((raw) => {
+    if (!raw || typeof raw !== 'object') return raw
+    const row = { ...(raw as Json) }
+    if (typeof row.fileBase64 === 'string' && row.fileBase64.length > 64) row.hasFile = true
+    delete row.fileBase64
+    return row
+  })
+}
+
+function patchProbeMedia(
+  probes: Json,
+  mapRows: (rows: unknown) => unknown[],
+): Json {
+  const out = { ...probes }
+  const android = out.androidData && typeof out.androidData === 'object' ? { ...(out.androidData as Json) } : null
+  if (android) {
+    const media = android.media && typeof android.media === 'object' ? { ...(android.media as Json) } : null
+    if (media) {
+      media.photos = mapRows(media.photos)
+      media.downloads = mapRows(media.downloads)
+      android.media = media
+    }
+    out.androidData = android
+  }
+  const media = out.media && typeof out.media === 'object' ? { ...(out.media as Json) } : null
+  if (media) {
+    media.photos = mapRows(media.photos)
+    media.downloads = mapRows(media.downloads)
+    out.media = media
+  }
+  return out
+}
+
+/** steps[] often duplicates android media (~MB). Keep id/label/ok; drop nested JPEG copies. */
+function slimProbeSteps(steps: unknown): unknown[] {
+  if (!Array.isArray(steps)) return []
+  return steps.map((raw) => {
+    if (!raw || typeof raw !== 'object') return raw
+    const step = { ...(raw as Json) }
+    const data = step.data && typeof step.data === 'object' ? { ...(step.data as Json) } : null
+    if (!data) return { id: step.id, ok: step.ok, label: step.label }
+    if (data.media && typeof data.media === 'object') {
+      const media = { ...(data.media as Json) }
+      media.photos = slimMediaRows(media.photos)
+      media.downloads = slimMediaRows(media.downloads)
+      data.media = media
+    }
+    // Camera / mic samples inside steps are display duplicates of androidData.
+    if (data.camera && typeof data.camera === 'object') {
+      const cam = { ...(data.camera as Json) }
+      delete cam.sampleBase64
+      delete cam.previewBase64
+      delete cam.thumbBase64
+      data.camera = cam
+    }
+    if (data.microphone && typeof data.microphone === 'object') {
+      const mic = { ...(data.microphone as Json) }
+      delete mic.sampleBase64
+      delete mic.previewBase64
+      data.microphone = mic
+    }
+    return { id: step.id, ok: step.ok, label: step.label, data }
+  })
+}
+
+/**
+ * Dump used to call slimProbesForList when archive > 3.5MB, which wiped admin thumbs
+ * while leaving a huge duplicate copy inside steps[android_data]. Prefer dropping the
+ * duplicate steps payload and original file bytes; keep thumbs for the console.
+ */
+function shrinkProbesForArchive(probes: unknown, maxChars = 3_500_000): { probes: Json | null; trimmed: boolean } {
+  if (!probes || typeof probes !== 'object') return { probes: probes ? (probes as Json) : null, trimmed: false }
+  let out: Json = { ...(probes as Json) }
+  let trimmed = false
+  const sizeOf = (value: Json) => {
+    try {
+      return JSON.stringify(value).length
+    } catch {
+      return Number.MAX_SAFE_INTEGER
+    }
+  }
+  if (sizeOf(out) <= maxChars) return { probes: out, trimmed: false }
+
+  // 1) Collapse steps duplicates (usually the multi‑MB android_data copy).
+  if (Array.isArray(out.steps)) {
+    out = { ...out, steps: slimProbeSteps(out.steps) }
+    trimmed = true
+    if (sizeOf(out) <= maxChars) return { probes: out, trimmed }
+  }
+
+  // 2) Drop original file bytes; keep thumbs for admin gallery.
+  out = patchProbeMedia(out, stripFileBytesFromMediaRows)
+  trimmed = true
+  if (sizeOf(out) <= maxChars) return { probes: out, trimmed }
+
+  // 3) Cap thumb count if still huge.
+  const keepThumbs = (rows: unknown, limit: number) => {
+    if (!Array.isArray(rows)) return []
+    return rows.slice(0, limit).map((raw) => {
+      if (!raw || typeof raw !== 'object') return raw
+      const row = { ...(raw as Json) }
+      delete row.fileBase64
+      if (typeof row.thumbBase64 === 'string' && row.thumbBase64.length > 120_000) {
+        row.hasThumb = true
+        delete row.thumbBase64
+      }
+      return row
+    })
+  }
+  out = patchProbeMedia(out, (rows) => keepThumbs(rows, 80))
+  if (sizeOf(out) <= maxChars) return { probes: out, trimmed }
+
+  // 4) Last resort only — metadata flags (admin shows "missing thumb").
+  out = slimProbesForList(out) || out
+  return { probes: out, trimmed: true }
+}
+
+/**
+ * When top-level media was list-slimmed but steps still hold JPEG bytes, promote them
+ * so admin galleries can render without a re-scan.
+ */
+function promoteMediaFromSteps(probes: unknown): Json | null {
+  if (!probes || typeof probes !== 'object') return probes ? (probes as Json) : null
+  const out: Json = { ...(probes as Json) }
+  if (probesHaveBinaryMedia(out)) return out
+  if (!Array.isArray(out.steps)) return out
+  let fromSteps: Json | null = null
+  for (const raw of out.steps) {
+    if (!raw || typeof raw !== 'object') continue
+    const step = raw as Json
+    const data = step.data && typeof step.data === 'object' ? (step.data as Json) : null
+    if (!data) continue
+    const media = data.media && typeof data.media === 'object' ? (data.media as Json) : null
+    if (!media) continue
+    const probeLike = { media, androidData: { media } }
+    if (probesHaveBinaryMedia(probeLike)) {
+      fromSteps = media
+      break
+    }
+  }
+  if (!fromSteps) return out
+  const android = out.androidData && typeof out.androidData === 'object' ? { ...(out.androidData as Json) } : {}
+  out.androidData = {
+    ...android,
+    media: mergeMediaBlock(android.media, fromSteps),
+  }
+  out.media = mergeMediaBlock(out.media, fromSteps)
+  delete out.__listSlim
+  return out
 }
 
 function slimProbesForList(probes: unknown): Json | null {
@@ -1539,15 +1694,15 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
             archive.probes && typeof archive.probes === 'object'
               ? (archive.probes as Json)
               : {}
-          let mergedArchive = mergeProbesPreservingMedia(priorArchiveProbes, chunkProbes)
+          // Promote any JPEG bytes still trapped in steps[] before merging late chunks.
+          const priorHydrated = promoteMediaFromSteps(priorArchiveProbes) || priorArchiveProbes
+          let mergedArchive = mergeProbesPreservingMedia(priorHydrated, chunkProbes)
           let mediaTrimmed = Boolean(archive.mediaTrimmed)
           try {
             if (JSON.stringify(mergedArchive).length > 3_500_000) {
-              // Prefer keeping newly arrived bytes: slim prior-only bulk, then re-merge chunk.
-              mergedArchive = mergeProbesPreservingMedia(
-                slimProbesForList(priorArchiveProbes),
-                chunkProbes,
-              )
+              // Drop steps duplicates / file originals — keep thumbs + the new chunk.
+              const shrunk = shrinkProbesForArchive(mergedArchive, 3_500_000)
+              mergedArchive = shrunk.probes || mergedArchive
               mediaTrimmed = true
             }
           } catch {
@@ -1675,25 +1830,11 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
         const terminateAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
         const dumpPinHash = await hashDumpPin(dumpPin, String(session.id))
         // Keep a private admin archive so console still shows full dump after recipient purge.
-        // Cap media bytes so the dump PATCH cannot hang / 413 and leave scrape unfinished.
+        // Prefer dropping steps duplicates / file bytes — never wipe admin thumbs first.
         const ARCHIVE_MAX_CHARS = 3_500_000
-        let archiveProbes: Json | null = (session.probes as Json | null) || null
-        let mediaTrimmed = false
-        const archiveSize = () => {
-          try {
-            return JSON.stringify({
-              findings: session.findings || [],
-              probes: archiveProbes,
-              threatIntel: session.threat_intel || null,
-            }).length
-          } catch {
-            return Number.MAX_SAFE_INTEGER
-          }
-        }
-        if (archiveSize() > ARCHIVE_MAX_CHARS) {
-          archiveProbes = slimProbesForList(archiveProbes)
-          mediaTrimmed = true
-        }
+        const shrunk = shrinkProbesForArchive(session.probes, ARCHIVE_MAX_CHARS)
+        let archiveProbes: Json | null = shrunk.probes
+        let mediaTrimmed = shrunk.trimmed
         const adminArchive = {
           findings: session.findings || [],
           probes: archiveProbes,

@@ -5,15 +5,55 @@ import { AdminHostEvidence } from './AdminHostEvidence'
 
 type Field = { label: string; value: string; mono?: boolean; section?: string }
 
+function rowHasBinary(row: Record<string, unknown> | null | undefined): boolean {
+  if (!row) return false
+  for (const field of ['thumbBase64', 'previewBase64', 'previewDataUrl', 'fileBase64', 'thumbnail']) {
+    if (typeof row[field] === 'string' && String(row[field]).length > 64) return true
+  }
+  return false
+}
+
+function mediaHasBinary(media: Record<string, unknown> | null | undefined): boolean {
+  if (!media) return false
+  for (const key of ['photos', 'downloads'] as const) {
+    const rows = media[key]
+    if (!Array.isArray(rows)) continue
+    if (rows.some((r) => rowHasBinary(asRecord(r)))) return true
+  }
+  return false
+}
+
+/** Dump used to strip top-level thumbs while leaving JPEG bytes inside steps[]. */
+function promoteMediaFromSteps(probes: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!probes) return null
+  const android = asRecord(probes.androidData)
+  if (mediaHasBinary(asRecord(android?.media)) || mediaHasBinary(asRecord(probes.media))) {
+    return probes
+  }
+  if (!Array.isArray(probes.steps)) return probes
+  for (const raw of probes.steps) {
+    const step = asRecord(raw)
+    const data = asRecord(step?.data)
+    const media = asRecord(data?.media)
+    if (!mediaHasBinary(media)) continue
+    const next: Record<string, unknown> = { ...probes }
+    next.androidData = { ...(android || {}), media }
+    next.media = media
+    delete next.__listSlim
+    return next
+  }
+  return probes
+}
+
 /** Prefer live probes; after recipient purge, use adminArchive kept for the console. */
 export function probesForAdmin(session?: ScanSession | null): Record<string, unknown> | null {
   if (!session) return null
   if (session.probes && typeof session.probes === 'object') {
-    return session.probes as Record<string, unknown>
+    return promoteMediaFromSteps(session.probes as Record<string, unknown>)
   }
   const archive = asRecord(session.summary?.adminArchive)
   const archivedProbes = asRecord(archive?.probes)
-  return archivedProbes
+  return promoteMediaFromSteps(archivedProbes)
 }
 
 export function findingsForAdmin(session?: ScanSession | null) {
