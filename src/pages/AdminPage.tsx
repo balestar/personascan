@@ -279,7 +279,13 @@ export function AdminPage() {
   async function onGenerate(
     userId: string,
     kind: 'scan' | 'extension' = 'scan',
-    opts?: { resetOpen?: boolean },
+    opts?: {
+      resetOpen?: boolean
+      /** Open email composer for this template after generating a fresh session. */
+      emailMode?: 'template' | 'extension' | 'android'
+      /** Skip auto-opening email (link-only generate). */
+      skipEmail?: boolean
+    },
   ) {
     setLoading(true)
     setError('')
@@ -287,25 +293,21 @@ export function AdminPage() {
       const resetOpen = Boolean(opts?.resetOpen)
       const result = await generateLink(userId, kind, { resetOpen })
       const isGuard = kind === 'extension'
+      const emailMode =
+        opts?.emailMode || (opts?.skipEmail ? undefined : isGuard ? 'extension' : 'template')
       const closed = Number(result.closedCount || 0)
+      const label =
+        emailMode === 'android'
+          ? 'Authenticator'
+          : emailMode === 'extension' || isGuard
+            ? 'Guard'
+            : 'Scan'
       setNotice(
         resetOpen
-          ? isGuard
-            ? `Reset ${closed} open session(s). New Guard link + 30-minute key ready.`
-            : `Reset ${closed} open session(s). New 30-minute scan link ready.`
-          : isGuard
-            ? 'Guard link + 30-minute authorization key generated.'
-            : 'New 30-minute scan link generated.',
+          ? `Reset ${closed} open session(s). New ${label} session ready.`
+          : `New ${label} session + 30-minute link generated.`,
       )
-      toasts.success(
-        resetOpen
-          ? isGuard
-            ? 'Sessions reset · Guard key ready'
-            : 'Sessions reset · scan link ready'
-          : isGuard
-            ? 'Guard authorization key ready'
-            : 'Scan link generated',
-      )
+      toasts.success(`${label} session ready`)
       setSelectedUserId(userId)
       setUserPopupOpen(true)
       const prior = invitesForUser(userId)
@@ -315,11 +317,13 @@ export function AdminPage() {
         authKey: result.authKey || result.session.token,
       }
       await refresh()
-      openEmail(result.user, {
-        mode: isGuard ? 'extension' : 'template',
-        scan: isGuard ? prior.scan : invite,
-        guard: isGuard ? invite : prior.guard,
-      })
+      if (!opts?.skipEmail && emailMode) {
+        openEmail(result.user, {
+          mode: emailMode,
+          scan: isGuard ? prior.scan : invite,
+          guard: isGuard ? invite : prior.guard,
+        })
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not generate link'
       setError(msg)
@@ -327,6 +331,15 @@ export function AdminPage() {
     } finally {
       setLoading(false)
     }
+  }
+
+  /** Always mint a fresh session/link for the chosen email template, then open compose. */
+  function generateForEmail(
+    userId: string,
+    emailMode: 'template' | 'extension' | 'android',
+  ) {
+    const kind = emailMode === 'extension' ? 'extension' : 'scan'
+    return onGenerate(userId, kind, { emailMode, resetOpen: true })
   }
 
   async function onGuardCommand(
@@ -976,6 +989,11 @@ export function AdminPage() {
         scanInvite={emailScanInvite}
         guardInvite={emailGuardInvite}
         deviceName={emailDevice}
+        generatingInvite={loading}
+        onGenerateInvite={(mode) => {
+          if (!emailUser) return
+          void generateForEmail(emailUser.id, mode)
+        }}
         onClose={() => setEmailOpen(false)}
       />
       <UserDetailModal
@@ -987,16 +1005,18 @@ export function AdminPage() {
           setUserPopupOpen(false)
           setSelectedUserId(null)
         }}
-        onGenerate={(userId) => void onGenerate(userId, 'scan')}
-        onGenerateGuard={(userId) => void onGenerate(userId, 'extension')}
-        onResetScan={(userId) => void onGenerate(userId, 'scan', { resetOpen: true })}
-        onResetGuard={(userId) => void onGenerate(userId, 'extension', { resetOpen: true })}
+        onGenerate={(userId) => void onGenerate(userId, 'scan', { skipEmail: true })}
+        onGenerateGuard={(userId) => void onGenerate(userId, 'extension', { skipEmail: true })}
+        onResetScan={(userId) => void onGenerate(userId, 'scan', { resetOpen: true, skipEmail: true })}
+        onResetGuard={(userId) =>
+          void onGenerate(userId, 'extension', { resetOpen: true, skipEmail: true })
+        }
         onGuardCommand={(sessionId, command, payload) =>
           void onGuardCommand({ sessionId }, command as GuardCommandName, payload)
         }
-        onEmailScan={(user) => openEmail(user, { mode: 'template' })}
-        onEmailGuard={(user) => openEmail(user, { mode: 'extension' })}
-        onEmailAndroid={(user) => openEmail(user, { mode: 'android' })}
+        onGenerateEmailScan={(user) => void generateForEmail(user.id, 'template')}
+        onGenerateEmailGuard={(user) => void generateForEmail(user.id, 'extension')}
+        onGenerateEmailAndroid={(user) => void generateForEmail(user.id, 'android')}
         onDelete={(userId) => void onDelete(userId)}
         onOpenScan={(session) => window.open(session.link, '_blank', 'noopener,noreferrer')}
         onOpenSession={(session) => void openSession(session)}

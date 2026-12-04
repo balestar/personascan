@@ -32,6 +32,9 @@ type Props = {
   guardInvite?: EmailInvite | null
   /** Prefill device from the selected session when available. */
   deviceName?: string
+  /** Mint a fresh session for the active invite template (Scan / Guard / Authenticator). */
+  onGenerateInvite?: (mode: 'template' | 'extension' | 'android') => void
+  generatingInvite?: boolean
   onClose: () => void
 }
 
@@ -104,6 +107,8 @@ export function EmailModal({
   scanInvite = null,
   guardInvite = null,
   deviceName = '',
+  onGenerateInvite,
+  generatingInvite = false,
   onClose,
 }: Props) {
   const [mode, setMode] = useState<EmailMode>('template')
@@ -466,7 +471,28 @@ export function EmailModal({
               </button>
             </div>
 
-            {missingInvite ? (
+            {(mode === 'template' || mode === 'extension' || mode === 'android') &&
+            onGenerateInvite ? (
+              <div className="mail-generate-bar">
+                <p className={missingInvite ? 'admin-banner admin-banner--err' : 'mail-generate-hint'}>
+                  {missingInvite
+                    ? mode === 'extension'
+                      ? 'No Guard session yet — generate one for this template.'
+                      : mode === 'android'
+                        ? 'No scan key yet — generate one for Authenticator.'
+                        : 'No scan session yet — generate one for this template.'
+                    : 'Need a fresh key? Mint a new 30-minute session for this template.'}
+                </p>
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-primary"
+                  disabled={generatingInvite || !user}
+                  onClick={() => onGenerateInvite(mode)}
+                >
+                  {generatingInvite ? 'Generating…' : 'Generate new session'}
+                </button>
+              </div>
+            ) : missingInvite ? (
               <p className="admin-banner admin-banner--err" style={{ margin: '0 0 0.75rem' }}>
                 {mode === 'extension'
                   ? 'Generate Guard + key first.'

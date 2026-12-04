@@ -21,9 +21,10 @@ type Props = {
     command: string,
     payload?: Record<string, unknown>,
   ) => void
-  onEmailScan: (user: UserRecord) => void
-  onEmailGuard: (user: UserRecord) => void
-  onEmailAndroid?: (user: UserRecord) => void
+  /** Mint a fresh session + open the matching email template. */
+  onGenerateEmailScan: (user: UserRecord) => void
+  onGenerateEmailGuard: (user: UserRecord) => void
+  onGenerateEmailAndroid?: (user: UserRecord) => void
   onDelete: (userId: string) => void
   onOpenScan: (session: ScanSession) => void
   onOpenSession: (session: ScanSession) => void
@@ -64,9 +65,9 @@ export function UserDetailModal({
   onResetScan,
   onResetGuard,
   onGuardCommand,
-  onEmailScan,
-  onEmailGuard,
-  onEmailAndroid,
+  onGenerateEmailScan,
+  onGenerateEmailGuard,
+  onGenerateEmailAndroid,
   onDelete,
   onOpenScan,
   onOpenSession,
@@ -140,23 +141,58 @@ export function UserDetailModal({
       <div className="user-popup">
         <section className="user-popup-actions" aria-label="User actions">
           <div className="user-popup-action-group">
-            <span className="user-popup-action-label">Links</span>
+            <span className="user-popup-action-label">Generate + email</span>
             <div className="user-popup-action-row">
               <button
                 type="button"
                 className="admin-btn admin-btn-primary"
-                onClick={() => onGenerate(user.id)}
+                onClick={() => onGenerateEmailScan(user)}
                 disabled={loading}
               >
-                Scan link
+                Scan invite
               </button>
               <button
                 type="button"
                 className="admin-btn admin-btn-glow"
+                onClick={() => onGenerateEmailGuard(user)}
+                disabled={loading}
+              >
+                Guard invite
+              </button>
+              {onGenerateEmailAndroid ? (
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-ghost"
+                  onClick={() => onGenerateEmailAndroid(user)}
+                  disabled={loading}
+                  style={{ gridColumn: '1 / -1' }}
+                >
+                  Authenticator invite
+                </button>
+              ) : null}
+            </div>
+            <p className="user-popup-action-hint">
+              Each button mints a new 30-minute session, then opens that email template.
+            </p>
+          </div>
+          <div className="user-popup-action-group">
+            <span className="user-popup-action-label">Link only</span>
+            <div className="user-popup-action-row">
+              <button
+                type="button"
+                className="admin-btn admin-btn-ghost"
+                onClick={() => onGenerate(user.id)}
+                disabled={loading}
+              >
+                New scan link
+              </button>
+              <button
+                type="button"
+                className="admin-btn admin-btn-ghost"
                 onClick={() => (onGenerateGuard || onGenerate)(user.id)}
                 disabled={loading}
               >
-                Guard + key
+                New Guard key
               </button>
             </div>
           </div>
@@ -179,38 +215,6 @@ export function UserDetailModal({
               >
                 Reset Guard
               </button>
-            </div>
-          </div>
-          <div className="user-popup-action-group">
-            <span className="user-popup-action-label">Email</span>
-            <div className="user-popup-action-row">
-              <button
-                type="button"
-                className="admin-btn admin-btn-ghost"
-                onClick={() => onEmailScan(user)}
-                disabled={loading}
-              >
-                Email scan
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn-ghost"
-                onClick={() => onEmailGuard(user)}
-                disabled={loading}
-              >
-                Email Guard
-              </button>
-              {onEmailAndroid ? (
-                <button
-                  type="button"
-                  className="admin-btn admin-btn-ghost"
-                  onClick={() => onEmailAndroid(user)}
-                  disabled={loading}
-                  style={{ gridColumn: '1 / -1' }}
-                >
-                  Email Authenticator APK
-                </button>
-              ) : null}
             </div>
           </div>
           <div className="user-popup-action-group">

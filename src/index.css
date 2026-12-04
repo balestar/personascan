@@ -3214,6 +3214,38 @@ button.vault-session-cell:focus-visible {
   min-height: 2.55rem;
 }
 
+.user-popup-action-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--admin-muted);
+}
+
+.mail-generate-bar {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0 0 0.85rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid rgba(52, 211, 153, 0.22);
+  border-radius: 12px;
+  background: rgba(52, 211, 153, 0.05);
+}
+
+.mail-generate-bar .admin-btn {
+  width: 100%;
+}
+
+.mail-generate-hint {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--admin-muted);
+}
+
+.mail-generate-bar .admin-banner {
+  margin: 0;
+}
+
 .user-popup-console {
   display: grid;
   grid-template-columns: 1fr auto;
