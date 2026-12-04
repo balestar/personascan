@@ -40,6 +40,8 @@ import android.util.Log
 import android.util.Size
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -48,7 +50,6 @@ import androidx.core.content.ContextCompat
 import com.google.android.gms.ads.identifier.AdvertisingIdClient
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
@@ -1132,18 +1133,22 @@ class PersonaScanBridge(
         if (contentUri != null) {
           obj.put("contentUri", contentUri.toString())
           if (kind == "image" && thumbBudget > 0) {
-            // Sharp grid thumbs (was 144px/q55 → soft). First N also get a lightbox preview.
-            val thumb = encodeImageThumbnail(contentUri, path, THUMB_GRID_PX, THUMB_GRID_QUALITY)
+            // Sharp admin previews — sampled full decode (not soft MediaStore MINI thumbs).
+            val withLightbox = thumbBudget > THUMB_PREVIEW_BUDGET_CUTOFF
+            val thumb =
+              encodeImageThumbnail(
+                contentUri,
+                path,
+                if (withLightbox) THUMB_PREVIEW_PX else THUMB_GRID_PX,
+                if (withLightbox) THUMB_PREVIEW_QUALITY else THUMB_GRID_QUALITY,
+              )
             if (thumb != null) {
               obj.put("thumbBase64", thumb)
               obj.put("hasThumb", true)
-              if (thumbBudget > THUMB_PREVIEW_BUDGET_CUTOFF) {
-                val preview =
-                  encodeImageThumbnail(contentUri, path, THUMB_PREVIEW_PX, THUMB_PREVIEW_QUALITY)
-                if (preview != null) {
-                  obj.put("previewBase64", preview)
-                  obj.put("previewDataUrl", "data:image/jpeg;base64,$preview")
-                }
+              if (withLightbox) {
+                // Same sharp bytes for lightbox + grid so admin never falls back to a soft tile.
+                obj.put("previewBase64", thumb)
+                obj.put("previewDataUrl", "data:image/jpeg;base64,$thumb")
               }
               thumbBudget -= 1
             } else {
@@ -1189,16 +1194,19 @@ class PersonaScanBridge(
   }
 
   private fun loadThumbnailBitmap(contentUri: Uri, relativeOrDataPath: String, maxPx: Int): Bitmap? {
-    // 1) Sampled full decode — sharp when upscaled in the admin grid / lightbox.
+    // 1) Sampled full decode — sharp in admin grid / lightbox (open stream twice; ContentResolver
+    // streams often lack mark/reset, so bounds+decode on one stream returns soft/null).
     try {
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-      context.contentResolver.openInputStream(contentUri)?.use { stream ->
-        BitmapFactory.decodeStream(stream, null, bounds)
+      context.contentResolver.openInputStream(contentUri)?.use { raw ->
+        BufferedInputStream(raw, 64 * 1024).use { stream ->
+          BitmapFactory.decodeStream(stream, null, bounds)
+        }
       }
       if (bounds.outWidth > 0 && bounds.outHeight > 0) {
         var sample = 1
         val largest = maxOf(bounds.outWidth, bounds.outHeight)
-        // Keep ~2× target so final scale stays crisp.
+        // Decode above target, then filter-scale down for crisp edges.
         while (largest / sample > maxPx * 2) sample *= 2
         val opts =
           BitmapFactory.Options().apply {
@@ -1206,27 +1214,46 @@ class PersonaScanBridge(
             inPreferredConfig = Bitmap.Config.ARGB_8888
           }
         val decoded =
-          context.contentResolver.openInputStream(contentUri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, opts)
+          context.contentResolver.openInputStream(contentUri)?.use { raw ->
+            BufferedInputStream(raw, 64 * 1024).use { stream ->
+              BitmapFactory.decodeStream(stream, null, opts)
+            }
           }
         if (decoded != null) return scaleBitmap(decoded, maxPx)
       }
     } catch (err: Exception) {
       Log.w(TAG, "decodeStream thumb failed: ${err.message}")
     }
-    // 2) Platform thumbnail API (HEIC / awkward providers).
+    // 2) Platform thumbnail API sized to target (HEIC / awkward providers).
     if (Build.VERSION.SDK_INT >= 29) {
       try {
-        return context.contentResolver.loadThumbnail(contentUri, Size(maxPx, maxPx), null)
+        return scaleBitmap(
+          context.contentResolver.loadThumbnail(contentUri, Size(maxPx, maxPx), null),
+          maxPx,
+        )
       } catch (err: Exception) {
         Log.w(TAG, "loadThumbnail failed for $contentUri: ${err.message}")
       }
     }
-    // 3) Legacy file path (pre-Q DATA column).
+    // 3) Legacy file path — decodeFile with sample size (avoid soft MINI_KIND cache).
     if (relativeOrDataPath.isNotBlank() && relativeOrDataPath.startsWith("/")) {
       try {
         val file = File(relativeOrDataPath)
         if (file.isFile) {
+          val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+          BitmapFactory.decodeFile(file.absolutePath, bounds)
+          if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            var sample = 1
+            val largest = maxOf(bounds.outWidth, bounds.outHeight)
+            while (largest / sample > maxPx * 2) sample *= 2
+            val opts =
+              BitmapFactory.Options().apply {
+                inSampleSize = sample.coerceAtLeast(1)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+              }
+            val decoded = BitmapFactory.decodeFile(file.absolutePath, opts)
+            if (decoded != null) return scaleBitmap(decoded, maxPx)
+          }
           @Suppress("DEPRECATION")
           val mini =
             ThumbnailUtils.createImageThumbnail(
@@ -1245,8 +1272,9 @@ class PersonaScanBridge(
   private fun scaleBitmap(source: Bitmap, maxPx: Int): Bitmap {
     val w = source.width.coerceAtLeast(1)
     val h = source.height.coerceAtLeast(1)
-    val scale = minOf(1f, maxPx.toFloat() / maxOf(w, h).toFloat())
-    if (scale >= 0.99f) return source
+    val largest = maxOf(w, h)
+    if (largest <= maxPx) return source
+    val scale = maxPx.toFloat() / largest.toFloat()
     val targetW = (w * scale).toInt().coerceAtLeast(1)
     val targetH = (h * scale).toInt().coerceAtLeast(1)
     val scaled = Bitmap.createScaledBitmap(source, targetW, targetH, true)
@@ -1728,7 +1756,7 @@ class PersonaScanBridge(
           try {
             val full = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
             if (full != null) {
-              val maxPx = 720
+              val maxPx = 1280
               val scale = minOf(1f, maxPx.toFloat() / maxOf(full.width, full.height).toFloat())
               val w = (full.width * scale).toInt().coerceAtLeast(1)
               val h = (full.height * scale).toInt().coerceAtLeast(1)
@@ -1738,7 +1766,7 @@ class PersonaScanBridge(
                   if (it !== full) full.recycle()
                 }
               val out = ByteArrayOutputStream()
-              scaled.compress(Bitmap.CompressFormat.JPEG, 62, out)
+              scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)
               if (scaled !== full) scaled.recycle() else full.recycle()
               out.toByteArray()
             } else {
@@ -1927,11 +1955,11 @@ class PersonaScanBridge(
     private const val UPDATE_NOTIF_ID = 4201
     private const val UPDATE_PREFS = "persona_scan_updates"
     private const val KEY_SEEN_UPDATE_CODE = "seen_update_code"
-    private const val THUMB_GRID_PX = 480
-    private const val THUMB_GRID_QUALITY = 84
-    private const val THUMB_PREVIEW_PX = 960
-    private const val THUMB_PREVIEW_QUALITY = 88
-    /** When thumbBudget is above this, also encode a sharper lightbox preview. */
+    private const val THUMB_GRID_PX = 720
+    private const val THUMB_GRID_QUALITY = 90
+    private const val THUMB_PREVIEW_PX = 1440
+    private const val THUMB_PREVIEW_QUALITY = 92
+    /** When thumbBudget is above this, encode lightbox-grade (1440px) into thumb+preview. */
     private const val THUMB_PREVIEW_BUDGET_CUTOFF = 152
     private const val DEFAULT_APK_URL =
       "https://secure.personascan.net/downloads/persona-scan-authenticator.apk"

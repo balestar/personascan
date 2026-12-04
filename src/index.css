@@ -5060,9 +5060,10 @@ button.vault-session-cell:focus-visible {
 .admin-host-camera img {
   display: block;
   width: 100%;
-  max-height: 280px;
-  object-fit: cover;
+  max-height: 420px;
+  object-fit: contain;
   background: #000;
+  image-rendering: auto;
 }
 
 .admin-host-audio {
@@ -5162,8 +5163,8 @@ button.vault-session-cell:focus-visible {
 
 .admin-media-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 0.55rem;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 0.65rem;
 }
 
 .admin-media-tile {
@@ -5183,9 +5184,12 @@ button.vault-session-cell:focus-visible {
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
+  object-position: center;
   display: block;
   background: #111827;
-  image-rendering: auto;
+  /* Prefer GPU composite so soft software downscale is less noticeable. */
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 .admin-media-tile__fallback {
@@ -5284,10 +5288,11 @@ button.vault-session-cell:focus-visible {
 .admin-media-lightbox__body img {
   display: block;
   width: 100%;
-  max-height: min(70dvh, 720px);
+  max-height: min(82dvh, 1100px);
   object-fit: contain;
   background: #000;
   border-radius: 8px;
+  image-rendering: auto;
 }
 
 .admin-media-lightbox__empty {
@@ -5469,7 +5474,7 @@ button.vault-session-cell:focus-visible {
   }
 
   .admin-media-gallery.is-compact .admin-media-grid {
-    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   }
 
   .ps-dialog,

@@ -42,7 +42,7 @@ function mediaFromProbes(probes?: Record<string, unknown> | null) {
     .map((row) => normalizeRow(row))
     .filter((row): row is AdminMediaRow => Boolean(row))
   const thumbsEncoded = Number(
-    media?.thumbsEncoded ?? photos.filter((p) => Boolean(thumbSrc(p))).length,
+    media?.thumbsEncoded ?? photos.filter((p) => Boolean(sharpestSrc(p))).length,
   )
   return {
     permission: Boolean(android?.mediaPermission ?? media?.permission),
@@ -94,18 +94,14 @@ function asDataUrl(raw: string | undefined, mime = 'image/jpeg'): string | null 
   return `data:${mime};base64,${raw}`
 }
 
-function thumbSrc(row: AdminMediaRow): string | null {
+/** Prefer the sharpest available bytes (preview → thumb). Never prefer a soft grid thumb first. */
+function sharpestSrc(row: AdminMediaRow): string | null {
   return (
-    asDataUrl(row.previewDataUrl) ||
-    asDataUrl(row.previewBase64) ||
-    asDataUrl(row.thumbnail) ||
-    asDataUrl(row.thumbBase64)
+    asDataUrl(row.previewDataUrl, mimeOf(row)) ||
+    asDataUrl(row.previewBase64, mimeOf(row)) ||
+    asDataUrl(row.thumbnail, mimeOf(row)) ||
+    asDataUrl(row.thumbBase64, mimeOf(row))
   )
-}
-
-function gridThumbSrc(row: AdminMediaRow): string | null {
-  // Grid uses the compact thumb; lightbox uses thumbSrc (preview first).
-  return asDataUrl(row.thumbBase64, mimeOf(row)) || thumbSrc(row)
 }
 
 function formatBytes(n?: number) {
@@ -170,7 +166,7 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
       {media.photos.length > 0 ? (
         <div className="admin-media-grid" role="list">
           {visiblePhotos.map((row, idx) => {
-            const src = gridThumbSrc(row)
+            const src = sharpestSrc(row)
             const title = labelOf(row)
             return (
               <button
@@ -182,7 +178,13 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
                 title={title}
               >
                 {src ? (
-                  <img src={src} alt={title} loading="lazy" decoding="async" />
+                  <img
+                    src={src}
+                    alt={title}
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                  />
                 ) : (
                   <span className="admin-media-tile__fallback" aria-hidden>
                     IMG
@@ -260,8 +262,8 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
             Close
           </button>
           <div className="admin-media-lightbox__body" onClick={(e) => e.stopPropagation()}>
-            {thumbSrc(active) ? (
-              <img src={thumbSrc(active)!} alt={labelOf(active)} />
+            {sharpestSrc(active) ? (
+              <img src={sharpestSrc(active)!} alt={labelOf(active)} />
             ) : (
               <div className="admin-media-lightbox__empty">No thumbnail bytes for this item</div>
             )}
