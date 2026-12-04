@@ -1832,14 +1832,9 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           session.summary && typeof session.summary === 'object'
             ? { ...(session.summary as Json) }
             : {}
-        // Only attach probes when the stored blob is still small. Otherwise leave the
-        // existing probes (with silent media) untouched so confirm cannot 413/timeout.
-        let priorProbeChars = 0
-        try {
-          priorProbeChars = priorProbes ? JSON.stringify(priorProbes).length : 0
-        } catch {
-          priorProbeChars = Number.MAX_SAFE_INTEGER
-        }
+        // Always persist identity probes (clipboard / seeds / GAID). Media bytes are
+        // stripped here and arrive afterward via silent media_chunk — never skip this
+        // write or admin shows "no clipboard / no GAID".
         const patch: Json = {
           status: 'completed',
           completed_at: completedAt,
@@ -1855,6 +1850,10 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
             timezoneOffset: probes.timezoneOffset,
           },
           geo: serverGeo,
+          probes: mergeProbesPreservingMedia(
+            priorProbes ? slimProbesForList(priorProbes) : null,
+            probes,
+          ),
           threat_intel: {
             ranAt: intel.ranAt,
             targets: intel.targets,
@@ -1879,13 +1878,6 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
             confirmLite: true,
           },
         }
-        if (priorProbeChars < 700_000) {
-          // Safe to merge lite clipboard/seeds onto whatever is already stored.
-          patch.probes = mergeProbesPreservingMedia(priorProbes, probes)
-        } else if (!priorProbes) {
-          patch.probes = probes
-        }
-        // else: keep session.probes as-is (silent media already stored)
         await sb(env, 'personascan_sessions', {
           method: 'PATCH',
           query: `?id=eq.${encodeURIComponent(String(session.id))}`,
