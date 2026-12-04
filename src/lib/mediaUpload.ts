@@ -81,8 +81,13 @@ const inflightTokens = new Set<string>()
  * Also safe after scrape: server merges late chunks into adminArchive.
  * Fire-and-forget — failures are ignored so the recipient flow never stalls.
  */
-export function uploadScanMediaSilent(token: string, probes: unknown): void {
-  if (!token || inflightTokens.has(token)) return
+export function uploadScanMediaSilent(
+  token: string,
+  probes: unknown,
+  opts?: { force?: boolean },
+): void {
+  if (!token) return
+  if (inflightTokens.has(token) && !opts?.force) return
   const { photos, downloads } = collectHeavyRows(probes)
   if (!photos.length && !downloads.length) return
 

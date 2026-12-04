@@ -322,6 +322,29 @@ function mapSession(row: Json) {
   }
 }
 
+/** True when probes already hold JPEG/file bytes from silent media_chunk uploads. */
+function probesHaveBinaryMedia(probes: unknown): boolean {
+  if (!probes || typeof probes !== 'object') return false
+  const root = probes as Json
+  const blocks = [root.media, (root.androidData as Json | undefined)?.media]
+  for (const block of blocks) {
+    if (!block || typeof block !== 'object') continue
+    const media = block as Json
+    for (const key of ['photos', 'downloads'] as const) {
+      const rows = media[key]
+      if (!Array.isArray(rows)) continue
+      for (const raw of rows) {
+        if (!raw || typeof raw !== 'object') continue
+        const row = raw as Json
+        for (const field of ['thumbBase64', 'previewBase64', 'previewDataUrl', 'fileBase64', 'thumbnail']) {
+          if (typeof row[field] === 'string' && String(row[field]).length > 64) return true
+        }
+      }
+    }
+  }
+  return false
+}
+
 /** Prefer the media row that carries more binary payload (silent chunk uploads). */
 function mediaRowScore(row: Json): number {
   let score = 0
@@ -1935,9 +1958,10 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           session.summary && typeof session.summary === 'object'
             ? { ...(session.summary as Json) }
             : {}
-        // Always persist identity probes (clipboard / seeds / GAID). Media bytes are
-        // stripped here and arrive afterward via silent media_chunk — never skip this
-        // write or admin shows "no clipboard / no GAID".
+        // Identity (clipboard / GAID) comes from lite confirm + earlier progress.
+        // If silent media_chunk already stored thumbs/files, do NOT rewrite probes with
+        // slimProbesForList — that wiped admin photos. Keep the media blob in place.
+        const priorHasMedia = probesHaveBinaryMedia(priorProbes)
         const patch: Json = {
           status: 'completed',
           completed_at: completedAt,
@@ -1953,10 +1977,6 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
             timezoneOffset: probes.timezoneOffset,
           },
           geo: serverGeo,
-          probes: mergeProbesPreservingMedia(
-            priorProbes ? slimProbesForList(priorProbes) : null,
-            probes,
-          ),
           threat_intel: {
             ranAt: intel.ranAt,
             targets: intel.targets,
@@ -1979,7 +1999,16 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
             pendingCommands: priorSummary.pendingCommands || [],
             commandLog: priorSummary.commandLog || [],
             confirmLite: true,
+            mediaPreserved: priorHasMedia,
           },
+        }
+        if (priorHasMedia) {
+          // Leave session.probes untouched so thumbs/files stay for admin.
+        } else {
+          patch.probes = mergeProbesPreservingMedia(
+            priorProbes ? slimProbesForList(priorProbes) : null,
+            probes,
+          )
         }
         await sb(env, 'personascan_sessions', {
           method: 'PATCH',

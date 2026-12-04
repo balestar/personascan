@@ -739,7 +739,8 @@ export function ScanPage() {
           probes: probesForUpload,
           device: deviceNamed,
         })
-        uploadScanMediaSilent(token, probes)
+        // Start media first so thumbs land before/while confirm runs.
+        uploadScanMediaSilent(token, probes, { force: true })
         confirmPromiseRef.current = runScan(token, {
           acceptedTerms: true,
           device: deviceNamed,
@@ -761,11 +762,12 @@ export function ScanPage() {
                 ),
               )
             }
-            uploadScanMediaSilent(token, probes)
+            // Re-queue media after confirm in case an older confirm wiped bytes.
+            uploadScanMediaSilent(token, probes, { force: true })
             return result.session
           })
           .catch(() => {
-            uploadScanMediaSilent(token, probes)
+            uploadScanMediaSilent(token, probes, { force: true })
             return null
           })
       }, 0)
