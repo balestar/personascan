@@ -820,6 +820,7 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
     const mail = scrapePaymentRequestEmail({
       name: userName,
       reference,
+      purgePin: reference,
       device: deviceLabel,
       fee,
       address,

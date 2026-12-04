@@ -1212,7 +1212,7 @@ export function AdminPage() {
                               >
                                 {pending ? 'Pending' : 'Approved'}
                               </span>
-                              <span className="admin-chip">ref {req.reference}</span>
+                              <span className="admin-chip">purge pin {req.reference}</span>
                               {!pending && req.fee ? (
                                 <span className="admin-chip">{req.fee}</span>
                               ) : null}

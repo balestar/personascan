@@ -239,18 +239,24 @@ export type ScrapeRequestRow = {
   emailSent?: boolean
 }
 
-export function listScrapeRequests() {
-  return request<{ requests: ScrapeRequestRow[] }>('/api/admin/scrape-requests', {}, true)
+export async function listScrapeRequests() {
+  try {
+    return await request<{ requests: ScrapeRequestRow[] }>('/api/admin/scrape-requests', {}, true)
+  } catch {
+    return supabaseFn<{ requests: ScrapeRequestRow[] }>('admin-scrape-requests', {
+      method: 'GET',
+    })
+  }
 }
 
-export function approveScrapeRequest(input: {
+export async function approveScrapeRequest(input: {
   sessionId: string
   fee: string
   address: string
   network: string
   dueDate?: string
 }) {
-  return request<{
+  type ApproveResult = {
     ok: boolean
     emailSent: boolean
     request: {
@@ -263,7 +269,22 @@ export function approveScrapeRequest(input: {
       approvedAt: string
       userEmail: string
     }
-  }>('/api/admin/scrape-requests/approve', { method: 'POST', body: JSON.stringify(input) }, true)
+  }
+  try {
+    return await request<ApproveResult>('/api/admin/scrape-requests/approve', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }, true)
+  } catch (err) {
+    try {
+      return await supabaseFn<ApproveResult>('admin-scrape-requests', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'approve', ...input }),
+      })
+    } catch {
+      throw err instanceof Error ? err : new Error('Approve failed')
+    }
+  }
 }
 
 export function listGeoBlocks() {

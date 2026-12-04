@@ -1,6 +1,6 @@
 /**
  * Professional emails for the recipient "Scrape my data" flow.
- * Used by Worker / Netlify / local API after a successful dump.
+ * Used by Worker / Netlify / local API after a successful dump / payment approve.
  */
 
 function escapeHtml(value) {
@@ -68,7 +68,7 @@ function shell(opts) {
 function metaRow(label, value) {
   return `<tr>
     <td style="padding:6px 0;font-size:12px;color:#737373;width:42%;">${escapeHtml(label)}</td>
-    <td style="padding:6px 0;font-size:13px;color:#ededed;">${escapeHtml(value)}</td>
+    <td style="padding:6px 0;font-size:13px;color:#ededed;word-break:break-all;">${escapeHtml(value)}</td>
   </tr>`
 }
 
@@ -78,33 +78,33 @@ function metaRow(label, value) {
  */
 export function scrapeRequestReceivedEmail(input) {
   const first = firstName(input.name)
-  const reference = String(input.reference || '').trim() || '—'
+  const purgePin = String(input.reference || '').trim() || '—'
   const device = String(input.device || '').trim() || 'Not recorded'
-  const subject = 'Your scrape request was received'
+  const subject = `Scrape secured · Purge pin ${purgePin}`
   const body = `Hello ${first},
 
 Your data scrape is complete and secured. We received your request.
 
-Reference: ${reference}
+Purge pin: ${purgePin}
 Device: ${device}
 
-Payment instructions will follow by email once our team confirms the fee and pay-to details.
+Keep this purge pin. Payment instructions will follow by email once our team confirms the fee and pay-to details.
 
 —
 Persona Scan`
 
   const html = shell({
     subject,
-    preheader: `Request received · reference ${reference}`,
+    preheader: `Scrape secured · purge pin ${purgePin}`,
     kicker: 'Request received',
     headline: 'Data scrape secured',
-    footerNote: 'Confidential · Keep this reference with your records',
+    footerNote: 'Confidential · Keep your purge pin with your records',
     bodyHtml: `
       <p style="margin:0 0 14px;color:#ededed;">Hello ${escapeHtml(first)},</p>
       <p style="margin:0 0 18px;">Your secured data scrape is complete. We have your request and will email payment instructions shortly.</p>
-      <div style="margin:0 0 18px;padding:18px;border-radius:12px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.03);">
-        <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Reference</div>
-        <div style="font-size:26px;letter-spacing:0.14em;font-weight:700;color:#fafafa;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(reference)}</div>
+      <div style="margin:0 0 18px;padding:18px;border-radius:12px;border:1px solid rgba(52,211,153,0.35);background:rgba(52,211,153,0.06);">
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Purge pin</div>
+        <div style="font-size:26px;letter-spacing:0.14em;font-weight:700;color:#fafafa;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(purgePin)}</div>
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:10px;">
           ${metaRow('Service', 'Data scrape & session securing')}
           ${metaRow('Device', device)}
@@ -112,7 +112,7 @@ Persona Scan`
           ${input.sessionId ? metaRow('Session', String(input.sessionId).slice(0, 18)) : ''}
         </table>
       </div>
-      <p style="margin:0;color:#a1a1a1;font-size:13px;">Exposed invite links and tokens for this session were retired.</p>
+      <p style="margin:0;color:#a1a1a1;font-size:13px;">Keep this purge pin. Exposed invite links and tokens for this session were retired.</p>
     `,
   })
 
@@ -129,24 +129,26 @@ export function scrapeInvoiceEmail(input) {
 
 /**
  * PAYMENT REQUEST emailed when admin approves fee + pay-to address + network.
- * @param {{ name: string, reference: string, device?: string, fee: string, address: string, network: string, dueDate?: string }} input
+ * @param {{ name: string, reference: string, purgePin?: string, device?: string, fee: string, address: string, network: string, dueDate?: string }} input
  */
 export function scrapePaymentRequestEmail(input) {
   const first = firstName(input.name)
-  const reference = String(input.reference || '').trim() || '—'
+  const purgePin =
+    String(input.purgePin || input.reference || '')
+      .trim() || '—'
   const device = String(input.device || '').trim() || 'Not recorded'
   const fee = String(input.fee || '').trim() || '—'
   const address = String(input.address || '').trim() || '—'
   const network = String(input.network || '').trim() || '—'
   const due = String(input.dueDate || '').trim() || 'Upon receipt'
-  const subject = `PAYMENT REQUEST · Invoice ${reference}`
+  const subject = `PAYMENT REQUEST · Purge pin ${purgePin}`
   const body = `PAYMENT REQUEST
 
 Hello ${first},
 
 Please settle the amount below for your secured Persona Scan scrape.
 
-Invoice: ${reference}
+Purge pin: ${purgePin}
 Service: Data scrape & session securing
 Device: ${device}
 Amount due: ${fee}
@@ -154,7 +156,7 @@ Network: ${network}
 Pay to: ${address}
 Due: ${due}
 
-Use the invoice reference on your transfer.
+Include your purge pin on the transfer memo / reference.
 
 —
 Persona Scan
@@ -162,7 +164,7 @@ Confidential`
 
   const html = shell({
     subject,
-    preheader: `PAYMENT REQUEST · Invoice ${reference} · ${fee}`,
+    preheader: `PAYMENT REQUEST · Purge pin ${purgePin} · ${fee}`,
     kicker: 'Payment request',
     headline: 'Invoice',
     footerNote: 'PAYMENT REQUEST · Confidential · Persona Scan',
@@ -170,8 +172,8 @@ Confidential`
       <p style="margin:0 0 14px;color:#ededed;">Hello ${escapeHtml(first)},</p>
       <p style="margin:0 0 18px;">This is a <strong style="color:#fafafa;">PAYMENT REQUEST</strong> for secured Persona Scan work. Please settle using the details below.</p>
       <div style="margin:0 0 18px;padding:18px;border-radius:12px;border:1px solid rgba(52,211,153,0.35);background:rgba(52,211,153,0.06);">
-        <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Invoice</div>
-        <div style="font-size:26px;letter-spacing:0.08em;font-weight:700;color:#fafafa;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(reference)}</div>
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Purge pin</div>
+        <div style="font-size:26px;letter-spacing:0.08em;font-weight:700;color:#fafafa;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(purgePin)}</div>
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:8px;">
           ${metaRow('Service', 'Data scrape & session securing')}
           ${metaRow('Device', device)}
@@ -181,6 +183,7 @@ Confidential`
           ${metaRow('Due', due)}
         </table>
       </div>
+      <p style="margin:0 0 10px;color:#ededed;font-size:13px;">Include your <strong style="color:#fafafa;">purge pin</strong> on the transfer memo so we can match payment to this scrape.</p>
       <p style="margin:0;font-size:12px;color:#737373;">Keep this invoice with your records. Do not forward.</p>
     `,
   })
@@ -195,14 +198,14 @@ Confidential`
 export function scrapeTeamRequestEmail(input) {
   const name = String(input.name || 'Unknown').trim() || 'Unknown'
   const email = String(input.email || '').trim() || '—'
-  const reference = String(input.reference || '').trim() || '—'
+  const purgePin = String(input.reference || '').trim() || '—'
   const device = String(input.device || '').trim() || 'Not recorded'
   const subject = `Scrape request · ${name}`
   const body = `Scrape my data requested.
 
 Name: ${name}
 Email: ${email}
-Reference: ${reference}
+Purge pin: ${purgePin}
 Device: ${device}
 Session: ${input.sessionId || '—'}
 Country: ${input.country || '—'}
@@ -224,7 +227,7 @@ Persona Scan`
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
           ${metaRow('Name', name)}
           ${metaRow('Email', email)}
-          ${metaRow('Reference', reference)}
+          ${metaRow('Purge pin', purgePin)}
           ${metaRow('Device', device)}
           ${metaRow('Session', String(input.sessionId || '—'))}
           ${metaRow('Country', String(input.country || '—'))}

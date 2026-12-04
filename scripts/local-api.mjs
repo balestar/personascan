@@ -601,6 +601,7 @@ const server = createServer(async (req, res) => {
       const mail = scrapePaymentRequestEmail({
         name: userName,
         reference,
+        purgePin: reference,
         device: deviceLabel,
         fee,
         address,
