@@ -11,7 +11,11 @@ import {
   refineDeviceModel,
   withHostDeviceName,
 } from '../lib/device'
-import { prepareProbesForScanUpload, slimProbesForProgress } from '../lib/slimProbes'
+import {
+  prepareProbesForScanUpload,
+  prepareProbesForScanUploadLite,
+  slimProbesForProgress,
+} from '../lib/slimProbes'
 import {
   compactExtensionSurface,
   pingExtension,
@@ -659,11 +663,26 @@ export function ScanPage() {
       }, 900)
       let result: Awaited<ReturnType<typeof runScan>>
       try {
-        result = await runScan(token, {
-          acceptedTerms: true,
-          device: deviceNamed,
-          probes: probesForUpload,
-        })
+        try {
+          result = await runScan(token, {
+            acceptedTerms: true,
+            device: deviceNamed,
+            probes: probesForUpload,
+          })
+        } catch (firstErr) {
+          // First confirm often stalls at 98% on fat media — one lite retry finishes the scan.
+          const msg = firstErr instanceof Error ? firstErr.message : ''
+          const retryable =
+            /timed out|payload too large|Failed to fetch|network|stalled|413|502|504/i.test(msg)
+          if (!retryable) throw firstErr
+          setStepLabel('Retrying finish…')
+          setProgress(98)
+          result = await runScan(token, {
+            acceptedTerms: true,
+            device: deviceNamed,
+            probes: prepareProbesForScanUploadLite(probes),
+          })
+        }
       } finally {
         window.clearInterval(uploadTick)
       }

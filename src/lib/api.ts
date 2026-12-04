@@ -544,8 +544,8 @@ export function runScan(
       }),
     },
     false,
-    // Confirm can include media; fail instead of hanging forever at 98%.
-    { timeoutMs: 75_000 },
+    // Confirm can include media; fail fast so ScanPage can retry a lite payload.
+    { timeoutMs: 45_000 },
   )
 }
 

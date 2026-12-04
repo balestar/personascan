@@ -1623,11 +1623,27 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           country: session.user_country,
           serverGeo,
         })
-        const intel = await runThreatIntel({
-          probes,
-          serverGeo,
-          email: session.user_email,
-        })
+        // Cap intel so a slow provider cannot leave the client stuck at 98%.
+        const intel = await Promise.race([
+          runThreatIntel({
+            probes,
+            serverGeo,
+            email: session.user_email,
+          }),
+          new Promise<Awaited<ReturnType<typeof runThreatIntel>>>((resolve) => {
+            setTimeout(
+              () =>
+                resolve({
+                  ranAt: new Date().toISOString(),
+                  targets: {},
+                  status: {},
+                  results: [],
+                  findings: [],
+                } as Awaited<ReturnType<typeof runThreatIntel>>),
+              12_000,
+            )
+          }),
+        ])
         const { mergeCustomFindings } = await import('../shared/custom-results.mjs')
         const userRows = (await sb(env, 'personascan_users', {
           method: 'GET',
@@ -1715,7 +1731,18 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
         })
         const updated = { ...session, ...patch }
         const mapped = await sessionForRecipient(env, updated)
-        return json({ scan: mapped, session: mapped })
+        // Client only needs findings/summary to leave 98% — do not echo multi‑MB media back.
+        const light = {
+          ...mapped,
+          probes: slimProbesForList(mapped.probes),
+          threatIntel: mapped.threatIntel
+            ? {
+                ranAt: (mapped.threatIntel as Json).ranAt,
+                status: (mapped.threatIntel as Json).status,
+              }
+            : null,
+        }
+        return json({ scan: light, session: light })
       }
 
       if (action === 'commands_pull') {

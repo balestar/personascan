@@ -137,9 +137,6 @@ export function AuthenticatorPage() {
           >
             Download Authenticator
           </a>
-          <p className="guard-card-copy">
-            Allow install from this source if your phone asks, then open the app.
-          </p>
         </section>
 
         <section className="guard-card">

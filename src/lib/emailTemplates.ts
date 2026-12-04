@@ -212,9 +212,9 @@ Install Persona Scan Authenticator on Android, paste your key, then tap Scan.
 1. Open the install page and download Authenticator
 ${input.link}
 
-2. Install the APK (allow unknown sources if asked)
+2. Install the APK and open Persona Scan Authenticator
 
-3. Open Persona Scan Authenticator and paste this authorization key:
+3. Paste this authorization key:
 ${authKey}
 
 Valid 30 minutes (until ${expires}). Do not forward.

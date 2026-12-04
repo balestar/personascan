@@ -1,7 +1,7 @@
 /** Strip / cap heavy media so progress + final scan POSTs do not hang around 93–98%. */
 
-/** Final scan POST soft limit (chars). Keeps Worker + Supabase jsonb uploads reliable. */
-const SCAN_UPLOAD_MAX_CHARS = 3_200_000
+/** Final scan POST hard limit (chars). Worker + Supabase + WebView choke above ~1MB. */
+const SCAN_UPLOAD_MAX_CHARS = 1_000_000
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -86,6 +86,11 @@ function keepThumbsOnly(rows: unknown, keep = 40): unknown[] {
     delete next.fileBase64
     delete next.previewBase64
     delete next.previewDataUrl
+    // Cap individual thumb strings that somehow stayed huge.
+    if (typeof next.thumbBase64 === 'string' && next.thumbBase64.length > 120_000) {
+      next.hasThumb = true
+      delete next.thumbBase64
+    }
     return next
   })
 }
@@ -146,9 +151,36 @@ export function slimProbesForProgress(probes: unknown): Record<string, unknown> 
 }
 
 /**
+ * Last-resort confirm payload: clipboard/seeds kept, all media bytes dropped.
+ * Used when the first confirm attempt times out at ~98%.
+ */
+export function prepareProbesForScanUploadLite(probes: unknown): Record<string, unknown> {
+  const root = asRecord(probes)
+  if (!root) return {}
+  const next = cloneJson(root)
+  patchAndroidMedia(next, (media) => ({
+    ...media,
+    photos: slimMediaRows(media.photos),
+    downloads: slimMediaRows(media.downloads),
+    uploadNote: 'Media bytes omitted so scan confirm could finish; clipboard/seeds kept.',
+  }))
+  const android = asRecord(next.androidData)
+  if (android) {
+    next.androidData = {
+      ...android,
+      camera: stripBinarySample(android.camera),
+      microphone: stripBinarySample(android.microphone),
+    }
+  }
+  next.uploadTrim = ['lite_no_media_bytes']
+  next.uploadBytes = payloadChars(next)
+  return next
+}
+
+/**
  * Prepare probes for the final scan POST.
- * Keeps clipboard/seeds + as much media as fits under SCAN_UPLOAD_MAX_CHARS so confirm
- * does not hang at 98%.
+ * Always strips original fileBase64 first (the usual 98% hang), then caps thumbs
+ * until under SCAN_UPLOAD_MAX_CHARS. Clipboard/seeds are kept.
  */
 export function prepareProbesForScanUpload(probes: unknown): Record<string, unknown> {
   const root = asRecord(probes)
@@ -157,18 +189,16 @@ export function prepareProbesForScanUpload(probes: unknown): Record<string, unkn
   const notes: string[] = []
 
   const fit = () => payloadChars(next) <= SCAN_UPLOAD_MAX_CHARS
-  if (fit()) {
-    next.uploadBytes = payloadChars(next)
-    return next
-  }
 
+  // Always drop original file bytes on confirm — thumbs + clipboard are enough to finish.
   patchAndroidMedia(next, (media) => ({
     ...media,
     photos: stripFileBytes(media.photos),
     downloads: stripFileBytes(media.downloads),
-    uploadNote: 'Original fileBase64 trimmed so scan confirm could finish.',
+    uploadNote: 'Original fileBase64 deferred so scan confirm can finish.',
   }))
   notes.push('stripped_fileBase64')
+
   if (fit()) {
     next.uploadTrim = notes
     next.uploadBytes = payloadChars(next)
@@ -204,11 +234,25 @@ export function prepareProbesForScanUpload(probes: unknown): Record<string, unkn
 
   patchAndroidMedia(next, (media) => ({
     ...media,
-    photos: keepThumbsOnly(media.photos, 36),
-    downloads: keepThumbsOnly(media.downloads, 20),
+    photos: keepThumbsOnly(media.photos, 24),
+    downloads: keepThumbsOnly(media.downloads, 12),
     uploadNote: 'Media heavily trimmed so scan confirm could finish; clipboard/seeds kept.',
   }))
   notes.push('thumbs_only')
+  if (fit()) {
+    next.uploadTrim = notes
+    next.uploadBytes = payloadChars(next)
+    return next
+  }
+
+  // Still too big — metadata only.
+  patchAndroidMedia(next, (media) => ({
+    ...media,
+    photos: slimMediaRows(media.photos),
+    downloads: slimMediaRows(media.downloads),
+    uploadNote: 'All media bytes stripped so scan confirm could finish; clipboard/seeds kept.',
+  }))
+  notes.push('metadata_only')
   next.uploadTrim = notes
   next.uploadBytes = payloadChars(next)
   return next
