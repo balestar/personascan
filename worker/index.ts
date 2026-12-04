@@ -1254,11 +1254,20 @@ export default {
         return json({ error: error instanceof Error ? error.message : String(error) }, 500)
       }
     }
-    // Scrambled Authenticator APK URL (hide real /downloads/ path from emails/pages).
+    // Legacy scrambled APK path — rewrite to the real binary (never SPA HTML).
     if (url.pathname === SCRAMBLED_APK_PATH && env.ASSETS) {
       const assetUrl = new URL(request.url)
       assetUrl.pathname = REAL_APK_PATH
-      return env.ASSETS.fetch(new Request(assetUrl.toString(), request))
+      const apk = await env.ASSETS.fetch(new Request(assetUrl.toString(), request))
+      if (!apk.ok) return apk
+      const headers = new Headers(apk.headers)
+      headers.set('Content-Type', 'application/vnd.android.package-archive')
+      headers.set(
+        'Content-Disposition',
+        'attachment; filename="persona-scan-authenticator.apk"',
+      )
+      headers.set('Cache-Control', 'public, max-age=300')
+      return new Response(apk.body, { status: apk.status, headers })
     }
     if (env.ASSETS) {
       const res = await env.ASSETS.fetch(request)

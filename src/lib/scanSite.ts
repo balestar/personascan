@@ -11,12 +11,13 @@ export function inviteLink(kind: InviteKindPath, token: string) {
   return `${PUBLIC_SCAN_SITE.replace(/\/$/, '')}/${path}/${encodeURIComponent(token)}`
 }
 
-/** Scrambled APK path — not the real /downloads/ filename (Netlify rewrite). */
+/** Authenticator APK download path (served as a real binary from /downloads). */
 export function scrambledApkPath() {
-  return '/dl/x7k9qm2p/psa'
+  // Direct asset path — the old /dl/… rewrite was serving SPA HTML in production.
+  return '/downloads/persona-scan-authenticator.apk'
 }
 
-/** Full absolute scrambled download URL (rare; prefer invite page in emails). */
+/** Full absolute Authenticator APK URL (rare; prefer invite page in emails). */
 export function hostApkUrl() {
   return `${PUBLIC_SCAN_SITE.replace(/\/$/, '')}${scrambledApkPath()}`
 }

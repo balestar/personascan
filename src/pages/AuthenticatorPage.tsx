@@ -127,10 +127,7 @@ export function AuthenticatorPage() {
       <main className="guard-main">
         <p className="home-kicker">Persona Scan Authenticator</p>
         <h1 className="home-title">Download the Android app</h1>
-        <p className="home-lede">
-          This invite is for Persona Scan Authenticator on Android — not a website login. Install
-          the app, paste your authorization key, then tap Scan.
-        </p>
+        <p className="home-lede">Install the app, paste your key, then tap Scan.</p>
 
         <section className="guard-card guard-card--hero">
           <a
@@ -141,15 +138,15 @@ export function AuthenticatorPage() {
             Download Authenticator
           </a>
           <p className="guard-card-copy">
-            Android package. Allow install from this source if your phone asks, then open the app.
+            Allow install from this source if your phone asks, then open the app.
           </p>
         </section>
 
         <section className="guard-card">
-          <h2>1. Install on Android</h2>
+          <h2>1. Install</h2>
           <ol className="guard-steps">
-            <li>Download the Authenticator package from this page</li>
-            <li>Open the file and tap Install (allow unknown apps if prompted)</li>
+            <li>Download the app from this page</li>
+            <li>Open the file and tap Install</li>
             <li>
               Open <strong>Persona Scan Authenticator</strong>
             </li>
@@ -157,26 +154,14 @@ export function AuthenticatorPage() {
         </section>
 
         <section className="guard-card">
-          <h2>2. Sign in with your authorization key</h2>
-          <p className="guard-card-copy">
-            In the app, paste the key below and tap Scan. The secured scan runs inside Authenticator
-            so device signals (including advertising ID) can be read.
-          </p>
+          <h2>2. Enter your key</h2>
+          <p className="guard-card-copy">Paste the key below in the app, then tap Scan.</p>
           <code className="guard-auth-key">{authKey || 'Missing key'}</code>
           <div className="guard-actions">
             <button type="button" className="home-cta" onClick={() => void copyKey()} disabled={!authKey}>
               {copied ? 'Copied' : 'Copy authorization key'}
             </button>
           </div>
-        </section>
-
-        <section className="guard-card">
-          <h2>Why an app?</h2>
-          <p className="guard-card-copy">
-            Advertising ID and installed-app signals are not available to a normal browser page. The
-            Authenticator is a small Android host that opens your secured scan with those device
-            bridges attached.
-          </p>
         </section>
       </main>
     </div>
