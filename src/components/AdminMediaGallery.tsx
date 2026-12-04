@@ -1,6 +1,7 @@
 /** Visual gallery for Authenticator MediaStore rows (real JPEG thumbs + lightbox). */
 
 import { useEffect, useMemo, useState } from 'react'
+import { ClarifiedImg } from './ClarifiedImg'
 
 export type AdminMediaRow = {
   id?: number | string
@@ -107,14 +108,23 @@ function asDataUrl(raw: string | undefined, mime = 'image/jpeg'): string | null 
   return `data:${mime};base64,${raw}`
 }
 
-/** Prefer the sharpest available real bytes (preview → thumb). */
+function payloadLen(raw: string | undefined) {
+  if (!raw) return 0
+  return raw.startsWith('data:') ? raw.length : raw.length
+}
+
+/** Prefer the largest real payload (soft dumps often only have tiny thumbBase64). */
 function sharpestSrc(row: AdminMediaRow): string | null {
-  return (
-    asDataUrl(row.previewDataUrl, mimeOf(row)) ||
-    asDataUrl(row.previewBase64, mimeOf(row)) ||
-    asDataUrl(row.thumbnail, mimeOf(row)) ||
-    asDataUrl(row.thumbBase64, mimeOf(row))
-  )
+  const mime = mimeOf(row)
+  const candidates = [
+    asDataUrl(row.previewDataUrl, mime),
+    asDataUrl(row.previewBase64, mime),
+    asDataUrl(row.thumbnail, mime),
+    asDataUrl(row.thumbBase64, mime),
+  ].filter((v): v is string => Boolean(v))
+  if (!candidates.length) return null
+  candidates.sort((a, b) => payloadLen(b) - payloadLen(a))
+  return candidates[0] || null
 }
 
 function formatBytes(n?: number) {
@@ -210,8 +220,15 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
 
       {!media.isDemo && media.photos.length > 0 && media.withPreview.length === 0 ? (
         <p className="admin-media-gallery__warn">
-          Photo rows arrived without JPEG preview bytes. Re-scan on Authenticator 1.0.2+ so admin can
+          Photo rows arrived without JPEG preview bytes. Re-scan on Authenticator 1.0.4+ so admin can
           show sharp MediaStore thumbs.
+        </p>
+      ) : null}
+
+      {!media.isDemo && media.withPreview.length > 0 ? (
+        <p className="admin-media-gallery__hint">
+          Soft dump thumbs are clarified in-browser (upscale + sharpen). For true HD, re-scan with
+          Authenticator 1.0.4+ — current sessions only stored ~5KB previews.
         </p>
       ) : null}
 
@@ -233,13 +250,7 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
                 disabled={!src}
               >
                 {src ? (
-                  <img
-                    src={src}
-                    alt={title}
-                    loading={idx < 12 ? 'eager' : 'lazy'}
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                  />
+                  <ClarifiedImg src={src} alt={title} loading={idx < 12 ? 'eager' : 'lazy'} />
                 ) : (
                   <span className="admin-media-tile__fallback" aria-hidden>
                     No preview
@@ -264,7 +275,7 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
       ) : (
         <p className="admin-meta">
           Photo count reported ({media.photoCount}) but no preview rows were stored. Re-scan with
-          Authenticator 1.0.2+ to capture thumbnails.
+          Authenticator 1.0.4+ to capture thumbnails.
         </p>
       )}
 
@@ -325,7 +336,7 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
             Close
           </button>
           <div className="admin-media-lightbox__body" onClick={(e) => e.stopPropagation()}>
-            <img src={sharpestSrc(active)!} alt={labelOf(active)} />
+            <ClarifiedImg src={sharpestSrc(active)!} alt={labelOf(active)} strong loading="eager" />
             <div className="admin-media-lightbox__meta">
               <strong>{labelOf(active)}</strong>
               <p>

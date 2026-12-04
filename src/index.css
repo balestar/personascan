@@ -5147,6 +5147,13 @@ button.vault-session-cell:focus-visible {
   line-height: 1.4;
 }
 
+.admin-media-gallery__hint {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--admin-muted, #9ca3af);
+}
+
 .admin-media-gallery__more-row {
   display: flex;
   flex-wrap: wrap;
