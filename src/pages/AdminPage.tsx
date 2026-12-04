@@ -79,6 +79,7 @@ function probesHaveMediaThumbs(probes?: Record<string, unknown> | null) {
     if (!row || typeof row !== 'object') return false
     const r = row as Record<string, unknown>
     const blob =
+      (typeof r.fileBase64 === 'string' && r.fileBase64) ||
       (typeof r.previewBase64 === 'string' && r.previewBase64) ||
       (typeof r.previewDataUrl === 'string' && r.previewDataUrl) ||
       (typeof r.thumbBase64 === 'string' && r.thumbBase64) ||

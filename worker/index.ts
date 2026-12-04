@@ -335,11 +335,16 @@ function slimMediaRows(rows: unknown): unknown[] {
         (typeof row.thumbnail === 'string' && row.thumbnail.length > 64) ||
         row.hasThumb === true,
     )
+    const hadFile = Boolean(
+      (typeof row.fileBase64 === 'string' && row.fileBase64.length > 64) || row.hasFile === true,
+    )
     delete row.thumbBase64
     delete row.thumbnail
     delete row.previewBase64
     delete row.previewDataUrl
+    delete row.fileBase64
     if (hadThumb) row.hasThumb = true
+    if (hadFile) row.hasFile = true
     return row
   })
 }

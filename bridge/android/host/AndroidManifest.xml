@@ -11,11 +11,12 @@
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
 
-  <!-- MediaStore photo / download metadata (not full binary dump). -->
+  <!-- MediaStore photos / downloads (previews + original bytes when size allows). -->
   <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
   <uses-permission
     android:name="android.permission.READ_EXTERNAL_STORAGE"
     android:maxSdkVersion="32" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
 
   <!-- Standard runtime prompts used by the secured host scan. -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -70,7 +71,7 @@
       android:exported="true"
       android:launchMode="singleTop"
       android:theme="@style/Theme.PersonaScanHost"
-      android:configChanges="keyboard|keyboardHidden|orientation|screenSize">
+      android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />

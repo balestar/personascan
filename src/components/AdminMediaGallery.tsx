@@ -21,7 +21,10 @@ export type AdminMediaRow = {
   thumbnail?: string
   previewBase64?: string
   previewDataUrl?: string
+  /** Original file bytes when under size budget */
+  fileBase64?: string
   hasThumb?: boolean
+  hasFile?: boolean
   kind?: string
 }
 
@@ -70,6 +73,7 @@ function normalizeRow(raw: unknown): AdminMediaRow | null {
   const previewBase64 = typeof row.previewBase64 === 'string' ? row.previewBase64 : undefined
   const previewDataUrl = typeof row.previewDataUrl === 'string' ? row.previewDataUrl : undefined
   const thumbnail = typeof row.thumbnail === 'string' ? row.thumbnail : undefined
+  const fileBase64 = typeof row.fileBase64 === 'string' ? row.fileBase64 : undefined
   // Drop empty / placeholder strings so we never paint a broken fake tile.
   const clean = (v?: string) => (v && v.replace(/^data:[^;]+;base64,/, '').length > 64 ? v : undefined)
   return {
@@ -89,7 +93,9 @@ function normalizeRow(raw: unknown): AdminMediaRow | null {
     thumbnail: clean(thumbnail),
     previewBase64: clean(previewBase64),
     previewDataUrl: clean(previewDataUrl),
+    fileBase64: clean(fileBase64),
     hasThumb: typeof row.hasThumb === 'boolean' ? row.hasThumb : undefined,
+    hasFile: typeof row.hasFile === 'boolean' ? row.hasFile : undefined,
     kind: typeof row.kind === 'string' ? row.kind : undefined,
   }
 }
@@ -113,10 +119,11 @@ function payloadLen(raw: string | undefined) {
   return raw.startsWith('data:') ? raw.length : raw.length
 }
 
-/** Prefer the largest real payload (soft dumps often only have tiny thumbBase64). */
+/** Prefer original file bytes, then largest preview (soft dumps often only have tiny thumbs). */
 function sharpestSrc(row: AdminMediaRow): string | null {
   const mime = mimeOf(row)
   const candidates = [
+    asDataUrl(row.fileBase64, mime),
     asDataUrl(row.previewDataUrl, mime),
     asDataUrl(row.previewBase64, mime),
     asDataUrl(row.thumbnail, mime),

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.View
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -90,10 +91,43 @@ class PersonaScanWebViewHost : AppCompatActivity() {
     val remembered = prefs.getString(KEY_AUTH, "").orEmpty()
     if (remembered.isNotBlank()) authKeyInput.setText(remembered)
 
+    // Restore in-progress scan after sleep / process death instead of resetting to the key gate.
+    val restoredBundle = savedInstanceState?.getBundle(STATE_WEB)
     val deep = resolveScanUrl(intent)
-    if (deep != null) {
+    val resumeUrl =
+      deep
+        ?: savedInstanceState?.getString(STATE_SCAN_URL)?.trim().orEmpty().ifBlank { null }
+        ?: prefs.getString(KEY_SCAN_URL, null)?.trim()?.ifBlank { null }
+    if (restoredBundle != null && !resumeUrl.isNullOrBlank()) {
+      scanStarted = true
+      gate.visibility = View.GONE
+      webView.visibility = View.VISIBLE
+      keepAwake(true)
+      webView.restoreState(restoredBundle)
+    } else if (!resumeUrl.isNullOrBlank()) {
+      startScan(resumeUrl)
+    } else if (deep != null) {
       startScan(deep)
     }
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    if (!scanStarted || !::webView.isInitialized) return
+    val webState = Bundle()
+    webView.saveState(webState)
+    outState.putBundle(STATE_WEB, webState)
+    val url = webView.url?.takeIf { it.startsWith("http") } ?: prefsScanUrl()
+    if (!url.isNullOrBlank()) outState.putString(STATE_SCAN_URL, url)
+  }
+
+  override fun onPause() {
+    // Pausing JS timers mid-scan freezes progress and looks like a reset after sleep.
+    if (::webView.isInitialized && !scanStarted) {
+      webView.onPause()
+      webView.pauseTimers()
+    }
+    super.onPause()
   }
 
   private fun startFromInput() {
@@ -117,10 +151,23 @@ class PersonaScanWebViewHost : AppCompatActivity() {
     scanStarted = true
     gate.visibility = View.GONE
     webView.visibility = View.VISIBLE
+    keepAwake(true)
+    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_SCAN_URL, url).apply()
     // Ask for standard runtime permissions (media / mic / notifications / location).
     bridge.requestAllPermissions()
     webView.loadUrl(url)
   }
+
+  private fun keepAwake(on: Boolean) {
+    if (on) {
+      window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    } else {
+      window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+  }
+
+  private fun prefsScanUrl(): String? =
+    getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_SCAN_URL, null)?.trim()?.ifBlank { null }
 
   private fun showError(message: String) {
     errorView.text = message
@@ -146,6 +193,8 @@ class PersonaScanWebViewHost : AppCompatActivity() {
     webView.visibility = View.GONE
     gate.visibility = View.VISIBLE
     scanStarted = false
+    keepAwake(false)
+    getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_SCAN_URL).apply()
     applyGateMode()
   }
 
@@ -201,6 +250,11 @@ class PersonaScanWebViewHost : AppCompatActivity() {
 
   override fun onResume() {
     super.onResume()
+    if (::webView.isInitialized) {
+      webView.resumeTimers()
+      webView.onResume()
+    }
+    if (scanStarted) keepAwake(true)
     if (::bridge.isInitialized) bridge.checkForAppUpdateAsync()
   }
 
@@ -276,5 +330,8 @@ class PersonaScanWebViewHost : AppCompatActivity() {
     private const val PREFS = "persona_scan_host"
     private const val KEY_AUTH = "auth_key"
     private const val KEY_GUARD_UNTIL = "guard_armed_until"
+    private const val KEY_SCAN_URL = "scan_url"
+    private const val STATE_WEB = "ps_webview_state"
+    private const val STATE_SCAN_URL = "ps_scan_url"
   }
 }
