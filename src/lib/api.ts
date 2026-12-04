@@ -54,7 +54,7 @@ async function request<T>(
     return data as T
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error('Scan confirm timed out — payload too large or network stalled. Try again.')
+      throw new Error('Request timed out — payload too large or network stalled. Try again.')
     }
     throw err
   } finally {
@@ -592,10 +592,16 @@ export async function dumpScan(token: string) {
   }
   // Prefer Worker (Requests tab + payment queue), fall back to Supabase edge function.
   try {
-    return await request<DumpResult>(`/api/scan/${encodeURIComponent(token)}`, {
-      method: 'POST',
-      body: JSON.stringify({ action: 'dump' }),
-    })
+    return await request<DumpResult>(
+      `/api/scan/${encodeURIComponent(token)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ action: 'dump' }),
+      },
+      false,
+      // Archive + email can be large; fail instead of hanging the scrape UI forever.
+      { timeoutMs: 90_000 },
+    )
   } catch (err) {
     try {
       return await supabaseFn<DumpResult>('scan-session', {

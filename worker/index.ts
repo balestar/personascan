@@ -1404,12 +1404,32 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
         const terminateAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
         const dumpPinHash = await hashDumpPin(dumpPin, String(session.id))
         // Keep a private admin archive so console still shows full dump after recipient purge.
+        // Cap media bytes so the dump PATCH cannot hang / 413 and leave scrape unfinished.
+        const ARCHIVE_MAX_CHARS = 3_500_000
+        let archiveProbes: Json | null = (session.probes as Json | null) || null
+        let mediaTrimmed = false
+        const archiveSize = () => {
+          try {
+            return JSON.stringify({
+              findings: session.findings || [],
+              probes: archiveProbes,
+              threatIntel: session.threat_intel || null,
+            }).length
+          } catch {
+            return Number.MAX_SAFE_INTEGER
+          }
+        }
+        if (archiveSize() > ARCHIVE_MAX_CHARS) {
+          archiveProbes = slimProbesForList(archiveProbes)
+          mediaTrimmed = true
+        }
         const adminArchive = {
           findings: session.findings || [],
-          probes: session.probes || null,
+          probes: archiveProbes,
           threatIntel: session.threat_intel || null,
           summary: { ...summary },
           archivedAt: dumpedAt,
+          ...(mediaTrimmed ? { mediaTrimmed: true } : {}),
         }
         const patch = {
           findings: [],

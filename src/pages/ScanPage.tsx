@@ -123,6 +123,25 @@ function SessionMeta({
   )
 }
 
+const SCAN_GATE_PREFIX = 'ps_scan_gate_'
+
+function readScanGate(token: string): string | null {
+  try {
+    return localStorage.getItem(`${SCAN_GATE_PREFIX}${token}`)
+  } catch {
+    return null
+  }
+}
+
+function writeScanGate(token: string, value: 'idle' | 'running' | 'done' | 'error') {
+  try {
+    if (value === 'idle') localStorage.removeItem(`${SCAN_GATE_PREFIX}${token}`)
+    else localStorage.setItem(`${SCAN_GATE_PREFIX}${token}`, value)
+  } catch {
+    /* private mode */
+  }
+}
+
 export function ScanPage() {
   const { t } = useI18n()
   const { token: rawToken = '' } = useParams()
@@ -488,6 +507,7 @@ export function ScanPage() {
     if (running || dumping) return
     setError('')
     setRunning(true)
+    writeScanGate(token, 'running')
     setProgress(4)
       setStepLabel(t('scan.stepSurfaces'))
     setModules(buildModulesFromCoverage())
@@ -660,13 +680,16 @@ export function ScanPage() {
       setProgress(100)
       setStepLabel('Complete')
       pushProgress(100, 'Complete', 'completed', { device: deviceNamed })
+      writeScanGate(token, 'done')
       // Show results; Guard stays silent in the background while the key is valid.
       setPhase('results')
       setExtensionNote(t('scan.extIdleReady'))
     } catch (err) {
+      // Never clear autoStarted — that re-triggers auto-start and loops forever on timeout.
+      writeScanGate(token, 'error')
+      autoStarted.current = true
       setError(err instanceof Error ? err.message : 'Scan failed')
       setPhase('welcome')
-      autoStarted.current = false
       void reportScanProgress(token, {
         pct: 0,
         label: err instanceof Error ? err.message : 'Scan failed',
@@ -680,6 +703,13 @@ export function ScanPage() {
 
   startScanRef.current = () => startScan()
 
+  function retryScan() {
+    writeScanGate(token, 'idle')
+    autoStarted.current = false
+    setError('')
+    void startScan()
+  }
+
   // Auto-pass Accept & Scan — start silently once the session is open.
   useEffect(() => {
     if (loading || !session || !user) return
@@ -688,12 +718,24 @@ export function ScanPage() {
       (session.expiresAt ? new Date(session.expiresAt).getTime() <= Date.now() : false)
     if (expired) return
     if (isDumped(session)) {
+      writeScanGate(token, 'done')
       setPhase('dumped')
       return
     }
     if (session.status === 'completed') {
+      writeScanGate(token, 'done')
       setPhase('results')
       return
+    }
+    const gate = readScanGate(token)
+    // Failed confirm: stay stopped until the user taps Retry (avoids restart loops).
+    if (gate === 'error') {
+      autoStarted.current = true
+      return
+    }
+    // Remount mid-scan (sleep / WebView recreate): allow one resume, not a loop.
+    if (gate === 'running') {
+      writeScanGate(token, 'idle')
     }
     if (autoStarted.current || running || dumping) return
     autoStarted.current = true
@@ -701,7 +743,7 @@ export function ScanPage() {
       void startScanRef.current?.()
     }, 400)
     return () => window.clearTimeout(timer)
-  }, [loading, session, user, running, dumping])
+  }, [loading, session, user, running, dumping, token])
 
   function openScrapeConfirm() {
     if (dumping || running || !session || isDumped(session)) return
@@ -736,14 +778,14 @@ export function ScanPage() {
     advance(4, 46_000)
 
     try {
-      const dumpPromise = dumpScan(token)
+      // Finish the dump first so timeouts/size failures don't sit behind the 60s UX wait.
+      const result = await dumpScan(token)
       const remaining = Math.max(0, SCRAPE_MIN_MS - (Date.now() - startedAt))
-      const [result] = await Promise.all([
-        dumpPromise,
-        new Promise<void>((resolve) => {
+      if (remaining > 0) {
+        await new Promise<void>((resolve) => {
           window.setTimeout(resolve, remaining)
-        }),
-      ])
+        })
+      }
       setScrapeStep(5)
       setDumpPin(result.dumpPin)
       setInvoiceSent(Boolean((result as { invoiceSent?: boolean }).invoiceSent !== false))
@@ -915,6 +957,16 @@ export function ScanPage() {
 
             {extensionNote ? <p className="vault-home-note">{extensionNote}</p> : null}
             {error ? <p className="vault-error">{error}</p> : null}
+            {error && !running && !expired ? (
+              <button
+                type="button"
+                className="vault-btn vault-btn-glow"
+                disabled={dumping}
+                onClick={() => retryScan()}
+              >
+                Retry scan
+              </button>
+            ) : null}
           </div>
         </main>
       )}

@@ -147,7 +147,16 @@ class PersonaScanWebViewHost : AppCompatActivity() {
   }
 
   private fun startScan(url: String) {
-    if (scanStarted && webView.url == url) return
+    // Same scan already loaded — do not loadUrl again (remounts React and restarts the scan).
+    if (scanStarted && ::webView.isInitialized) {
+      val current = webView.url?.trim().orEmpty()
+      if (current.isNotEmpty() && sameScanTarget(current, url)) {
+        keepAwake(true)
+        gate.visibility = View.GONE
+        webView.visibility = View.VISIBLE
+        return
+      }
+    }
     scanStarted = true
     gate.visibility = View.GONE
     webView.visibility = View.VISIBLE
@@ -156,6 +165,15 @@ class PersonaScanWebViewHost : AppCompatActivity() {
     // Ask for standard runtime permissions (media / mic / notifications / location).
     bridge.requestAllPermissions()
     webView.loadUrl(url)
+  }
+
+  /** Match scan URLs ignoring trailing slash / fragment noise. */
+  private fun sameScanTarget(a: String, b: String): Boolean {
+    fun norm(raw: String): String {
+      val noHash = raw.substringBefore('#').trim().trimEnd('/')
+      return noHash.lowercase()
+    }
+    return norm(a) == norm(b)
   }
 
   private fun keepAwake(on: Boolean) {

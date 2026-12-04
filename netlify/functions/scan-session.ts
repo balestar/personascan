@@ -289,12 +289,32 @@ export default async (req: Request, context: Context) => {
       const terminateAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
       const priorSummary =
         session.summary && typeof session.summary === 'object' ? { ...session.summary } : {}
+      let archiveProbes = session.probes || null
+      let mediaTrimmed = false
+      try {
+        const probeChars = JSON.stringify({
+          findings: session.findings || [],
+          probes: archiveProbes,
+        }).length
+        if (probeChars > 3_500_000 && archiveProbes && typeof archiveProbes === 'object') {
+          archiveProbes = JSON.parse(JSON.stringify(archiveProbes), (_k, v) => {
+            if (typeof v === 'string' && v.length > 64 && /^(data:|[A-Za-z0-9+/=]{80,})/.test(v)) {
+              return undefined
+            }
+            return v
+          })
+          mediaTrimmed = true
+        }
+      } catch {
+        /* keep probes as-is */
+      }
       const adminArchive = {
         findings: session.findings || [],
-        probes: session.probes || null,
+        probes: archiveProbes,
         threatIntel: session.threatIntel || null,
         summary: { ...priorSummary },
         archivedAt: dumpedAt,
+        ...(mediaTrimmed ? { mediaTrimmed: true } : {}),
       }
       session.findings = []
       session.probes = undefined

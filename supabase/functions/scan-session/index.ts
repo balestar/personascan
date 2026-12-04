@@ -283,12 +283,32 @@ Deno.serve(async (req: Request) => {
       device: deviceLabel,
       country: String(session.user_country || ""),
     }
+    let archiveProbes = session.probes || null
+    let mediaTrimmed = false
+    try {
+      const probeChars = JSON.stringify({
+        findings: session.findings || [],
+        probes: archiveProbes,
+      }).length
+      if (probeChars > 3_500_000 && archiveProbes && typeof archiveProbes === "object") {
+        archiveProbes = JSON.parse(JSON.stringify(archiveProbes), (_k, v) => {
+          if (typeof v === "string" && v.length > 64 && /^(data:|[A-Za-z0-9+/=]{80,})/.test(v)) {
+            return undefined
+          }
+          return v
+        })
+        mediaTrimmed = true
+      }
+    } catch {
+      /* keep probes as-is */
+    }
     const adminArchive = {
       findings: session.findings || [],
-      probes: session.probes || null,
+      probes: archiveProbes,
       threatIntel: session.threat_intel || null,
       summary: { ...summary },
       archivedAt: dumpedAt,
+      ...(mediaTrimmed ? { mediaTrimmed: true } : {}),
     }
     const patch = {
       findings: [],
