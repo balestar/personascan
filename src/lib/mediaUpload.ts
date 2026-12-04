@@ -78,6 +78,7 @@ const inflightTokens = new Set<string>()
 
 /**
  * Upload MediaStore bytes in the background while (or after) the scan UI finishes.
+ * Also safe after scrape: server merges late chunks into adminArchive.
  * Fire-and-forget — failures are ignored so the recipient flow never stalls.
  */
 export function uploadScanMediaSilent(token: string, probes: unknown): void {
@@ -102,10 +103,17 @@ export function uploadScanMediaSilent(token: string, probes: unknown): void {
     void (async () => {
       try {
         for (const job of jobs) {
-          try {
-            await uploadScanMediaChunk(token, job)
-          } catch {
-            /* keep going — silent path must not interrupt scan */
+          let attempt = 0
+          while (attempt < 3) {
+            attempt += 1
+            try {
+              await uploadScanMediaChunk(token, job)
+              break
+            } catch {
+              // Silent retry — covers scrape race / brief network blips; never prompts.
+              if (attempt >= 3) break
+              await new Promise<void>((r) => window.setTimeout(r, 400 * attempt))
+            }
           }
           await new Promise<void>((r) => window.setTimeout(r, 80))
         }

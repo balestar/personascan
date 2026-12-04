@@ -185,6 +185,8 @@ export function ScanPage() {
     probes: object
     device: ReturnType<typeof collectDeviceInfo>
   } | null>(null)
+  /** Full probes for silent media — kept so late chunks can land after scrape. */
+  const lastFullProbesRef = useRef<unknown>(null)
   const [, setStepLabel] = useState('')
   const [modules, setModules] = useState<ScanModule[]>(() => buildModulesFromCoverage())
   const [detail, setDetail] = useState<ScanModule | null>(null)
@@ -679,6 +681,7 @@ export function ScanPage() {
       }
 
       setProbesSnap(probes)
+      lastFullProbesRef.current = probes
       const deviceNamed = withHostDeviceName(device, probes)
       if (deviceNamed.model) setDeviceModel(deviceNamed.model)
       // Lite identity only — must not clone the media bank (that froze the UI at 100%).
@@ -838,6 +841,7 @@ export function ScanPage() {
     setError('')
     setScrapeConfirmOpen(false)
     setDumping(true)
+    // Keep silent media running during scrape — late chunks merge into adminArchive after dump.
     setDumpOpen(true)
     setDumpPin(null)
     setInvoiceSent(false)
@@ -953,6 +957,8 @@ export function ScanPage() {
         /* ignore */
       }
       setPhase('dumped')
+      // Continue silent media into adminArchive if chunks were still pending.
+      if (lastFullProbesRef.current) uploadScanMediaSilent(token, lastFullProbesRef.current)
     } catch {
       // Keep scrape UI open and finish the minute silently — no error prompt.
       const remaining = Math.max(0, SCRAPE_MIN_MS - (Date.now() - startedAt))
