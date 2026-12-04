@@ -6,7 +6,7 @@ export const PUBLIC_SCAN_SITE =
 
 /** Current Authenticator APK release — keep in sync with bridge/android versionName. */
 export const AUTHENTICATOR_APP_VERSION = '1.0.10'
-export const AUTHENTICATOR_APP_VERSION_CODE = 8
+export const AUTHENTICATOR_APP_VERSION_CODE = 11
 
 export type InviteKindPath = 'scan' | 'extension' | 'authenticator'
 

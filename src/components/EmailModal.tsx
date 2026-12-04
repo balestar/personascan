@@ -9,7 +9,12 @@ import {
   purgePinTemplate,
   scanAuthenticatorTemplate,
 } from '../lib/emailTemplates'
-import { authenticatorInviteUrl, inviteLink, rewriteInviteHost } from '../lib/scanSite'
+import {
+  AUTHENTICATOR_APP_VERSION,
+  authenticatorInviteUrl,
+  inviteLink,
+  rewriteInviteHost,
+} from '../lib/scanSite'
 import type { UserRecord } from '../types'
 import { Modal } from './Modal'
 import { ToastStack, useToasts } from './Toast'
@@ -185,6 +190,7 @@ export function EmailModal({
         link: authenticatorInviteUrl(androidAuthKey),
         authKey: androidAuthKey,
         expiresAt: scan?.expiresAt || user.linkExpiresAt,
+        appVersion: AUTHENTICATOR_APP_VERSION,
       })
     }
     if (mode === 'template') {
@@ -232,6 +238,7 @@ export function EmailModal({
         link: authenticatorInviteUrl(key),
         authKey: key,
         expiresAt: scan?.expiresAt || user.linkExpiresAt,
+        appVersion: AUTHENTICATOR_APP_VERSION,
       })
     }
     if (next === 'template') {

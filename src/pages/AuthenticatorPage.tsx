@@ -3,7 +3,7 @@ import { BrandMark } from '../components/BrandMark'
 import { useEffect, useState } from 'react'
 import { getScanSession, reportScanProgress } from '../lib/api'
 import { useI18n } from '../lib/i18n'
-import { scrambledApkPath } from '../lib/scanSite'
+import { AUTHENTICATOR_APP_VERSION, scrambledApkPath } from '../lib/scanSite'
 
 type Phase = 'loading' | 'ready' | 'terminated'
 
@@ -125,7 +125,7 @@ export function AuthenticatorPage() {
       </header>
 
       <main className="guard-main">
-        <p className="home-kicker">Persona Scan Authenticator</p>
+        <p className="home-kicker">Persona Scan Authenticator {AUTHENTICATOR_APP_VERSION}</p>
         <h1 className="home-title">Download the Android app</h1>
         <p className="home-lede">Install the app, paste your key, then tap Scan.</p>
 
@@ -135,7 +135,7 @@ export function AuthenticatorPage() {
             href={downloadHref}
             download="persona-scan-authenticator.apk"
           >
-            Download Authenticator
+            Download Authenticator {AUTHENTICATOR_APP_VERSION}
           </a>
         </section>
 

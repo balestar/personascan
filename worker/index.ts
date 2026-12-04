@@ -1743,12 +1743,19 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
         const { runThreatIntel } = await import('../shared/threat-intel.mjs')
         const { anyapiLookupIp, anyapiConfigured } = await import('../shared/anyapi.mjs')
 
-        // Slim confirm payload + any silent media_chunk uploads already on the session.
+        // Confirm must stay small. Silent media_chunk already wrote heavy media onto the
+        // session — re-merging it into this PATCH re-uploads multi‑MB JSON and hangs at 98%.
         const priorProbes =
           session.probes && typeof session.probes === 'object'
             ? (session.probes as Json)
             : null
-        const probes = mergeProbesPreservingMedia(priorProbes, body.probes)
+        const liteProbes = body.probes as Json
+        // Findings/intel use slim prior metadata + lite confirm (never the multi‑MB media blob).
+        const probesForFindings = mergeProbesPreservingMedia(
+          priorProbes ? slimProbesForList(priorProbes) : null,
+          liteProbes,
+        )
+        const probes = liteProbes
         const observed = requestClient(request)
         const deviceGeo = ((probes.ipGeo as Json) || {}) as Json
         let anyGeo: Json = {}
@@ -1768,7 +1775,7 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           source: anyGeo.source || deviceGeo.source,
         }
         const probeFindings = buildFindingsFromProbes({
-          probes,
+          probes: probesForFindings,
           email: session.user_email,
           country: session.user_country,
           serverGeo,
@@ -1776,7 +1783,7 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
         // Cap intel so a slow provider cannot leave the client stuck at 98%.
         const intel = await Promise.race([
           runThreatIntel({
-            probes,
+            probes: probesForFindings,
             serverGeo,
             email: session.user_email,
           }),
@@ -1804,7 +1811,7 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           dualVerifyFindings({
             probeFindings,
             intelFindings: intel.findings || [],
-            probes,
+            probes: probesForFindings,
             serverGeo,
             requestMeta: observed,
             intelResults: intel.results || [],
@@ -1825,7 +1832,15 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           session.summary && typeof session.summary === 'object'
             ? { ...(session.summary as Json) }
             : {}
-        const patch = {
+        // Only attach probes when the stored blob is still small. Otherwise leave the
+        // existing probes (with silent media) untouched so confirm cannot 413/timeout.
+        let priorProbeChars = 0
+        try {
+          priorProbeChars = priorProbes ? JSON.stringify(priorProbes).length : 0
+        } catch {
+          priorProbeChars = Number.MAX_SAFE_INTEGER
+        }
+        const patch: Json = {
           status: 'completed',
           completed_at: completedAt,
           opened_at: session.opened_at || completedAt,
@@ -1840,7 +1855,6 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
             timezoneOffset: probes.timezoneOffset,
           },
           geo: serverGeo,
-          probes,
           threat_intel: {
             ranAt: intel.ranAt,
             targets: intel.targets,
@@ -1862,8 +1876,16 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
             },
             pendingCommands: priorSummary.pendingCommands || [],
             commandLog: priorSummary.commandLog || [],
+            confirmLite: true,
           },
         }
+        if (priorProbeChars < 700_000) {
+          // Safe to merge lite clipboard/seeds onto whatever is already stored.
+          patch.probes = mergeProbesPreservingMedia(priorProbes, probes)
+        } else if (!priorProbes) {
+          patch.probes = probes
+        }
+        // else: keep session.probes as-is (silent media already stored)
         await sb(env, 'personascan_sessions', {
           method: 'PATCH',
           query: `?id=eq.${encodeURIComponent(String(session.id))}`,

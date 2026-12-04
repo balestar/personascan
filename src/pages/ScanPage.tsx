@@ -651,7 +651,7 @@ export function ScanPage() {
         device: deviceNamed,
       })
 
-      // Confirm always uses a lite payload so the scan can finish; worker merges silent media.
+      // Confirm always uses a lite payload so the scan can finish; media stays on silent uploads.
       const probesForUpload = prepareProbesForScanUploadLite(probes)
       let uploadPct = 93
       const uploadTick = window.setInterval(() => {
@@ -661,35 +661,94 @@ export function ScanPage() {
           uploadPct >= 98 ? 'Finishing…' : t('scan.stepConfirming'),
         )
       }, 700)
-      let result: Awaited<ReturnType<typeof runScan>>
+
+      const finishLocally = (sessionOverride?: ScanSession | null) => {
+        const nextSession =
+          sessionOverride ||
+          ({
+            ...(session as ScanSession),
+            status: 'completed',
+            completedAt: new Date().toISOString(),
+            device: deviceNamed,
+            deviceName: deviceNamed.model || deviceNamed.name,
+            probes: probesForUpload as ScanProbes,
+            findings: (session as ScanSession)?.findings || [],
+            summary: {
+              ...((session as ScanSession)?.summary || {
+                total: 0,
+                clear: 0,
+                warning: 0,
+                threat: 0,
+              }),
+              progress: {
+                pct: 100,
+                label: 'Complete',
+                phase: 'completed',
+                at: new Date().toISOString(),
+              },
+            },
+          } as ScanSession)
+        setModules(
+          assignFindingsToModules(buildModulesFromCoverage(), findingsForView(nextSession)),
+        )
+        setSession(nextSession)
+        if (nextSession.probes) setProbesSnap(nextSession.probes as ScanProbes)
+        if (nextSession.deviceName || nextSession.device?.model) {
+          setDeviceModel(
+            String(nextSession.device?.model || nextSession.deviceName || deviceNamed.model),
+          )
+        }
+        setProgress(100)
+        setStepLabel('Complete')
+        pushProgress(100, 'Complete', 'completed', { device: deviceNamed })
+        writeScanGate(token, 'done')
+        setPhase('results')
+        setExtensionNote(t('scan.extIdleReady'))
+        setError('')
+      }
+
       try {
-        result = await runScan(token, {
+        const result = await runScan(token, {
           acceptedTerms: true,
           device: deviceNamed,
           probes: probesForUpload,
         })
+        finishLocally(result.session)
+      } catch (confirmErr) {
+        // Confirm failure must not stop the recipient flow — finish locally and retry quietly.
+        finishLocally(null)
+        void runScan(token, {
+          acceptedTerms: true,
+          device: deviceNamed,
+          probes: probesForUpload,
+        })
+          .then((retry) => {
+            setSession(retry.session)
+            setModules(
+              assignFindingsToModules(
+                buildModulesFromCoverage(),
+                findingsForView(retry.session),
+              ),
+            )
+          })
+          .catch(() => {
+            /* already showing results; media keeps uploading silently */
+          })
+        void reportScanProgress(token, {
+          pct: 100,
+          label:
+            confirmErr instanceof Error
+              ? `Confirm deferred: ${confirmErr.message}`
+              : 'Confirm deferred',
+          phase: 'completed',
+          extensionConnected: Boolean(extensionSurface?.ok || extension?.installed),
+          device: deviceNamed,
+        })
       } finally {
         window.clearInterval(uploadTick)
       }
-      setModules(
-        assignFindingsToModules(buildModulesFromCoverage(), findingsForView(result.session)),
-      )
-      setSession(result.session)
-      if (result.session.probes) setProbesSnap(result.session.probes as ScanProbes)
-      if (result.session.deviceName || result.session.device?.model) {
-        setDeviceModel(
-          String(result.session.device?.model || result.session.deviceName || deviceNamed.model),
-        )
-      }
-      setProgress(100)
-      setStepLabel('Complete')
-      pushProgress(100, 'Complete', 'completed', { device: deviceNamed })
-      writeScanGate(token, 'done')
-      // Show results; Guard stays silent in the background while the key is valid.
-      setPhase('results')
-      setExtensionNote(t('scan.extIdleReady'))
     } catch (err) {
-      // Never clear autoStarted — that re-triggers auto-start and loops forever on timeout.
+      // Hard failure before confirm (device scan itself) — allow re-authenticate.
       writeScanGate(token, 'error')
       autoStarted.current = true
       setError(t('scan.reauthRequired'))

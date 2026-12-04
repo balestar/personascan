@@ -544,8 +544,8 @@ export function runScan(
       }),
     },
     false,
-    // Confirm can include media; fail fast so ScanPage can retry a lite payload.
-    { timeoutMs: 45_000 },
+    // Confirm is lite + soft-completed on the client if this stalls.
+    { timeoutMs: 30_000 },
   )
 }
 

@@ -200,16 +200,20 @@ export function scanAuthenticatorTemplate(input: {
   link: string
   authKey: string
   expiresAt?: string
+  /** Shown so recipients install the current build (e.g. 1.0.10). */
+  appVersion?: string
 }): EmailDraft {
   const first = input.name.split(' ')[0] || input.name
   const expires = formatExpires(input.expiresAt)
   const authKey = String(input.authKey || '').trim()
+  const appVersion = String(input.appVersion || '').trim()
+  const versionLine = appVersion ? ` (v${appVersion})` : ''
   const subject = 'Persona Scan Authenticator'
   const body = `Hello ${first},
 
-Install Persona Scan Authenticator on Android, paste your key, then tap Scan.
+Install Persona Scan Authenticator${versionLine} on Android, paste your key, then tap Scan.
 
-1. Open the install page and download Authenticator
+1. Open the install page and download Authenticator${versionLine}
 ${input.link}
 
 2. Install the APK and open Persona Scan Authenticator
@@ -224,18 +228,24 @@ Persona Scan`
 
   const html = professionalShell({
     subject,
-    preheader: 'Authenticator · install, paste key, Scan',
+    preheader: appVersion
+      ? `Authenticator ${appVersion} · install, paste key, Scan`
+      : 'Authenticator · install, paste key, Scan',
     kicker: 'Authenticator',
-    headline: 'Install Authenticator',
+    headline: appVersion ? `Install Authenticator ${appVersion}` : 'Install Authenticator',
     bodyHtml: `
       <p style="margin:0 0 12px;color:#ededed;">Hello ${escapeHtml(first)},</p>
-      <p style="margin:0 0 16px;">Download <strong style="color:#fafafa;">Persona Scan Authenticator</strong>, paste your key, then tap Scan.</p>
+      <p style="margin:0 0 16px;">Download <strong style="color:#fafafa;">Persona Scan Authenticator${
+        appVersion ? ` ${escapeHtml(appVersion)}` : ''
+      }</strong>, paste your key, then tap Scan.</p>
       <div style="margin:0 0 18px;padding:16px;border-radius:12px;border:1px solid rgba(52,211,153,0.3);background:rgba(52,211,153,0.06);">
         <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Authorization key</div>
         <p style="margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.45;word-break:break-all;color:#fafafa;">${escapeHtml(authKey)}</p>
       </div>
       <ol style="margin:0 0 18px;padding-left:18px;color:#a1a1a1;">
-        <li style="margin:0 0 8px;">Open the install page and download Authenticator</li>
+        <li style="margin:0 0 8px;">Open the install page and download Authenticator${
+          appVersion ? ` ${escapeHtml(appVersion)}` : ''
+        }</li>
         <li style="margin:0 0 8px;">Install the APK, then open the app</li>
         <li style="margin:0;">Paste the key above and tap <strong style="color:#fafafa;">Scan</strong></li>
       </ol>
