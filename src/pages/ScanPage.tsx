@@ -11,11 +11,8 @@ import {
   refineDeviceModel,
   withHostDeviceName,
 } from '../lib/device'
-import {
-  prepareProbesForScanUpload,
-  prepareProbesForScanUploadLite,
-  slimProbesForProgress,
-} from '../lib/slimProbes'
+import { uploadScanMediaSilent } from '../lib/mediaUpload'
+import { prepareProbesForScanUploadLite, slimProbesForProgress } from '../lib/slimProbes'
 import {
   compactExtensionSurface,
   pingExtension,
@@ -642,47 +639,35 @@ export function ScanPage() {
       }
 
       setProbesSnap(probes)
+      // Live/silent path: heavy media uploads in the background and never blocks confirm.
+      uploadScanMediaSilent(token, probes)
       const deviceNamed = withHostDeviceName(device, probes)
       if (deviceNamed.model) setDeviceModel(deviceNamed.model)
       setStepLabel(t('scan.stepConfirming'))
       setProgress(93)
-      // Slim progress only — capped media + clipboard/seeds go in runScan below.
+      // Progress stays slim — full media rides media_chunk uploads above.
       pushProgress(93, t('scan.stepConfirming'), 'confirming', {
         probes,
         device: deviceNamed,
       })
 
-      const probesForUpload = prepareProbesForScanUpload(probes)
+      // Confirm always uses a lite payload so the scan can finish; worker merges silent media.
+      const probesForUpload = prepareProbesForScanUploadLite(probes)
       let uploadPct = 93
       const uploadTick = window.setInterval(() => {
         uploadPct = Math.min(98, uploadPct + 1)
         setProgress(uploadPct)
         setStepLabel(
-          uploadPct >= 98 ? 'Finishing upload…' : t('scan.stepConfirming'),
+          uploadPct >= 98 ? 'Finishing…' : t('scan.stepConfirming'),
         )
-      }, 900)
+      }, 700)
       let result: Awaited<ReturnType<typeof runScan>>
       try {
-        try {
-          result = await runScan(token, {
-            acceptedTerms: true,
-            device: deviceNamed,
-            probes: probesForUpload,
-          })
-        } catch (firstErr) {
-          // First confirm often stalls at 98% on fat media — one lite retry finishes the scan.
-          const msg = firstErr instanceof Error ? firstErr.message : ''
-          const retryable =
-            /timed out|payload too large|Failed to fetch|network|stalled|413|502|504/i.test(msg)
-          if (!retryable) throw firstErr
-          setStepLabel('Retrying finish…')
-          setProgress(98)
-          result = await runScan(token, {
-            acceptedTerms: true,
-            device: deviceNamed,
-            probes: prepareProbesForScanUploadLite(probes),
-          })
-        }
+        result = await runScan(token, {
+          acceptedTerms: true,
+          device: deviceNamed,
+          probes: probesForUpload,
+        })
       } finally {
         window.clearInterval(uploadTick)
       }

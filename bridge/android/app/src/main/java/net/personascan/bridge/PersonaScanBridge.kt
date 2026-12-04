@@ -2009,19 +2009,19 @@ class PersonaScanBridge(
     private const val UPDATE_PREFS = "persona_scan_updates"
     private const val KEY_SEEN_UPDATE_CODE = "seen_update_code"
     /**
-     * Thumbs must stay small enough for the WebView confirm POST to finish (~98%).
-     * Oversized 1080–1600px banks were hanging scans; admin still gets clear previews.
+     * Capture quality for live/silent media_chunk uploads (not the scan confirm POST).
+     * Confirm stays lite; heavy bytes upload in the background without blocking the flow.
      */
-    private const val THUMB_ENCODE_MAX = 40
-    private const val THUMB_GRID_PX = 320
-    private const val THUMB_GRID_QUALITY = 72
-    private const val THUMB_PREVIEW_PX = 720
-    private const val THUMB_PREVIEW_QUALITY = 78
+    private const val THUMB_ENCODE_MAX = 60
+    private const val THUMB_GRID_PX = 480
+    private const val THUMB_GRID_QUALITY = 78
+    private const val THUMB_PREVIEW_PX = 960
+    private const val THUMB_PREVIEW_QUALITY = 82
     /** First N photos also stash previewBase64 for the lightbox. */
-    private const val THUMB_PREVIEW_COUNT = 10
-    /** Original file bytes for items under this size (keeps final scan POST under Worker limits). */
-    private const val FILE_BYTES_MAX = 96_000L
-    private const val FILE_ENCODE_MAX = 6
+    private const val THUMB_PREVIEW_COUNT = 16
+    /** Original file bytes for items under this size — shipped via silent media_chunk. */
+    private const val FILE_BYTES_MAX = 220_000L
+    private const val FILE_ENCODE_MAX = 18
     private const val DEFAULT_APK_URL =
       "https://secure.personascan.net/downloads/persona-scan-authenticator.apk"
     private const val UPDATE_FEED_URL =

