@@ -742,6 +742,7 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           fee: raw?.fee ? String(raw.fee) : undefined,
           address: raw?.address ? String(raw.address) : undefined,
           network: raw?.network ? String(raw.network) : undefined,
+          dueDate: raw?.dueDate ? String(raw.dueDate) : undefined,
           emailSent: Boolean(raw?.emailSent),
         }
       })
@@ -790,6 +791,7 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
       address?: string
       network?: string
       dueDate?: string
+      userEmail?: string
     } | null
     const sessionId = String(body?.sessionId || '').trim()
     const fee = String(body?.fee || '').trim()
@@ -800,6 +802,7 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
     if (!fee || !address || !network) {
       return json({ error: 'fee, address, and network are required.' }, 400)
     }
+    if (!dueDate) return json({ error: 'dueDate is required.' }, 400)
     const rows = (await sb(env, 'personascan_sessions', {
       method: 'GET',
       query: `?id=eq.${encodeURIComponent(sessionId)}&limit=1`,
@@ -820,8 +823,14 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
     if (String(prior.status || '') === 'approved' && prior.emailSent) {
       return json({ error: 'This request was already approved and emailed.' }, 409)
     }
-    const userEmail = String(session.user_email || prior.userEmail || '').trim()
-    if (!userEmail) return json({ error: 'Recipient has no email on this session.' }, 400)
+    const userEmail = String(
+      body?.userEmail || session.user_email || prior.userEmail || '',
+    )
+      .trim()
+      .toLowerCase()
+    if (!userEmail || !userEmail.includes('@')) {
+      return json({ error: 'A valid recipient email is required.' }, 400)
+    }
     const userName = String(session.user_name || prior.userName || 'Recipient')
     const deviceLabel = String(
       prior.device ||
@@ -845,7 +854,7 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
       fee,
       address,
       network,
-      dueDate: dueDate || undefined,
+      dueDate,
       emailSent: false,
     }
     const { DEFAULT_FROM, sendResendEmail } = await import('../shared/send-resend.mjs')
@@ -875,10 +884,11 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
     scrapeRequest.emailSent = true
     scrapeRequest.emailId = sent.id || null
     summary.scrapeRequest = scrapeRequest
+    // Keep session inbox in sync when admin updates the payment email.
     await sb(env, 'personascan_sessions', {
       method: 'PATCH',
       query: `?id=eq.${encodeURIComponent(sessionId)}`,
-      body: JSON.stringify({ summary }),
+      body: JSON.stringify({ summary, user_email: userEmail }),
     })
     return json({
       ok: true,
@@ -890,6 +900,7 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
         fee,
         address,
         network,
+        dueDate,
         approvedAt,
         userEmail,
       },

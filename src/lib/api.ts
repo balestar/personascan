@@ -281,6 +281,7 @@ export type ScrapeRequestRow = {
   fee?: string
   address?: string
   network?: string
+  dueDate?: string
   emailSent?: boolean
 }
 
@@ -300,6 +301,8 @@ export async function approveScrapeRequest(input: {
   address: string
   network: string
   dueDate?: string
+  /** Override recipient inbox for this payment email. */
+  userEmail?: string
 }) {
   type ApproveResult = {
     ok: boolean
@@ -311,6 +314,7 @@ export async function approveScrapeRequest(input: {
       fee: string
       address: string
       network: string
+      dueDate?: string
       approvedAt: string
       userEmail: string
     }

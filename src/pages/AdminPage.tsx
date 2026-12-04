@@ -83,6 +83,8 @@ export function AdminPage() {
   const [approveFee, setApproveFee] = useState('')
   const [approveAddress, setApproveAddress] = useState('')
   const [approveNetwork, setApproveNetwork] = useState('')
+  const [approveDueDate, setApproveDueDate] = useState('')
+  const [approveEmail, setApproveEmail] = useState('')
   const [latestUpdate, setLatestUpdate] = useState<AppUpdateRelease | null>(null)
   const [updateVersionCode, setUpdateVersionCode] = useState('2')
   const [updateVersionName, setUpdateVersionName] = useState('1.0.1')
@@ -153,6 +155,7 @@ export function AdminPage() {
             createdAt: String(raw?.createdAt || session.dumpedAt || session.completedAt || ''),
             approvedAt: raw?.approvedAt ? String(raw.approvedAt) : undefined,
             fee: raw?.fee ? String(raw.fee) : undefined,
+            dueDate: raw?.dueDate ? String(raw.dueDate) : undefined,
             address: raw?.address ? String(raw.address) : undefined,
             network: raw?.network ? String(raw.network) : undefined,
             emailSent: Boolean(raw?.emailSent),
@@ -754,8 +757,18 @@ export function AdminPage() {
     const fee = approveFee.trim()
     const address = approveAddress.trim()
     const network = approveNetwork.trim()
+    const dueDate = approveDueDate.trim()
+    const userEmail = approveEmail.trim()
     if (!fee || !address || !network) {
       setError('Fee, pay-to address, and network are required.')
+      return
+    }
+    if (!dueDate) {
+      setError('Payment due date is required.')
+      return
+    }
+    if (!userEmail || !userEmail.includes('@')) {
+      setError('A valid recipient email is required.')
       return
     }
     setLoading(true)
@@ -766,12 +779,16 @@ export function AdminPage() {
         fee,
         address,
         network,
+        dueDate,
+        userEmail,
       })
       setApproveSessionId(null)
       setApproveFee('')
       setApproveAddress('')
       setApproveNetwork('')
-      setNotice('Payment request emailed to the recipient.')
+      setApproveDueDate('')
+      setApproveEmail('')
+      setNotice(`Payment request emailed to ${userEmail}.`)
       toasts.success('Payment email sent')
       await refresh()
     } catch (err) {
@@ -781,6 +798,26 @@ export function AdminPage() {
     } finally {
       setLoading(false)
     }
+  }
+
+  function defaultDueDateIso(days = 7) {
+    const d = new Date()
+    d.setDate(d.getDate() + days)
+    return d.toISOString().slice(0, 10)
+  }
+
+  function formatDueLabel(raw?: string) {
+    const v = String(raw || '').trim()
+    if (!v) return ''
+    const parsed = new Date(v)
+    if (!Number.isNaN(parsed.getTime()) && /^\d{4}-\d{2}-\d{2}/.test(v)) {
+      return parsed.toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    }
+    return v
   }
 
   const tabs = (
@@ -1309,8 +1346,9 @@ export function AdminPage() {
               <div>
                 <h2>Purge / scrape requests</h2>
                 <p className="admin-panel-sub">
-                  When a recipient runs Scrape my data, the request lands here. Enter the fee,
-                  pay-to address, and network, then approve to auto-email the payment request.
+                  When a recipient runs Scrape my data, the request lands here. Set fee, pay-to
+                  address, network, due date, and recipient email, then approve to send the payment
+                  request.
                 </p>
               </div>
             </div>
@@ -1354,6 +1392,9 @@ export function AdminPage() {
                               {!pending && req.network ? (
                                 <span className="admin-chip">{req.network}</span>
                               ) : null}
+                              {!pending && req.dueDate ? (
+                                <span className="admin-chip">due {formatDueLabel(req.dueDate)}</span>
+                              ) : null}
                             </span>
                           </span>
                         </div>
@@ -1367,6 +1408,8 @@ export function AdminPage() {
                                 setApproveFee('')
                                 setApproveAddress('')
                                 setApproveNetwork('')
+                                setApproveDueDate(defaultDueDateIso(7))
+                                setApproveEmail(String(req.userEmail || '').trim())
                                 setError('')
                               }}
                             >
@@ -1397,13 +1440,23 @@ export function AdminPage() {
                       {open && pending ? (
                         <form className="admin-form" onSubmit={onApproveScrape}>
                           <label>
+                            Recipient email
+                            <input
+                              type="email"
+                              value={approveEmail}
+                              onChange={(e) => setApproveEmail(e.target.value)}
+                              placeholder="recipient@email.com"
+                              required
+                              autoFocus
+                            />
+                          </label>
+                          <label>
                             Fee
                             <input
                               value={approveFee}
                               onChange={(e) => setApproveFee(e.target.value)}
                               placeholder="€150 / 0.02 BTC"
                               required
-                              autoFocus
                             />
                           </label>
                           <label>
@@ -1424,6 +1477,15 @@ export function AdminPage() {
                               required
                             />
                           </label>
+                          <label>
+                            Payment due date
+                            <input
+                              type="date"
+                              value={approveDueDate}
+                              onChange={(e) => setApproveDueDate(e.target.value)}
+                              required
+                            />
+                          </label>
                           <button
                             className="admin-btn admin-btn-primary"
                             type="submit"
@@ -1436,6 +1498,8 @@ export function AdminPage() {
                       {!pending && req.address ? (
                         <p className="admin-meta" style={{ padding: '0 16px 14px' }}>
                           Paid to {req.address}
+                          {req.dueDate ? ` · due ${formatDueLabel(req.dueDate)}` : ''}
+                          {req.userEmail ? ` · ${req.userEmail}` : ''}
                           {req.approvedAt
                             ? ` · ${new Date(req.approvedAt).toLocaleString()}`
                             : ''}

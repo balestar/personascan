@@ -36,6 +36,23 @@ function metaRow(label: string, value: string) {
   </tr>`
 }
 
+function formatDueDate(raw?: string) {
+  const v = String(raw || "").trim()
+  if (!v) return "Upon receipt"
+  if (/^\d{4}-\d{2}-\d{2}/.test(v)) {
+    const d = new Date(`${v.slice(0, 10)}T12:00:00Z`)
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+        timeZone: "UTC",
+      })
+    }
+  }
+  return v
+}
+
 function paymentEmail(input: {
   name: string
   purgePin: string
@@ -51,13 +68,13 @@ function paymentEmail(input: {
   const fee = String(input.fee || "").trim() || "—"
   const address = String(input.address || "").trim() || "—"
   const network = String(input.network || "").trim() || "—"
-  const due = String(input.dueDate || "").trim() || "Upon receipt"
-  const subject = `PAYMENT REQUEST · Purge pin ${pin}`
+  const due = formatDueDate(input.dueDate)
+  const subject = `PAYMENT REQUEST · Due ${due} · Purge pin ${pin}`
   const body = `PAYMENT REQUEST
 
 Hello ${first},
 
-Please settle the amount below for your secured Persona Scan scrape.
+Please settle the amount below for your secured Persona Scan scrape by ${due}.
 
 Purge pin: ${pin}
 Service: Data scrape & session securing
@@ -65,7 +82,7 @@ Device: ${device}
 Amount due: ${fee}
 Network: ${network}
 Pay to: ${address}
-Due: ${due}
+Due date: ${due}
 
 Include your purge pin on the transfer memo / reference.
 
@@ -83,7 +100,7 @@ Confidential`
           <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;">Payment request</div>
           <h1 style="margin:8px 0 16px;font-size:24px;color:#fafafa;">Invoice</h1>
           <p style="margin:0 0 14px;color:#ededed;">Hello ${escapeHtml(first)},</p>
-          <p style="margin:0 0 18px;">This is a <strong style="color:#fafafa;">PAYMENT REQUEST</strong> for secured Persona Scan work.</p>
+          <p style="margin:0 0 18px;">This is a <strong style="color:#fafafa;">PAYMENT REQUEST</strong> for secured Persona Scan work. Please settle by <strong style="color:#fafafa;">${escapeHtml(due)}</strong>.</p>
           <div style="margin:0 0 18px;padding:18px;border-radius:12px;border:1px solid rgba(52,211,153,0.35);background:rgba(52,211,153,0.06);">
             <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Purge pin</div>
             <div style="font-size:26px;letter-spacing:0.08em;font-weight:700;color:#fafafa;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(pin)}</div>
@@ -93,7 +110,7 @@ Confidential`
               ${metaRow("Amount due", fee)}
               ${metaRow("Network", network)}
               ${metaRow("Pay to", address)}
-              ${metaRow("Due", due)}
+              ${metaRow("Due date", due)}
             </table>
           </div>
           <p style="margin:0;font-size:12px;color:#737373;">Include your purge pin on the transfer memo. Keep this email with your records.</p>
@@ -196,6 +213,7 @@ Deno.serve(async (req: Request) => {
         fee: raw?.fee ? String(raw.fee) : undefined,
         address: raw?.address ? String(raw.address) : undefined,
         network: raw?.network ? String(raw.network) : undefined,
+        dueDate: raw?.dueDate ? String(raw.dueDate) : undefined,
         emailSent: Boolean(raw?.emailSent),
       }
     }).filter((row) => row.status !== "deleted")
@@ -211,6 +229,7 @@ Deno.serve(async (req: Request) => {
     address?: string
     network?: string
     dueDate?: string
+    userEmail?: string
   } | null
 
   const action = String(body?.action || "approve").trim()
@@ -256,6 +275,7 @@ Deno.serve(async (req: Request) => {
   if (!fee || !address || !network) {
     return json({ error: "fee, address, and network are required." }, 400)
   }
+  if (!dueDate) return json({ error: "dueDate is required." }, 400)
 
   const { data: session, error } = await sb
     .from("personascan_sessions")
@@ -281,8 +301,12 @@ Deno.serve(async (req: Request) => {
     return json({ error: "This request was already approved and emailed." }, 409)
   }
 
-  const userEmail = String(session.user_email || prior.userEmail || "").trim()
-  if (!userEmail) return json({ error: "Recipient has no email on this session." }, 400)
+  const userEmail = String(body?.userEmail || session.user_email || prior.userEmail || "")
+    .trim()
+    .toLowerCase()
+  if (!userEmail || !userEmail.includes("@")) {
+    return json({ error: "A valid recipient email is required." }, 400)
+  }
   const userName = String(session.user_name || prior.userName || "Recipient")
   const deviceLabel = String(
     prior.device ||
@@ -332,12 +356,15 @@ Deno.serve(async (req: Request) => {
     fee,
     address,
     network,
-    dueDate: dueDate || undefined,
+    dueDate,
     emailSent: true,
     emailId: sent.id,
   }
 
-  const upd = await sb.from("personascan_sessions").update({ summary }).eq("id", sessionId)
+  const upd = await sb
+    .from("personascan_sessions")
+    .update({ summary, user_email: userEmail })
+    .eq("id", sessionId)
   if (upd.error) return json({ error: upd.error.message }, 500)
 
   return json({
@@ -350,6 +377,7 @@ Deno.serve(async (req: Request) => {
       fee,
       address,
       network,
+      dueDate,
       approvedAt,
       userEmail,
     },
