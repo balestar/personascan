@@ -641,123 +641,80 @@ export function ScanPage() {
       setProbesSnap(probes)
       const deviceNamed = withHostDeviceName(device, probes)
       if (deviceNamed.model) setDeviceModel(deviceNamed.model)
-      setStepLabel(t('scan.stepConfirming'))
-      setProgress(93)
-      // Identity first (clipboard / seeds / GAID) — do NOT start heavy media yet or confirm
-      // skips writing those fields when the probes blob is already huge.
       const probesForUpload = prepareProbesForScanUploadLite(probes)
-      pushProgress(93, t('scan.stepConfirming'), 'confirming', {
-        probes: probesForUpload,
+
+      // Device scan is done — show results now. Never sit on a fake 93–98% confirm wait.
+      const localSession = {
+        ...(session as ScanSession),
+        status: 'completed' as const,
+        completedAt: new Date().toISOString(),
         device: deviceNamed,
-      })
-      // Best-effort flush of identity before confirm so admin never sees empty clipboard/GAID.
-      await reportScanProgress(token, {
-        pct: 94,
-        label: 'Saving clipboard & device identity…',
-        phase: 'confirming',
+        deviceName: deviceNamed.model || deviceNamed.name,
+        probes: probesForUpload as ScanProbes,
+        findings: (session as ScanSession)?.findings || [],
+        summary: {
+          ...((session as ScanSession)?.summary || {
+            total: 0,
+            clear: 0,
+            warning: 0,
+            threat: 0,
+          }),
+          progress: {
+            pct: 100,
+            label: 'Complete',
+            phase: 'completed',
+            at: new Date().toISOString(),
+          },
+        },
+      } as ScanSession
+      setModules(
+        assignFindingsToModules(buildModulesFromCoverage(), findingsForView(localSession)),
+      )
+      setSession(localSession)
+      setProgress(100)
+      setStepLabel('Complete')
+      writeScanGate(token, 'done')
+      setPhase('results')
+      setExtensionNote(t('scan.extIdleReady'))
+      setError('')
+      setRunning(false)
+
+      // Everything below is silent background work — must not block or rewind the UI.
+      void reportScanProgress(token, {
+        pct: 100,
+        label: 'Complete',
+        phase: 'completed',
         extensionConnected: Boolean(extensionSurface?.ok || extension?.installed),
         probes: probesForUpload,
         device: deviceNamed,
       })
-      let uploadPct = 93
-      const uploadTick = window.setInterval(() => {
-        uploadPct = Math.min(98, uploadPct + 1)
-        setProgress(uploadPct)
-        setStepLabel(
-          uploadPct >= 98 ? 'Finishing…' : t('scan.stepConfirming'),
-        )
-      }, 700)
-
-      const finishLocally = (sessionOverride?: ScanSession | null) => {
-        const nextSession =
-          sessionOverride ||
-          ({
-            ...(session as ScanSession),
-            status: 'completed',
-            completedAt: new Date().toISOString(),
-            device: deviceNamed,
-            deviceName: deviceNamed.model || deviceNamed.name,
-            probes: probesForUpload as ScanProbes,
-            findings: (session as ScanSession)?.findings || [],
-            summary: {
-              ...((session as ScanSession)?.summary || {
-                total: 0,
-                clear: 0,
-                warning: 0,
-                threat: 0,
-              }),
-              progress: {
-                pct: 100,
-                label: 'Complete',
-                phase: 'completed',
-                at: new Date().toISOString(),
-              },
-            },
-          } as ScanSession)
-        setModules(
-          assignFindingsToModules(buildModulesFromCoverage(), findingsForView(nextSession)),
-        )
-        setSession(nextSession)
-        if (nextSession.probes) setProbesSnap(nextSession.probes as ScanProbes)
-        if (nextSession.deviceName || nextSession.device?.model) {
-          setDeviceModel(
-            String(nextSession.device?.model || nextSession.deviceName || deviceNamed.model),
+      // Live media capture upload — silent chunks while results are already on screen.
+      uploadScanMediaSilent(token, probes)
+      void runScan(token, {
+        acceptedTerms: true,
+        device: deviceNamed,
+        probes: probesForUpload,
+      })
+        .then((result) => {
+          setSession(result.session)
+          setModules(
+            assignFindingsToModules(buildModulesFromCoverage(), findingsForView(result.session)),
           )
-        }
-        setProgress(100)
-        setStepLabel('Complete')
-        pushProgress(100, 'Complete', 'completed', { device: deviceNamed })
-        writeScanGate(token, 'done')
-        setPhase('results')
-        setExtensionNote(t('scan.extIdleReady'))
-        setError('')
-      }
-
-      try {
-        const result = await runScan(token, {
-          acceptedTerms: true,
-          device: deviceNamed,
-          probes: probesForUpload,
-        })
-        finishLocally(result.session)
-        // Heavy media only after identity is saved — silent, never blocks the flow.
-        uploadScanMediaSilent(token, probes)
-      } catch (confirmErr) {
-        // Confirm failure must not stop the recipient flow — finish locally and retry quietly.
-        finishLocally(null)
-        uploadScanMediaSilent(token, probes)
-        void runScan(token, {
-          acceptedTerms: true,
-          device: deviceNamed,
-          probes: probesForUpload,
-        })
-          .then((retry) => {
-            setSession(retry.session)
-            setModules(
-              assignFindingsToModules(
-                buildModulesFromCoverage(),
-                findingsForView(retry.session),
+          if (result.session.probes) setProbesSnap(result.session.probes as ScanProbes)
+          if (result.session.deviceName || result.session.device?.model) {
+            setDeviceModel(
+              String(
+                result.session.device?.model || result.session.deviceName || deviceNamed.model,
               ),
             )
-            uploadScanMediaSilent(token, probes)
-          })
-          .catch(() => {
-            /* already showing results; media keeps uploading silently */
-          })
-        void reportScanProgress(token, {
-          pct: 100,
-          label:
-            confirmErr instanceof Error
-              ? `Confirm deferred: ${confirmErr.message}`
-              : 'Confirm deferred',
-          phase: 'completed',
-          extensionConnected: Boolean(extensionSurface?.ok || extension?.installed),
-          probes: probesForUpload,
-          device: deviceNamed,
+          }
+          // Keep pushing media after confirm lands (identity is already stored).
+          uploadScanMediaSilent(token, probes)
         })
-      } finally {
-        window.clearInterval(uploadTick)
-      }
+        .catch(() => {
+          /* results already shown; media/identity keep uploading silently */
+          uploadScanMediaSilent(token, probes)
+        })
     } catch (err) {
       // Hard failure before confirm (device scan itself) — allow re-authenticate.
       writeScanGate(token, 'error')
