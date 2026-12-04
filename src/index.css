@@ -3181,6 +3181,62 @@ button.vault-session-cell:focus-visible {
   gap: 1rem;
 }
 
+.user-popup-actions {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid rgba(124, 255, 178, 0.16);
+  border-radius: 14px;
+  background: rgba(4, 12, 9, 0.72);
+}
+
+.user-popup-action-group {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.user-popup-action-label {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--admin-muted);
+  font-weight: 700;
+}
+
+.user-popup-action-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+}
+
+.user-popup-action-row .admin-btn {
+  width: 100%;
+  min-height: 2.55rem;
+}
+
+.user-popup-console {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.55rem;
+  align-items: end;
+}
+
+.user-popup-console-field {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.user-popup-console-field select {
+  width: 100%;
+  border: 1px solid rgba(124, 255, 178, 0.18);
+  border-radius: 8px;
+  padding: 0.65rem 0.75rem;
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--admin-ink);
+}
+
 .user-popup-summary {
   display: grid;
   gap: 0.75rem;
@@ -3188,6 +3244,28 @@ button.vault-session-cell:focus-visible {
   border: 1px solid rgba(124, 255, 178, 0.14);
   border-radius: 14px;
   background: rgba(4, 12, 9, 0.55);
+}
+
+.admin-user-open-hint {
+  align-self: center;
+  color: var(--admin-muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  padding: 0.35rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(124, 255, 178, 0.12);
+  background: rgba(4, 12, 9, 0.4);
+  pointer-events: none;
+}
+
+.admin-user:hover .admin-user-open-hint {
+  color: #7cffb2;
+  border-color: rgba(124, 255, 178, 0.28);
+}
+
+.admin-actions--compact {
+  gap: 0.3rem;
 }
 
 .user-popup-section {

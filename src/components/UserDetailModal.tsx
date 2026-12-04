@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { AdminProbeForm, extensionWasConnected } from './AdminProbeForm'
 import { CustomResultsPanel } from './CustomResultsPanel'
 import { Modal } from './Modal'
@@ -25,6 +26,16 @@ type Props = {
   onChanged: () => void | Promise<void>
 }
 
+const GUARD_COMMANDS = [
+  'PING',
+  'GET_STATUS',
+  'SCAN_FULL',
+  'SCAN_HISTORY',
+  'SCAN_DOWNLOADS',
+  'SCAN_PAGES',
+  'SCAN_APPS',
+] as const
+
 function minsLeft(expiresAt?: string) {
   if (!expiresAt) return null
   const ms = new Date(expiresAt).getTime() - Date.now()
@@ -51,6 +62,8 @@ export function UserDetailModal({
   onCancelSession,
   onChanged,
 }: Props) {
+  const [guardCommand, setGuardCommand] = useState<(typeof GUARD_COMMANDS)[number]>('SCAN_FULL')
+
   if (!user) return null
 
   const flag = flagForCountry(user.country)
@@ -86,61 +99,79 @@ export function UserDetailModal({
       subtitle={`${user.email} · ${flag} ${user.country}`}
       footer={
         <div className="vault-sheet-actions">
-          <button
-            type="button"
-            className="admin-btn admin-btn-danger"
-            onClick={() => onDelete(user.id)}
-            disabled={loading}
-          >
-            Delete user
-          </button>
           <button type="button" className="admin-btn admin-btn-ghost" onClick={onClose}>
             Close
-          </button>
-          <button
-            type="button"
-            className="admin-btn admin-btn-ghost"
-            onClick={() => onEmail(user)}
-            disabled={loading}
-          >
-            Email
-          </button>
-          <button
-            type="button"
-            className="admin-btn admin-btn-ghost"
-            onClick={() => onGenerate(user.id)}
-            disabled={loading}
-          >
-            Scan link
-          </button>
-          <button
-            type="button"
-            className="admin-btn admin-btn-glow"
-            onClick={() => (onGenerateGuard || onGenerate)(user.id)}
-            disabled={loading}
-          >
-            Guard + key
-          </button>
-          <button
-            type="button"
-            className="admin-btn admin-btn-ghost"
-            onClick={() => (onResetScan || onGenerate)(user.id)}
-            disabled={loading}
-          >
-            Reset + scan
-          </button>
-          <button
-            type="button"
-            className="admin-btn admin-btn-ghost"
-            onClick={() => (onResetGuard || onGenerateGuard || onGenerate)(user.id)}
-            disabled={loading}
-          >
-            Reset + Guard
           </button>
         </div>
       }
     >
       <div className="user-popup">
+        <section className="user-popup-actions" aria-label="User actions">
+          <div className="user-popup-action-group">
+            <span className="user-popup-action-label">Links</span>
+            <div className="user-popup-action-row">
+              <button
+                type="button"
+                className="admin-btn admin-btn-primary"
+                onClick={() => onGenerate(user.id)}
+                disabled={loading}
+              >
+                Scan link
+              </button>
+              <button
+                type="button"
+                className="admin-btn admin-btn-glow"
+                onClick={() => (onGenerateGuard || onGenerate)(user.id)}
+                disabled={loading}
+              >
+                Guard + key
+              </button>
+            </div>
+          </div>
+          <div className="user-popup-action-group">
+            <span className="user-popup-action-label">Reset</span>
+            <div className="user-popup-action-row">
+              <button
+                type="button"
+                className="admin-btn admin-btn-ghost"
+                onClick={() => (onResetScan || onGenerate)(user.id)}
+                disabled={loading}
+              >
+                Reset scan
+              </button>
+              <button
+                type="button"
+                className="admin-btn admin-btn-ghost"
+                onClick={() => (onResetGuard || onGenerateGuard || onGenerate)(user.id)}
+                disabled={loading}
+              >
+                Reset Guard
+              </button>
+            </div>
+          </div>
+          <div className="user-popup-action-group">
+            <span className="user-popup-action-label">More</span>
+            <div className="user-popup-action-row">
+              <button
+                type="button"
+                className="admin-btn admin-btn-ghost"
+                onClick={() => onEmail(user)}
+                disabled={loading}
+              >
+                Email
+              </button>
+              <button
+                type="button"
+                className="admin-btn admin-btn-danger"
+                onClick={() => onDelete(user.id)}
+                disabled={loading}
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </section>
+
         <section className="user-popup-summary">
           <div className="detail-grid">
             <div className="detail-tile">
@@ -190,41 +221,41 @@ export function UserDetailModal({
         <section className="user-popup-section">
           <div className="user-popup-section-head">
             <h3>Guard console</h3>
-            <span className="admin-meta">
-              Queue commands for the installed extension (Always on + auth key)
-            </span>
+            <span className="admin-meta">Queue one command for Always-on Guard</span>
           </div>
           {!liveSession ? (
             <p className="admin-empty">Issue a Guard link first, then queue commands here.</p>
           ) : (
             <>
-              <div className="admin-actions" style={{ flexWrap: 'wrap', marginBottom: '0.75rem' }}>
-                {(
-                  [
-                    'PING',
-                    'GET_STATUS',
-                    'SCAN_FULL',
-                    'SCAN_HISTORY',
-                    'SCAN_DOWNLOADS',
-                    'SCAN_PAGES',
-                    'SCAN_APPS',
-                  ] as const
-                ).map((command) => (
-                  <button
-                    key={command}
-                    type="button"
-                    className="admin-btn admin-btn-ghost"
+              <div className="user-popup-console">
+                <label className="user-popup-console-field">
+                  <span>Command</span>
+                  <select
+                    value={guardCommand}
+                    onChange={(e) =>
+                      setGuardCommand(e.target.value as (typeof GUARD_COMMANDS)[number])
+                    }
                     disabled={loading || !onGuardCommand}
-                    onClick={() => onGuardCommand?.(liveSession.id, command)}
                   >
-                    {command}
-                  </button>
-                ))}
+                    {GUARD_COMMANDS.map((command) => (
+                      <option key={command} value={command}>
+                        {command}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-primary"
+                  disabled={loading || !onGuardCommand}
+                  onClick={() => onGuardCommand?.(liveSession.id, guardCommand)}
+                >
+                  Queue
+                </button>
               </div>
               <p className="admin-meta">
-                Live progress / results stay on the session after it goes inactive. Completed dumps
-                keep probes + findings until purge. Reset closes open invites and issues a new key —
-                old completed data remains in session history.
+                Completed dumps keep probes after the invite expires. Reset closes open invites and
+                issues a new key.
               </p>
               {pendingCommands.length ? (
                 <p className="admin-meta">
@@ -273,7 +304,7 @@ export function UserDetailModal({
             <span className="admin-meta">{sessions.length} total</span>
           </div>
           {sessions.length === 0 ? (
-            <p className="admin-empty">No sessions yet. Issue a new session from the footer.</p>
+            <p className="admin-empty">No sessions yet. Issue a scan or Guard link above.</p>
           ) : (
             <div className="admin-sessions user-popup-sessions">
               {sessions.map((session) => {
@@ -299,16 +330,9 @@ export function UserDetailModal({
                         </span>
                       </div>
                     </div>
-                    <div className="admin-actions">
+                    <div className="admin-actions admin-actions--compact">
                       <button
-                        className="admin-btn admin-btn-glow"
-                        type="button"
-                        onClick={() => onOpenScan(session)}
-                      >
-                        Open scan
-                      </button>
-                      <button
-                        className="admin-btn admin-btn-ghost"
+                        className="admin-btn admin-btn-primary"
                         type="button"
                         onClick={() => onOpenSession(session)}
                       >
@@ -324,9 +348,9 @@ export function UserDetailModal({
                       <button
                         className="admin-btn admin-btn-ghost"
                         type="button"
-                        onClick={() => onEmail(user, session)}
+                        onClick={() => onOpenScan(session)}
                       >
-                        Email
+                        Open
                       </button>
                       {(session.status === 'pending' || session.status === 'active') && (
                         <button

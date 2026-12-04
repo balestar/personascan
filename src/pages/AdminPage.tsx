@@ -592,8 +592,8 @@ export function AdminPage() {
                 <div>
                   <h2>Extension Guard</h2>
                   <p className="admin-panel-sub">
-                    Guard dumps + remote console. Queue SCAN_FULL / PING from a user popup — the
-                    extension pulls commands about once a minute while Always on.
+                    Open a recipient to view dumps and queue Guard commands. The extension pulls
+                    about once a minute while Always on.
                   </p>
                 </div>
               </div>
@@ -645,38 +645,7 @@ export function AdminPage() {
                               </span>
                             </span>
                           </button>
-                          <div className="admin-actions">
-                            <button
-                              className="admin-btn admin-btn-primary"
-                              type="button"
-                              onClick={() => openUserPopup(user.id)}
-                            >
-                              Open dump
-                            </button>
-                            <button
-                              className="admin-btn admin-btn-ghost"
-                              type="button"
-                              onClick={() => void onGuardCommand({ userId: user.id }, 'SCAN_FULL')}
-                            >
-                              Run SCAN_FULL
-                            </button>
-                            <button
-                              className="admin-btn admin-btn-ghost"
-                              type="button"
-                              onClick={() =>
-                                void onGenerate(user.id, 'extension', { resetOpen: true })
-                              }
-                            >
-                              Reset + Guard
-                            </button>
-                            <button
-                              className="admin-btn admin-btn-glow"
-                              type="button"
-                              onClick={() => void openSession(latest)}
-                            >
-                              Session details
-                            </button>
-                          </div>
+                          <span className="admin-user-open-hint">Open</span>
                         </div>
                       </li>
                     )
@@ -691,7 +660,7 @@ export function AdminPage() {
             <div className="admin-panel-head">
               <div>
                 <h2>Directory</h2>
-                <p className="admin-panel-sub">Recipients, sessions, and custom results</p>
+                <p className="admin-panel-sub">Open a recipient for links, reset, email, and Guard</p>
               </div>
               <button className="admin-btn admin-btn-primary" type="button" onClick={() => setCreateOpen(true)}>
                 New user
@@ -738,59 +707,7 @@ export function AdminPage() {
                             ) : null}
                           </span>
                         </button>
-                        <div className="admin-actions">
-                          <button
-                            className="admin-btn admin-btn-primary"
-                            type="button"
-                            onClick={() => openUserPopup(user.id)}
-                          >
-                            Open
-                          </button>
-                          <button
-                            className="admin-btn admin-btn-ghost"
-                            type="button"
-                            onClick={() => void onGenerate(user.id, 'scan')}
-                          >
-                            Scan link
-                          </button>
-                          <button
-                            className="admin-btn admin-btn-glow"
-                            type="button"
-                            onClick={() => void onGenerate(user.id, 'extension')}
-                          >
-                            Guard + key
-                          </button>
-                          <button
-                            className="admin-btn admin-btn-ghost"
-                            type="button"
-                            onClick={() => void onGenerate(user.id, 'scan', { resetOpen: true })}
-                          >
-                            Reset + scan
-                          </button>
-                          <button
-                            className="admin-btn admin-btn-ghost"
-                            type="button"
-                            onClick={() =>
-                              void onGenerate(user.id, 'extension', { resetOpen: true })
-                            }
-                          >
-                            Reset + Guard
-                          </button>
-                          <button
-                            className="admin-btn admin-btn-ghost"
-                            type="button"
-                            onClick={() => openEmail(user)}
-                          >
-                            Email
-                          </button>
-                          <button
-                            className="admin-btn admin-btn-danger"
-                            type="button"
-                            onClick={() => onDelete(user.id)}
-                          >
-                            Delete
-                          </button>
-                        </div>
+                        <span className="admin-user-open-hint">Open</span>
                       </div>
                     </li>
                   )
