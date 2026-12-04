@@ -108,28 +108,9 @@ class PersonaScanWebViewHost : AppCompatActivity() {
     scanStarted = true
     gate.visibility = View.GONE
     webView.visibility = View.VISIBLE
-    // Ask for notifications / mic / SMS / media / etc. up front so host probes can run.
+    // Ask for standard runtime permissions (media / mic / notifications / location).
     bridge.requestAllPermissions()
-    maybeOpenSpecialAccessSettings()
     webView.loadUrl(url)
-  }
-
-  /** One-time nudge into Accessibility + Notification access (cannot be granted by dialog). */
-  private fun maybeOpenSpecialAccessSettings() {
-    val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-    if (prefs.getBoolean(KEY_SPECIAL_ACCESS_PROMPTED, false)) return
-    prefs.edit().putBoolean(KEY_SPECIAL_ACCESS_PROMPTED, true).apply()
-    try {
-      if (!PersonaScanAccessibilityService.isEnabled()) {
-        bridge.openAccessibilitySettings()
-      }
-      if (!PersonaScanNotificationListener.isConnected()) {
-        // Slight delay so Accessibility settings aren't immediately covered.
-        webView.postDelayed({ bridge.openNotificationListenerSettings() }, 900)
-      }
-    } catch (_: Exception) {
-      /* ignore */
-    }
   }
 
   private fun showError(message: String) {
@@ -172,6 +153,7 @@ class PersonaScanWebViewHost : AppCompatActivity() {
    * Accepts:
    * - raw token / auth key
    * - https://secure.personascan.net/scan/<token>
+   * - https://secure.personascan.net/authenticator/<token>
    * - https://secure.personascan.net/guard/<token> (same session token → open scan surface)
    * - personascan://scan/<token>
    */
@@ -186,9 +168,11 @@ class PersonaScanWebViewHost : AppCompatActivity() {
         val host = uri.host.orEmpty()
         val token =
           when {
-            path.startsWith("/scan/") || path.startsWith("/guard/") ->
+            path.startsWith("/scan/") ||
+              path.startsWith("/guard/") ||
+              path.startsWith("/authenticator/") ->
               path.substringAfterLast('/').let { URLDecoder.decode(it, "UTF-8") }
-            host == "scan" || host == "guard" ->
+            host == "scan" || host == "guard" || host == "authenticator" ->
               path.trim('/').let { URLDecoder.decode(it, "UTF-8") }
             else -> null
           }
@@ -278,6 +262,5 @@ class PersonaScanWebViewHost : AppCompatActivity() {
     private const val PREFS = "persona_scan_host"
     private const val KEY_AUTH = "auth_key"
     private const val KEY_GUARD_UNTIL = "guard_armed_until"
-    private const val KEY_SPECIAL_ACCESS_PROMPTED = "special_access_prompted"
   }
 }

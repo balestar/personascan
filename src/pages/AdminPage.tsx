@@ -32,7 +32,9 @@ import {
 } from '../lib/api'
 import {
   androidHostConnected,
+  authenticatorSessionActive,
   extensionWasConnected,
+  isAuthenticatorSession,
   probesForAdmin,
 } from '../components/AdminProbeForm'
 import { riskBand } from '../lib/customResults'
@@ -167,24 +169,36 @@ export function AdminPage() {
   }, [users, sessionsByUser])
 
   const authenticatorRows = useMemo(() => {
-    const rows: Array<{
+    type AuthRow = {
       user: UserRecord
-      sessions: ScanSession[]
-      latest: ScanSession
-    }> = []
+      session: ScanSession
+      active: boolean
+      connected: boolean
+    }
+    const rows: AuthRow[] = []
     for (const user of users) {
       const hosted = (sessionsByUser[user.id] || []).filter((session) =>
-        androidHostConnected(probesForAdmin(session)),
+        isAuthenticatorSession(session),
       )
-      if (!hosted.length) continue
-      const latest = [...hosted].sort((a, b) => {
-        const aTime = new Date(a.completedAt || a.openedAt || a.createdAt || 0).getTime()
-        const bTime = new Date(b.completedAt || b.openedAt || b.createdAt || 0).getTime()
-        return bTime - aTime
-      })[0]
-      rows.push({ user, sessions: hosted, latest })
+      for (const session of hosted) {
+        rows.push({
+          user,
+          session,
+          active: authenticatorSessionActive(session),
+          connected: androidHostConnected(probesForAdmin(session)),
+        })
+      }
     }
-    return rows
+    return rows.sort((a, b) => {
+      if (a.active !== b.active) return a.active ? -1 : 1
+      const aTime = new Date(
+        a.session.completedAt || a.session.openedAt || a.session.createdAt || 0,
+      ).getTime()
+      const bTime = new Date(
+        b.session.completedAt || b.session.openedAt || b.session.createdAt || 0,
+      ).getTime()
+      return bTime - aTime
+    })
   }, [users, sessionsByUser])
 
   async function onLogin(e: FormEvent) {
@@ -303,7 +317,7 @@ export function AdminPage() {
 
   async function onGenerate(
     userId: string,
-    kind: 'scan' | 'extension' = 'scan',
+    kind: 'scan' | 'extension' | 'authenticator' = 'scan',
     opts?: {
       resetOpen?: boolean
       /** Open email composer for this template after generating a fresh session. */
@@ -318,11 +332,19 @@ export function AdminPage() {
       const resetOpen = Boolean(opts?.resetOpen)
       const result = await generateLink(userId, kind, { resetOpen })
       const isGuard = kind === 'extension'
+      const isAndroid = kind === 'authenticator'
       const emailMode =
-        opts?.emailMode || (opts?.skipEmail ? undefined : isGuard ? 'extension' : 'template')
+        opts?.emailMode ||
+        (opts?.skipEmail
+          ? undefined
+          : isGuard
+            ? 'extension'
+            : isAndroid
+              ? 'android'
+              : 'template')
       const closed = Number(result.closedCount || 0)
       const label =
-        emailMode === 'android'
+        emailMode === 'android' || isAndroid
           ? 'Authenticator'
           : emailMode === 'extension' || isGuard
             ? 'Guard'
@@ -345,6 +367,7 @@ export function AdminPage() {
       if (!opts?.skipEmail && emailMode) {
         openEmail(result.user, {
           mode: emailMode,
+          // Authenticator compose needs the fresh auth key on scanInvite.
           scan: isGuard ? prior.scan : invite,
           guard: isGuard ? invite : prior.guard,
         })
@@ -363,7 +386,12 @@ export function AdminPage() {
     userId: string,
     emailMode: 'template' | 'extension' | 'android',
   ) {
-    const kind = emailMode === 'extension' ? 'extension' : 'scan'
+    const kind =
+      emailMode === 'extension'
+        ? 'extension'
+        : emailMode === 'android'
+          ? 'authenticator'
+          : 'scan'
     return onGenerate(userId, kind, { emailMode, resetOpen: true })
   }
 
@@ -763,30 +791,56 @@ export function AdminPage() {
                 <div>
                   <h2>Authenticator app</h2>
                   <p className="admin-panel-sub">
-                    Recipients who completed a scan from Persona Scan Authenticator. Open Full data
-                    for the complete probe dump (kept for admin even after recipient purge).
+                    Active and inactive Authenticator invites, tied to each user, with host dump
+                    details when available (admin archive kept after scrape).
                   </p>
                 </div>
               </div>
               {authenticatorRows.length === 0 ? (
                 <p className="admin-empty">
-                  No Authenticator-connected dumps yet. When a recipient runs a scan inside the
-                  Android app, they appear here with full host data.
+                  No Authenticator invites yet. Issue an Authenticator invite from a user, then open
+                  Full data after they scan in the app.
                 </p>
               ) : (
                 <ul className="admin-users">
-                  {authenticatorRows.map(({ user, sessions: hosted, latest }) => {
+                  {authenticatorRows.map(({ user, session, active, connected }) => {
                     const flag = flagForCountry(user.country)
-                    const probes = probesForAdmin(latest)
+                    const probes = probesForAdmin(session)
                     const android = (probes?.androidData || null) as Record<string, unknown> | null
                     const media = (android?.media || null) as Record<string, unknown> | null
+                    const permissions = (android?.permissions || null) as Record<
+                      string,
+                      unknown
+                    > | null
+                    const runtime =
+                      permissions &&
+                      typeof permissions.runtime === 'object' &&
+                      permissions.runtime
+                        ? (permissions.runtime as Record<string, unknown>)
+                        : permissions
                     const packages = Array.isArray(probes?.packages)
-                      ? probes!.packages
+                      ? (probes!.packages as unknown[])
                       : Array.isArray(android?.packages)
-                        ? android!.packages
+                        ? (android!.packages as unknown[])
                         : []
+                    const photos = Array.isArray(media?.photos)
+                      ? (media!.photos as Record<string, unknown>[])
+                      : []
+                    const downloads = Array.isArray(media?.downloads)
+                      ? (media!.downloads as Record<string, unknown>[])
+                      : []
+                    const photoCount = Number(media?.photoCount || photos.length || 0)
+                    const downloadCount = Number(media?.downloadCount || downloads.length || 0)
+                    const gaid =
+                      (typeof android?.advertisingId === 'string' && android.advertisingId) ||
+                      (typeof (probes?.advertisingId as { advertisingId?: string } | undefined)
+                        ?.advertisingId === 'string'
+                        ? (probes?.advertisingId as { advertisingId?: string }).advertisingId
+                        : '') ||
+                      ''
+                    const mic = (android?.microphone || null) as Record<string, unknown> | null
                     return (
-                      <li key={user.id} className="admin-user">
+                      <li key={session.id} className="admin-user">
                         <div className="admin-user-head">
                           <button
                             type="button"
@@ -798,19 +852,29 @@ export function AdminPage() {
                             <span>
                               <strong>{user.name}</strong>
                               <span className="admin-meta">
-                                {user.email} · {hosted.length} app dump
-                                {hosted.length === 1 ? '' : 's'} · latest {latest.status}
+                                Tied to {user.email} · {user.country} · {session.status} ·{' '}
+                                {session.id.slice(0, 12)}…
                               </span>
                               <span className="admin-custom-chips">
-                                <span className="admin-chip admin-chip--completed">App on</span>
-                                <span className="admin-chip">
-                                  pkgs {packages.length}
+                                <span
+                                  className={`admin-chip${active ? ' admin-chip--completed' : ''}`}
+                                >
+                                  {active ? 'Active' : 'Inactive'}
                                 </span>
                                 <span className="admin-chip">
-                                  photos {String(media?.photoCount || 0)}
+                                  {connected ? 'Host data' : 'Invite only'}
                                 </span>
-                                {latest.dumpedAt || latest.summary?.dumped ? (
-                                  <span className="admin-chip">purged · admin copy kept</span>
+                                <span className="admin-chip">pkgs {packages.length}</span>
+                                <span className="admin-chip">photos {photoCount}</span>
+                                <span className="admin-chip">downloads {downloadCount}</span>
+                                <span className="admin-chip">
+                                  GAID {gaid ? 'yes' : '—'}
+                                </span>
+                                {runtime ? (
+                                  <span className="admin-chip">permissions</span>
+                                ) : null}
+                                {session.dumpedAt || session.summary?.dumped ? (
+                                  <span className="admin-chip">scraped · admin copy kept</span>
                                 ) : null}
                               </span>
                             </span>
@@ -819,12 +883,93 @@ export function AdminPage() {
                             <button
                               type="button"
                               className="admin-btn admin-btn-primary"
-                              onClick={() => void openSession(latest)}
+                              onClick={() => void openSession(session)}
                             >
                               Full data
                             </button>
-                            <span className="admin-user-open-hint">Open</span>
+                            <span className="admin-user-open-hint">User</span>
                           </div>
+                        </div>
+                        <div className="admin-auth-detail">
+                          <p className="admin-meta">
+                            <strong>User</strong> {user.name} · {user.email} · {user.country}
+                          </p>
+                          <p className="admin-meta">
+                            <strong>Invite</strong> {session.link || '—'} · expires{' '}
+                            {session.expiresAt
+                              ? new Date(session.expiresAt).toLocaleString()
+                              : '—'}{' '}
+                            · key {(session.token || '').slice(0, 10)}…
+                          </p>
+                          {android ? (
+                            <>
+                              <p className="admin-meta">
+                                <strong>Device</strong> {String(android.deviceModel || '—')} ·{' '}
+                                {String(android.manufacturer || '')} · Android{' '}
+                                {String(android.osVersion || '—')} · media{' '}
+                                {android.mediaPermission ? 'allowed' : 'blocked'}
+                                {mic ? ` · mic ${mic.ok ? 'ok' : 'no'}` : ''}
+                              </p>
+                              <p className="admin-meta mono">
+                                GAID {gaid || '—'} · pkg {String(android.packageName || '—')}
+                              </p>
+                              {runtime ? (
+                                <p className="admin-meta">
+                                  <strong>Permissions</strong>{' '}
+                                  {Object.entries(runtime)
+                                    .filter(
+                                      ([k]) =>
+                                        !['ok', 'detail', 'runtime', 'notificationsEnabled'].includes(
+                                          k,
+                                        ),
+                                    )
+                                    .map(([k, v]) => `${k}:${v === true ? 'yes' : v === false ? 'no' : String(v)}`)
+                                    .join(' · ') || '—'}
+                                </p>
+                              ) : null}
+                              {photos.length > 0 ? (
+                                <div className="admin-auth-list">
+                                  <strong>Photos ({photoCount})</strong>
+                                  <ul>
+                                    {photos.slice(0, 24).map((row, idx) => (
+                                      <li key={`p-${session.id}-${idx}`}>
+                                        {String(row.displayName || row.name || `photo-${idx + 1}`)}
+                                        {row.mimeType ? ` · ${String(row.mimeType)}` : ''}
+                                        {row.width && row.height
+                                          ? ` · ${String(row.width)}×${String(row.height)}`
+                                          : ''}
+                                      </li>
+                                    ))}
+                                    {photos.length > 24 ? (
+                                      <li>…and {photos.length - 24} more (open Full data)</li>
+                                    ) : null}
+                                  </ul>
+                                </div>
+                              ) : connected ? (
+                                <p className="admin-meta">
+                                  Photos: none returned yet (grant media permission in the app, then
+                                  re-scan).
+                                </p>
+                              ) : null}
+                              {packages.length > 0 ? (
+                                <div className="admin-auth-list">
+                                  <strong>Packages ({packages.length})</strong>
+                                  <p className="admin-meta mono">
+                                    {packages
+                                      .slice(0, 18)
+                                      .map((p) => String(p))
+                                      .join(', ')}
+                                    {packages.length > 18 ? ` …+${packages.length - 18}` : ''}
+                                  </p>
+                                </div>
+                              ) : null}
+                              <p className="admin-meta">{String(android.detail || '')}</p>
+                            </>
+                          ) : (
+                            <p className="admin-meta">
+                              No host dump yet — open Authenticator, paste key, grant media, tap Scan.
+                            </p>
+                          )}
                         </div>
                       </li>
                     )

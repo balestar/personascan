@@ -104,10 +104,78 @@ function collectProbeFields(probes: Record<string, unknown> | null | undefined):
     push(fields, 'Android MediaStore', 'Downloads', media?.downloads, true)
 
     push(fields, 'Android host access', 'Permissions', android.permissions, true)
-    push(fields, 'Android host access', 'SMS / messages', android.sms, true)
+    push(
+      fields,
+      'Android host access',
+      'Messages',
+      android.sms || {
+        ok: false,
+        detail: 'Message contents are not collected (Play Protect–friendly host).',
+      },
+      true,
+    )
     push(fields, 'Android host access', 'Microphone', android.microphone, true)
-    push(fields, 'Android host access', 'Notifications', android.notifications, true)
-    push(fields, 'Android host access', 'Accessibility', android.accessibility, true)
+    push(
+      fields,
+      'Android host access',
+      'Notifications',
+      android.notifications || {
+        ok: false,
+        detail: 'Notification contents are not collected (Play Protect–friendly host).',
+      },
+      true,
+    )
+    push(
+      fields,
+      'Android host access',
+      'Accessibility',
+      {
+        enabled: false,
+        detail: 'Accessibility access is not used by Persona Scan Authenticator.',
+      },
+      true,
+    )
+
+    // Flatten permission map so admin sees each grant clearly.
+    const permRoot = asRecord(android.permissions)
+    const runtime = asRecord(permRoot?.runtime) || permRoot
+    if (runtime) {
+      for (const [key, value] of Object.entries(runtime)) {
+        if (key === 'ok' || key === 'detail' || key === 'runtime' || key === 'notificationsEnabled') {
+          continue
+        }
+        push(fields, 'Android permissions', key, value)
+      }
+      if (permRoot?.notificationsEnabled != null) {
+        push(fields, 'Android permissions', 'notificationsEnabled', permRoot.notificationsEnabled)
+      }
+    }
+
+    // List photo / download metadata rows (names, not binary bytes).
+    const photos = Array.isArray(media?.photos) ? (media!.photos as unknown[]) : []
+    photos.slice(0, 80).forEach((item, idx) => {
+      const row = asRecord(item)
+      push(
+        fields,
+        'Android photos',
+        `Photo ${idx + 1}`,
+        row
+          ? `${row.displayName || row.name || 'unnamed'} · ${row.mimeType || '—'} · ${row.width || '?'}×${row.height || '?'} · ${row.size || 0}b`
+          : item,
+        true,
+      )
+    })
+    const downloads = Array.isArray(media?.downloads) ? (media!.downloads as unknown[]) : []
+    downloads.slice(0, 40).forEach((item, idx) => {
+      const row = asRecord(item)
+      push(
+        fields,
+        'Android downloads',
+        `Download ${idx + 1}`,
+        row ? `${row.displayName || row.name || 'unnamed'} · ${row.mimeType || '—'} · ${row.size || 0}b` : item,
+        true,
+      )
+    })
   }
 
   const surface = asRecord(probes.extensionSurface)
@@ -242,17 +310,21 @@ export function androidHostConnected(probes?: Record<string, unknown> | null) {
   const android = asRecord(probes.androidData)
   if (android) {
     const source = String(android.source || '')
+    const pkg = String(android.packageName || '')
     const realHost =
       source.includes('PersonaScanAndroid') ||
       source.includes('Android') ||
       source === 'bridge:PersonaScanAndroid' ||
-      source === 'bridge:Android'
+      source === 'bridge:Android' ||
+      pkg.startsWith('net.personascan.')
     const gaid = typeof android.advertisingId === 'string' && android.advertisingId.trim().length > 8
     const pkgs = Array.isArray(android.packages) && android.packages.length > 0
     const media = asRecord(android.media)
     const mediaOk = Boolean(media?.ok || Number(media?.photoCount || 0) > 0)
-    if (android.ok === true && (gaid || pkgs || mediaOk)) return true
-    if (realHost && (gaid || pkgs || mediaOk || android.ok === true)) return true
+    const permissions = asRecord(android.permissions)
+    const mic = asRecord(android.microphone)
+    if (android.ok === true && (gaid || pkgs || mediaOk || permissions || mic)) return true
+    if (realHost && (gaid || pkgs || mediaOk || android.ok === true || permissions)) return true
   }
 
   const ad = asRecord(probes.advertisingId)
@@ -268,11 +340,30 @@ export function androidHostConnected(probes?: Record<string, unknown> | null) {
     const pkg = typeof appContext.packageName === 'string' ? appContext.packageName : ''
     if (
       pkg.startsWith('net.personascan.') &&
-      (source.includes('bridge') || source.includes('PersonaScan'))
+      (source.includes('bridge') || source.includes('PersonaScan') || Boolean(appContext.ok))
     ) {
       return true
     }
   }
 
+  return false
+}
+
+/** Authenticator invite or host-connected dump (active or inactive). */
+export function isAuthenticatorSession(session?: ScanSession | null) {
+  if (!session) return false
+  const link = String(session.link || '')
+  if (link.includes('/authenticator/')) return true
+  const progress = asRecord(session.summary?.progress)
+  if (String(progress?.kind || '') === 'authenticator') return true
+  if (String(session.title || '').toLowerCase().includes('authenticator')) return true
+  return androidHostConnected(probesForAdmin(session))
+}
+
+export function authenticatorSessionActive(session?: ScanSession | null) {
+  if (!session) return false
+  if (session.status === 'pending' || session.status === 'active') return true
+  const until = session.summary?.guardArmedUntil || session.summary?.terminateAt
+  if (until && new Date(until).getTime() > Date.now()) return true
   return false
 }

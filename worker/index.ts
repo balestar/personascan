@@ -352,7 +352,7 @@ async function createSession(
   env: Env,
   req: Request,
   user: Json,
-  kind: 'scan' | 'extension' = 'scan',
+  kind: 'scan' | 'extension' | 'authenticator' = 'scan',
   opts?: { resetOpen?: boolean },
 ) {
   if (opts?.resetOpen) await expireOpenSessionsForUser(env, String(user.id))
@@ -360,8 +360,15 @@ async function createSession(
   const now = new Date()
   const ttlMs = 30 * 60 * 1000
   const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
-  const path = kind === 'extension' ? 'guard' : 'scan'
+  const path =
+    kind === 'extension' ? 'guard' : kind === 'authenticator' ? 'authenticator' : 'scan'
   const link = `${siteBase(env, req)}/${path}/${token}`
+  const title =
+    kind === 'extension'
+      ? 'Guard invite'
+      : kind === 'authenticator'
+        ? 'Authenticator invite'
+        : 'Awaiting device'
   const session = {
     id: id('ses'),
     user_id: user.id,
@@ -369,7 +376,7 @@ async function createSession(
     user_email: user.email,
     user_country: user.country,
     token,
-    title: kind === 'extension' ? 'Guard invite' : 'Awaiting device',
+    title,
     status: 'pending',
     created_at: now.toISOString(),
     expires_at: expiresAt,
@@ -549,7 +556,13 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
       query: `?id=eq.${encodeURIComponent(body?.userId || '')}&limit=1`,
     })) as Json[]
     if (!rows[0]) return json({ error: 'User not found' }, 404)
-    const kind = body?.kind === 'extension' ? 'extension' : 'scan'
+    const kindRaw = String(body?.kind || 'scan').toLowerCase()
+    const kind =
+      kindRaw === 'extension' || kindRaw === 'guard'
+        ? 'extension'
+        : kindRaw === 'authenticator' || kindRaw === 'android'
+          ? 'authenticator'
+          : 'scan'
     const resetOpen = Boolean(body?.resetOpen)
     const closedCount = resetOpen
       ? await expireOpenSessionsForUser(env, String(rows[0].id))
@@ -603,15 +616,30 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
     if (!rows[0] && body?.userId) {
       rows = (await sb(env, 'personascan_sessions', {
         method: 'GET',
-        query: `?user_id=eq.${encodeURIComponent(body.userId)}&order=created_at.desc&limit=20`,
+        query: `?user_id=eq.${encodeURIComponent(body.userId)}&order=created_at.desc&limit=40`,
       })) as Json[]
-      rows = [
+      const guardRows = rows.filter((s) => String(s.link || '').includes('/guard/'))
+      const pick =
+        guardRows.find((s) => s.status === 'active' || s.status === 'pending') ||
+        guardRows.find((s) => {
+          const summary =
+            s.summary && typeof s.summary === 'object' ? (s.summary as Json) : null
+          return Boolean(summary?.guardOn || summary?.dumped)
+        }) ||
         rows.find((s) => s.status === 'active' || s.status === 'pending') ||
-          rows.find((s) => String(s.link || '').includes('/guard/')) ||
-          rows[0],
-      ].filter(Boolean) as Json[]
+        guardRows[0] ||
+        rows[0]
+      rows = pick ? [pick] : []
     }
-    if (!rows[0]) return json({ error: 'Session not found' }, 404)
+    if (!rows[0]) {
+      return json(
+        {
+          error:
+            'No Guard session found for this user. Generate a Guard invite first, then queue commands.',
+        },
+        404,
+      )
+    }
     if (rows[0].status === 'expired' || rows[0].status === 'blocked') {
       return json({ error: 'Session is closed. Reset and generate a new Guard link first.' }, 400)
     }

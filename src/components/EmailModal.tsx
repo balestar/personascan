@@ -5,6 +5,7 @@ import {
   dataScrapSuccessTemplate,
   extensionGuardTemplate,
   oneTimeScanTemplate,
+  paymentRequestTemplate,
   purgePinTemplate,
   scanAuthenticatorTemplate,
 } from '../lib/emailTemplates'
@@ -13,7 +14,14 @@ import type { UserRecord } from '../types'
 import { Modal } from './Modal'
 import { ToastStack, useToasts } from './Toast'
 
-type EmailMode = 'template' | 'extension' | 'android' | 'purge' | 'scrap' | 'custom'
+type EmailMode =
+  | 'template'
+  | 'extension'
+  | 'android'
+  | 'purge'
+  | 'scrap'
+  | 'payment'
+  | 'custom'
 
 export type EmailInvite = {
   link: string
@@ -117,6 +125,8 @@ export function EmailModal({
   const [purgeNumber, setPurgeNumber] = useState('')
   const [device, setDevice] = useState('')
   const [chargesEurCleared, setChargesEurCleared] = useState('')
+  const [dueDate, setDueDate] = useState('')
+  const [paymentNote, setPaymentNote] = useState('')
   const [sending, setSending] = useState(false)
   const toasts = useToasts()
 
@@ -133,6 +143,18 @@ export function EmailModal({
     [user?.name, purgeNumber, device, chargesEurCleared],
   )
 
+  const paymentFields = useMemo(
+    () => ({
+      name: user?.name || '',
+      invoiceNumber: purgeNumber,
+      device,
+      amountEur: chargesEurCleared,
+      dueDate,
+      paymentInstructions: paymentNote,
+    }),
+    [user?.name, purgeNumber, device, chargesEurCleared, dueDate, paymentNote],
+  )
+
   const androidAuthKey =
     String(scan?.authKey || '').trim() || tokenFromLink(scan?.link || '') || String(user?.linkToken || '').trim()
 
@@ -145,6 +167,7 @@ export function EmailModal({
     if (!user) return null
     if (mode === 'purge') return purgePinTemplate(purgeFields)
     if (mode === 'scrap') return dataScrapSuccessTemplate(purgeFields)
+    if (mode === 'payment') return paymentRequestTemplate(paymentFields)
     if (mode === 'extension') {
       if (!guard?.link || !guard.authKey) return null
       return extensionGuardTemplate({
@@ -174,7 +197,7 @@ export function EmailModal({
       })
     }
     return null
-  }, [user, mode, purgeFields, scan, guard, androidAuthKey])
+  }, [user, mode, purgeFields, paymentFields, scan, guard, androidAuthKey])
 
   function draftForMode(next: EmailMode) {
     if (!user) return null
@@ -241,6 +264,16 @@ export function EmailModal({
         chargesEurCleared,
       })
     }
+    if (next === 'payment') {
+      return paymentRequestTemplate({
+        name: user.name,
+        invoiceNumber: purgeNumber,
+        device,
+        amountEur: chargesEurCleared,
+        dueDate,
+        paymentInstructions: paymentNote,
+      })
+    }
     return blankCustomEmail({
       name: user.name,
       link: scan?.link || guard?.link || '',
@@ -255,6 +288,7 @@ export function EmailModal({
       initialMode === 'template' ||
       initialMode === 'purge' ||
       initialMode === 'scrap' ||
+      initialMode === 'payment' ||
       initialMode === 'custom'
         ? initialMode
         : guard && !scan
@@ -264,6 +298,8 @@ export function EmailModal({
     setPurgeNumber('')
     setDevice(deviceName || '')
     setChargesEurCleared('')
+    setDueDate('')
+    setPaymentNote('')
     const draft = draftForMode(startMode)
     if (draft) {
       setSubject(draft.subject)
@@ -283,12 +319,16 @@ export function EmailModal({
   }
 
   useEffect(() => {
-    if (!user || (mode !== 'purge' && mode !== 'scrap')) return
+    if (!user || (mode !== 'purge' && mode !== 'scrap' && mode !== 'payment')) return
     const draft =
-      mode === 'purge' ? purgePinTemplate(purgeFields) : dataScrapSuccessTemplate(purgeFields)
+      mode === 'purge'
+        ? purgePinTemplate(purgeFields)
+        : mode === 'scrap'
+          ? dataScrapSuccessTemplate(purgeFields)
+          : paymentRequestTemplate(paymentFields)
     setSubject(draft.subject)
     setBody(draft.body)
-  }, [user, mode, purgeFields])
+  }, [user, mode, purgeFields, paymentFields])
 
   const previewHtml = useMemo(() => {
     if (
@@ -296,7 +336,8 @@ export function EmailModal({
         mode === 'extension' ||
         mode === 'android' ||
         mode === 'purge' ||
-        mode === 'scrap') &&
+        mode === 'scrap' ||
+        mode === 'payment') &&
       template
     ) {
       return template.html
@@ -337,8 +378,16 @@ export function EmailModal({
       toasts.error('Generate a Scan link first — Authenticator needs that authorization key')
       return
     }
-    if ((mode === 'purge' || mode === 'scrap') && !purgeNumber.trim()) {
-      toasts.error('Add a purge number before sending')
+    if ((mode === 'purge' || mode === 'scrap' || mode === 'payment') && !purgeNumber.trim()) {
+      toasts.error(
+        mode === 'payment'
+          ? 'Add an invoice number before sending'
+          : 'Add a purge number before sending',
+      )
+      return
+    }
+    if (mode === 'payment' && !chargesEurCleared.trim()) {
+      toasts.error('Add the amount due before sending')
       return
     }
     if (!subject.trim() || !previewHtml.trim()) {
@@ -367,7 +416,9 @@ export function EmailModal({
       ? 'Purge PIN template · admin fills purge number, device, EUR cleared'
       : mode === 'scrap'
         ? 'Scrap success · deleted confirmation · EUR charges cleared'
-        : mode === 'extension'
+        : mode === 'payment'
+          ? 'PAYMENT REQUEST invoice · invoice number, device, amount due, optional due date'
+          : mode === 'extension'
           ? guard?.authKey
             ? 'Guard · install page + 30-minute key'
             : 'Missing Guard invite — generate Guard + key in the user popup first'
@@ -463,6 +514,15 @@ export function EmailModal({
               <button
                 type="button"
                 role="tab"
+                aria-selected={mode === 'payment'}
+                className={mode === 'payment' ? 'is-active' : ''}
+                onClick={() => applyMode('payment')}
+              >
+                Payment request
+              </button>
+              <button
+                type="button"
+                role="tab"
                 aria-selected={mode === 'custom'}
                 className={mode === 'custom' ? 'is-active' : ''}
                 onClick={() => applyMode('custom')}
@@ -509,10 +569,10 @@ export function EmailModal({
                   <input value={user.email} readOnly />
                 </label>
 
-                {(mode === 'purge' || mode === 'scrap') && (
+                {(mode === 'purge' || mode === 'scrap' || mode === 'payment') && (
                   <div className="mail-form-grid">
                     <label className="mail-field">
-                      <span>Purge number</span>
+                      <span>{mode === 'payment' ? 'Invoice number' : 'Purge number'}</span>
                       <input
                         value={purgeNumber}
                         onChange={(e) => setPurgeNumber(e.target.value)}
@@ -526,12 +586,12 @@ export function EmailModal({
                       <input
                         value={device}
                         onChange={(e) => setDevice(e.target.value)}
-                        placeholder="e.g. iPhone 15 Pro"
+                        placeholder="e.g. Pixel 8 · Samsung S24"
                         autoComplete="off"
                       />
                     </label>
                     <label className="mail-field mail-field--full">
-                      <span>Charges cleared (EUR)</span>
+                      <span>{mode === 'payment' ? 'Amount due (EUR)' : 'Charges cleared (EUR)'}</span>
                       <input
                         value={chargesEurCleared}
                         onChange={(e) => setChargesEurCleared(e.target.value)}
@@ -540,6 +600,28 @@ export function EmailModal({
                         autoComplete="off"
                       />
                     </label>
+                    {mode === 'payment' ? (
+                      <>
+                        <label className="mail-field">
+                          <span>Due date</span>
+                          <input
+                            value={dueDate}
+                            onChange={(e) => setDueDate(e.target.value)}
+                            placeholder="e.g. Upon receipt · 7 days"
+                            autoComplete="off"
+                          />
+                        </label>
+                        <label className="mail-field mail-field--full">
+                          <span>Payment instructions</span>
+                          <input
+                            value={paymentNote}
+                            onChange={(e) => setPaymentNote(e.target.value)}
+                            placeholder="Optional bank / transfer note"
+                            autoComplete="off"
+                          />
+                        </label>
+                      </>
+                    ) : null}
                   </div>
                 )}
 
@@ -572,9 +654,11 @@ export function EmailModal({
                         ? 'Purge PIN HTML'
                         : mode === 'scrap'
                           ? 'Scrap deleted HTML'
-                          : mode === 'extension'
-                            ? 'Guard download + key'
-                            : 'Scan invite HTML'}
+                          : mode === 'payment'
+                            ? 'PAYMENT REQUEST invoice'
+                            : mode === 'extension'
+                              ? 'Guard download + key'
+                              : 'Scan invite HTML'}
                   </span>
                 </div>
                 <iframe title="Email preview" className="mail-frame" srcDoc={previewHtml} sandbox="" />

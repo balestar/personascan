@@ -24,7 +24,13 @@ export default async (req: Request, _context: Context) => {
   const user = await getUser(userId)
   if (!user) return json({ error: 'User not found' }, 404)
 
-  const kind: InviteKind = body?.kind === 'extension' ? 'extension' : 'scan'
+  const kindRaw = String(body?.kind || 'scan').toLowerCase()
+  const kind: InviteKind =
+    kindRaw === 'extension' || kindRaw === 'guard'
+      ? 'extension'
+      : kindRaw === 'authenticator' || kindRaw === 'android'
+        ? 'authenticator'
+        : 'scan'
   const resetOpen = Boolean(body?.resetOpen)
   const closed = resetOpen ? await expireOpenSessionsForUser(userId) : []
   const session = await createSession(user, req, { kind, resetOpen: false })

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
 import { BrandMark } from '../components/BrandMark'
-import { LanguageToggle } from '../components/LanguageToggle'
 import { Sheet } from '../components/Sheet'
 import { dumpScan, getScanSession, reportScanProgress, runScan, terminateScan } from '../lib/api'
 import {
@@ -754,13 +753,6 @@ export function ScanPage() {
   if (loading) {
     return (
       <div className="vault-page vault-page--boot">
-        <header className="vault-topbar">
-          <div className="vault-brand">
-            <BrandMark size="sm" />
-            <span>{t('scan.brand')}</span>
-          </div>
-          <LanguageToggle variant="vault" />
-        </header>
         <main className="vault-boot">
           <BrandMark size="lg" />
           <div className="vault-loader" aria-label="Loading">
@@ -776,13 +768,6 @@ export function ScanPage() {
   if (phase === 'terminated') {
     return (
       <div className="vault-page">
-        <header className="vault-topbar">
-          <div className="vault-brand">
-            <BrandMark size="sm" />
-            <span>{t('scan.brand')}</span>
-          </div>
-          <LanguageToggle variant="vault" />
-        </header>
         <main className="vault-shell vault-center">
           <BrandMark size="lg" />
           <p className="vault-kicker">{t('scan.ended')}</p>
@@ -796,13 +781,6 @@ export function ScanPage() {
   if (!user || !session) {
     return (
       <div className="vault-page vault-page--unavailable">
-        <header className="vault-topbar">
-          <div className="vault-brand">
-            <BrandMark size="sm" />
-            <span>{t('scan.brand')}</span>
-          </div>
-          <LanguageToggle variant="vault" />
-        </header>
         <main className="vault-unavailable">
           <h1>{t('scan.unavailable')}</h1>
           <p>{error || t('scan.invalid')}</p>
@@ -825,19 +803,6 @@ export function ScanPage() {
 
   return (
     <div className={`vault-page${phase === 'welcome' ? ' vault-page--welcome' : ''}`}>
-      <header className="vault-topbar">
-        <div className="vault-brand">
-          <BrandMark size="sm" />
-          <span>{t('scan.brand')}</span>
-        </div>
-        <div className="vault-topbar-actions">
-          {phase !== 'welcome' ? (
-            <SessionMeta code={sessionCode} model={deviceModel} browser={browser} variant="compact" />
-          ) : null}
-          <LanguageToggle variant="vault" />
-        </div>
-      </header>
-
       {phase === 'welcome' && (
         <main className="vault-home">
           <div className="vault-home-hero">

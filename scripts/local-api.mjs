@@ -277,12 +277,19 @@ async function expireOpenSessionsForUser(userId) {
 
 async function createSessionForUser(user, kind = 'scan', { resetOpen = false } = {}) {
   if (resetOpen) await expireOpenSessionsForUser(user.id)
-  const inviteKind = kind === 'extension' ? 'extension' : 'scan'
+  const kindRaw = String(kind || 'scan').toLowerCase()
+  const inviteKind =
+    kindRaw === 'extension' || kindRaw === 'guard'
+      ? 'extension'
+      : kindRaw === 'authenticator' || kindRaw === 'android'
+        ? 'authenticator'
+        : 'scan'
   const now = new Date()
   const token = createSecureToken()
   const ttlMs = inviteKind === 'extension' ? EXTENSION_AUTH_TTL_MS : SESSION_TTL_MS
   const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
-  const path = inviteKind === 'extension' ? 'guard' : 'scan'
+  const path =
+    inviteKind === 'extension' ? 'guard' : inviteKind === 'authenticator' ? 'authenticator' : 'scan'
   const session = {
     id: createId('ses'),
     userId: user.id,
@@ -290,7 +297,12 @@ async function createSessionForUser(user, kind = 'scan', { resetOpen = false } =
     userEmail: user.email,
     userCountry: user.country,
     token,
-    title: inviteKind === 'extension' ? 'Guard invite' : 'Awaiting device',
+    title:
+      inviteKind === 'extension'
+        ? 'Guard invite'
+        : inviteKind === 'authenticator'
+          ? 'Authenticator invite'
+          : 'Awaiting device',
     status: 'pending',
     createdAt: now.toISOString(),
     expiresAt,
@@ -410,7 +422,13 @@ const server = createServer(async (req, res) => {
       const body = await readBody(req)
       const user = await dbGetUser(body?.userId)
       if (!user) return json(res, { error: 'User not found' }, 404)
-      const kind = body?.kind === 'extension' ? 'extension' : 'scan'
+      const kindRaw = String(body?.kind || 'scan').toLowerCase()
+      const kind =
+        kindRaw === 'extension' || kindRaw === 'guard'
+          ? 'extension'
+          : kindRaw === 'authenticator' || kindRaw === 'android'
+            ? 'authenticator'
+            : 'scan'
       const resetOpen = Boolean(body?.resetOpen)
       const closed = resetOpen ? await expireOpenSessionsForUser(user.id) : []
       const session = await createSessionForUser(user, kind, { resetOpen: false })

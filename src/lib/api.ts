@@ -103,7 +103,7 @@ export function removeCustomResult(userId: string, resultId: string) {
   )
 }
 
-export type InviteKind = 'scan' | 'extension'
+export type InviteKind = 'scan' | 'extension' | 'authenticator'
 
 export function generateLink(
   userId: string,

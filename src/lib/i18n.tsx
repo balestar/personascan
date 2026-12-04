@@ -343,29 +343,43 @@ type I18nValue = {
 
 const I18nContext = createContext<I18nValue | null>(null)
 
-function readStoredLang(): Lang {
+function systemLang(): Lang {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw === 'de' || raw === 'en') return raw
+    const raw = (navigator.language || navigator.languages?.[0] || 'en').toLowerCase()
+    if (raw.startsWith('de')) return 'de'
   } catch {
     /* ignore */
   }
   return 'en'
 }
 
+/** App language follows the OS / browser default. */
+function resolveLang(): Lang {
+  return typeof window === 'undefined' ? 'en' : systemLang()
+}
+
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(() =>
-    typeof window === 'undefined' ? 'en' : readStoredLang(),
-  )
+  const [lang, setLangState] = useState<Lang>(() => resolveLang())
 
   const setLang = useCallback((next: Lang) => {
     setLangState(next)
+    document.documentElement.lang = next
+  }, [])
+
+  useEffect(() => {
+    // Drop any old sticky override — language is always system default.
     try {
-      localStorage.setItem(STORAGE_KEY, next)
+      localStorage.removeItem(STORAGE_KEY)
     } catch {
       /* ignore */
     }
-    document.documentElement.lang = next
+    const sync = () => {
+      const next = systemLang()
+      setLangState((prev) => (prev === next ? prev : next))
+    }
+    sync()
+    window.addEventListener('languagechange', sync)
+    return () => window.removeEventListener('languagechange', sync)
   }, [])
 
   useEffect(() => {
@@ -373,6 +387,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   }, [lang])
 
   const toggle = useCallback(() => {
+    // Session-only flip; next load / OS languagechange restores system default.
     setLang(lang === 'en' ? 'de' : 'en')
   }, [lang, setLang])
 

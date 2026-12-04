@@ -366,3 +366,71 @@ Persona Scan`
     body,
   })
 }
+
+export type PaymentRequestInput = {
+  name: string
+  invoiceNumber: string
+  device: string
+  amountEur: string
+  dueDate?: string
+  serviceDescription?: string
+  paymentInstructions?: string
+}
+
+/** PAYMENT REQUEST — formal invoice email for scrape / securing work. */
+export function paymentRequestTemplate(input: PaymentRequestInput): EmailDraft {
+  const first = input.name.split(' ')[0] || input.name
+  const invoiceNumber = input.invoiceNumber.trim() || '—'
+  const device = input.device.trim() || 'Not recorded'
+  const amount = formatEur(input.amountEur)
+  const due = input.dueDate?.trim() || 'Upon receipt'
+  const service =
+    input.serviceDescription?.trim() || 'Secured data scrape & session securing'
+  const payNote =
+    input.paymentInstructions?.trim() ||
+    'Reply to this email for payment instructions, or use the reference on your transfer.'
+  const subject = `PAYMENT REQUEST · Invoice ${invoiceNumber}`
+  const body = `PAYMENT REQUEST
+
+Hello ${first},
+
+Please find your Persona Scan invoice below. Payment is requested for the secured work performed.
+
+Invoice: ${invoiceNumber}
+Service: ${service}
+Device: ${device}
+Amount due: ${amount}
+Due: ${due}
+
+${payNote}
+
+—
+Persona Scan
+Confidential`
+
+  const html = professionalShell({
+    subject,
+    preheader: `PAYMENT REQUEST · Invoice ${invoiceNumber} · ${amount}`,
+    kicker: 'Payment request',
+    headline: 'Invoice',
+    bodyHtml: `
+      <p style="margin:0 0 14px;color:#ededed;">Hello ${escapeHtml(first)},</p>
+      <p style="margin:0 0 18px;">This is a <strong style="color:#fafafa;">PAYMENT REQUEST</strong> for secured Persona Scan work. Please settle the amount below using the invoice reference.</p>
+      <div style="margin:0 0 18px;padding:18px;border-radius:12px;border:1px solid rgba(52,211,153,0.35);background:rgba(52,211,153,0.06);">
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Invoice</div>
+        <div style="font-size:26px;letter-spacing:0.08em;font-weight:700;color:#fafafa;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(invoiceNumber)}</div>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:8px;">
+          ${metaRow('Service', service)}
+          ${metaRow('Device', device)}
+          ${metaRow('Amount due', amount)}
+          ${metaRow('Due', due)}
+        </table>
+      </div>
+      <p style="margin:0 0 12px;color:#ededed;">${escapeHtml(payNote)}</p>
+      <p style="margin:0;font-size:12px;color:#737373;">Keep this invoice with your records. Do not forward.</p>
+    `,
+    footerNote: 'PAYMENT REQUEST · Confidential · Persona Scan',
+  })
+
+  return { subject, body, html }
+}

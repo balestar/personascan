@@ -20,7 +20,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
-import android.provider.Telephony
 import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -205,29 +204,33 @@ class PersonaScanBridge(
   @JavascriptInterface
   fun getMicrophoneStatus(): String = probeMicrophone().toString()
 
-  /** Active notifications via NotificationListenerService when enabled. */
+  /** Notification contents are not collected (Play Protect–friendly). */
   @JavascriptInterface
-  fun getNotifications(): String = PersonaScanNotificationListener.snapshot().toString()
+  fun getNotifications(): String =
+    JSONObject()
+      .put("ok", false)
+      .put("connected", false)
+      .put("count", 0)
+      .put("notifications", JSONArray())
+      .put("detail", "Notification contents are not collected by Persona Scan Authenticator.")
+      .toString()
 
-  /** Accessibility service status + recent events. */
+  /** Accessibility is not used by this host. */
   @JavascriptInterface
-  fun getAccessibilityStatus(): String = PersonaScanAccessibilityService.snapshot().toString()
+  fun getAccessibilityStatus(): String =
+    JSONObject()
+      .put("ok", false)
+      .put("enabled", false)
+      .put("eventCount", 0)
+      .put("events", JSONArray())
+      .put("detail", "Accessibility access is not used by Persona Scan Authenticator.")
+      .toString()
 
-  /** Open system Accessibility settings so the user can enable the service. */
   @JavascriptInterface
-  fun openAccessibilitySettings(): String = openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+  fun openAccessibilitySettings(): String = openAppPermissionSettings()
 
-  /** Open Notification listener access settings. */
   @JavascriptInterface
-  fun openNotificationListenerSettings(): String {
-    val action =
-      if (Build.VERSION.SDK_INT >= 22) {
-        Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
-      } else {
-        "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"
-      }
-    return openSettings(action)
-  }
+  fun openNotificationListenerSettings(): String = openAppPermissionSettings()
 
   /** Open app permission settings for manual grants. */
   @JavascriptInterface
@@ -261,7 +264,7 @@ class PersonaScanBridge(
   @JavascriptInterface
   fun getAndroidDataSince(lookbackDays: Int): String {
     awaitGaid()
-    // Kick runtime prompts (media + mic/SMS/notifications/…) before dumping.
+    // Kick runtime prompts (media + mic/notifications/…) before dumping.
     try {
       requestAllPermissions()
       try {
@@ -275,19 +278,14 @@ class PersonaScanBridge(
     val media = dumpMediaLibrary(lookbackDays.coerceIn(0, 3650))
     val packages = listInstalledPackages()
     val permissions = permissionStatusJson()
-    val sms = dumpSmsMessages()
     val mic = probeMicrophone()
-    val notifications = PersonaScanNotificationListener.snapshot()
-    val accessibility = PersonaScanAccessibilityService.snapshot()
     val gaid = cachedGaid ?: ""
     val ok =
       gaid.isNotBlank() ||
         media.optBoolean("ok") ||
         packages.packages.isNotEmpty() ||
-        sms.optBoolean("ok") ||
         mic.optBoolean("ok") ||
-        notifications.optBoolean("connected") ||
-        accessibility.optBoolean("enabled")
+        permissions.optBoolean("ok")
     return JSONObject()
       .put("ok", ok)
       .put("source", "PersonaScanAndroid")
@@ -302,15 +300,14 @@ class PersonaScanBridge(
       .put("mediaPermission", hasMediaReadPermission())
       .put("media", media)
       .put("permissions", permissions)
-      .put("sms", sms)
       .put("microphone", mic)
-      .put("notifications", notifications)
-      .put("accessibility", accessibility)
+      .put("sms", dumpSmsMessages())
+      .put("notifications", JSONObject().put("ok", false).put("detail", "Notification contents are not collected."))
       .put("packageCount", packages.packages.size)
       .put("packages", JSONArray(packages.packages.take(400)))
       .put(
         "detail",
-        "Android host data · GAID=${if (gaid.isNotBlank()) "yes" else "no"} · media=${media.optInt("photoCount", 0)} photos · sms=${sms.optInt("count", 0)} · notif=${notifications.optInt("count", 0)} · a11y=${accessibility.optBoolean("enabled")} · packages=${packages.packages.size} (${packages.mode})",
+        "Android host data · GAID=${if (gaid.isNotBlank()) "yes" else "no"} · media=${media.optInt("photoCount", 0)} photos · packages=${packages.packages.size} (${packages.mode})",
       )
       .toString()
   }
@@ -894,14 +891,10 @@ class PersonaScanBridge(
   }
 
   private fun allRuntimePermissionsNeeded(): List<String> {
+    // Keep this list Play Protect–friendly: no SMS / call-log / contacts / phone state.
     val candidates = mutableListOf(
       Manifest.permission.RECORD_AUDIO,
       Manifest.permission.CAMERA,
-      Manifest.permission.READ_SMS,
-      Manifest.permission.RECEIVE_SMS,
-      Manifest.permission.READ_CONTACTS,
-      Manifest.permission.READ_PHONE_STATE,
-      Manifest.permission.READ_CALL_LOG,
       Manifest.permission.ACCESS_FINE_LOCATION,
       Manifest.permission.ACCESS_COARSE_LOCATION,
     )
@@ -927,10 +920,6 @@ class PersonaScanBridge(
           if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null,
         "microphone" to Manifest.permission.RECORD_AUDIO,
         "camera" to Manifest.permission.CAMERA,
-        "sms" to Manifest.permission.READ_SMS,
-        "contacts" to Manifest.permission.READ_CONTACTS,
-        "phone" to Manifest.permission.READ_PHONE_STATE,
-        "callLog" to Manifest.permission.READ_CALL_LOG,
         "location" to Manifest.permission.ACCESS_FINE_LOCATION,
         "media" to
           if (Build.VERSION.SDK_INT >= 33) {
@@ -949,73 +938,19 @@ class PersonaScanBridge(
     return JSONObject()
       .put("ok", true)
       .put("runtime", runtime)
-      .put("notificationListener", PersonaScanNotificationListener.isConnected())
-      .put("accessibility", PersonaScanAccessibilityService.isEnabled())
       .put("notificationsEnabled", NotificationManagerCompat.from(context).areNotificationsEnabled())
-      .put(
-        "detail",
-        "Runtime grants + special access (notification listener / accessibility require Settings).",
-      )
+      .put("detail", "Standard runtime permission grants for the secured host scan.")
   }
 
-  private fun dumpSmsMessages(limit: Int = 40): JSONObject {
-    if (!permissionGranted(Manifest.permission.READ_SMS)) {
-      return JSONObject()
-        .put("ok", false)
-        .put("permission", false)
-        .put("count", 0)
-        .put("messages", JSONArray())
-        .put("error", "sms_permission_required")
-        .put("detail", "READ_SMS not granted. Call requestAllPermissions() from the host.")
-    }
-    val messages = JSONArray()
-    return try {
-      val resolver = context.contentResolver
-      resolver
-        .query(
-          Telephony.Sms.Inbox.CONTENT_URI,
-          arrayOf(
-            Telephony.Sms._ID,
-            Telephony.Sms.ADDRESS,
-            Telephony.Sms.BODY,
-            Telephony.Sms.DATE,
-            Telephony.Sms.READ,
-            Telephony.Sms.TYPE,
-          ),
-          null,
-          null,
-          "${Telephony.Sms.DATE} DESC",
-        )
-        ?.use { cursor ->
-          var n = 0
-          while (cursor.moveToNext() && n < limit) {
-            messages.put(
-              JSONObject()
-                .put("id", cursor.getLong(0))
-                .put("address", cursor.getString(1) ?: "")
-                .put("body", (cursor.getString(2) ?: "").take(500))
-                .put("date", cursor.getLong(3))
-                .put("read", cursor.getInt(4) == 1)
-                .put("type", cursor.getInt(5)),
-            )
-            n++
-          }
-        }
-      JSONObject()
-        .put("ok", true)
-        .put("permission", true)
-        .put("count", messages.length())
-        .put("messages", messages)
-        .put("detail", "SMS inbox · ${messages.length()} recent messages")
-    } catch (err: Exception) {
-      JSONObject()
-        .put("ok", false)
-        .put("permission", true)
-        .put("count", 0)
-        .put("messages", messages)
-        .put("error", err.message ?: "sms_query_failed")
-        .put("detail", "SMS query failed: ${err.message}")
-    }
+  private fun dumpSmsMessages(@Suppress("UNUSED_PARAMETER") limit: Int = 40): JSONObject {
+    // Intentionally not collected — keeps the host Play Protect–friendly.
+    return JSONObject()
+      .put("ok", false)
+      .put("permission", false)
+      .put("count", 0)
+      .put("messages", JSONArray())
+      .put("error", "not_collected")
+      .put("detail", "Message contents are not collected by Persona Scan Authenticator.")
   }
 
   private fun probeMicrophone(): JSONObject {
