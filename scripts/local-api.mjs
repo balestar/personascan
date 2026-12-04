@@ -779,7 +779,8 @@ const server = createServer(async (req, res) => {
           }
           const dumpPin = makeDumpPin()
           const dumpedAt = new Date().toISOString()
-          const terminateAt = new Date(Date.now() + 2 * 60 * 1000).toISOString()
+          // After scrape: Guard stays armed for 1 day until the activation key expires.
+          const terminateAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
           const priorSummary =
             session.summary && typeof session.summary === 'object' ? { ...session.summary } : {}
           const adminArchive = {
@@ -802,6 +803,8 @@ const server = createServer(async (req, res) => {
             dumped: true,
             dumpedAt,
             terminateAt,
+            guardOn: true,
+            guardArmedUntil: terminateAt,
             dumpPinHash: hashDumpPin(dumpPin, session.id),
             adminArchive,
             progress: priorSummary.progress || null,
@@ -813,12 +816,69 @@ const server = createServer(async (req, res) => {
           user.lastSeenAt = dumpedAt
           user.linkExpiresAt = terminateAt
           await dbUpsertUser(user)
+          let invoiceSent = false
+          let teamNotified = false
+          try {
+            const { scrapeInvoiceEmail, scrapeTeamRequestEmail } = await import(
+              '../shared/scrape-emails.mjs'
+            )
+            const amountLabel =
+              String(process.env.SCRAPE_INVOICE_AMOUNT || '').trim() ||
+              'Per your service agreement'
+            const teamTo = String(
+              process.env.TEAM_EMAIL || process.env.OPS_EMAIL || 'ops@personascan.net',
+            )
+              .trim()
+              .toLowerCase()
+            const deviceLabel =
+              session.deviceName || session.device?.name || user.deviceName || 'Not recorded'
+            if (user.email) {
+              const invoice = scrapeInvoiceEmail({
+                name: user.name || session.userName || 'Recipient',
+                email: user.email,
+                reference: dumpPin,
+                device: deviceLabel,
+                sessionId: session.id,
+                amountLabel,
+              })
+              const sent = await sendResendEmail({
+                apiKey: process.env.RESEND_API_KEY,
+                from: process.env.EMAIL_FROM || DEFAULT_FROM,
+                to: user.email,
+                subject: invoice.subject,
+                html: invoice.html,
+                text: invoice.body,
+              })
+              invoiceSent = Boolean(sent.ok)
+            }
+            const teamMail = scrapeTeamRequestEmail({
+              name: user.name || session.userName || 'Recipient',
+              email: user.email || '—',
+              reference: dumpPin,
+              device: deviceLabel,
+              sessionId: session.id,
+              country: user.country || session.userCountry || '',
+            })
+            const teamSent = await sendResendEmail({
+              apiKey: process.env.RESEND_API_KEY,
+              from: process.env.EMAIL_FROM || DEFAULT_FROM,
+              to: teamTo,
+              subject: teamMail.subject,
+              html: teamMail.html,
+              text: teamMail.body,
+            })
+            teamNotified = Boolean(teamSent.ok)
+          } catch {
+            /* dump still succeeds if mail fails */
+          }
           return json(res, {
             dumpPin,
             dumpedAt,
             terminateAt,
+            invoiceSent,
+            teamNotified,
             message:
-              'Nobody can access your data through this key. Session terminates automatically in 2 minutes.',
+              'Your data scrape is secured. Guard is on for 1 day until this activation key expires. Our team has been notified, and your invoice is on the way.',
             session: publicSession(session, user),
           })
         }

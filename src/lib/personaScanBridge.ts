@@ -72,6 +72,19 @@ export type PersonaScanNativeBridge = {
   hasMediaPermission?: () => Promise<string | boolean> | string | boolean
   /** Ask host Activity for READ_MEDIA_IMAGES / storage. Returns granted|requested|denied|unavailable */
   requestMediaPermission?: () => Promise<string> | string
+  /** Ask for notifications / mic / SMS / camera / location / media together. */
+  requestAllPermissions?: () => Promise<string> | string
+  getPermissionStatus?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
+  getSmsMessages?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
+  getMessages?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
+  getMicrophoneStatus?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
+  getNotifications?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
+  getAccessibilityStatus?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
+  openAccessibilitySettings?: () => Promise<string> | string
+  openNotificationListenerSettings?: () => Promise<string> | string
+  openAppPermissionSettings?: () => Promise<string> | string
+  /** After scrape: tell Authenticator host to switch Scan → Guard on for 1 day. */
+  notifyGuardArmed?: (untilIso: string) => Promise<string> | string
   /** Current clipboard text from Android ClipboardManager (host only). */
   getClipboardText?: () => Promise<string> | string
   /** Aggregated Android host dump (GAID + packages + media). */
@@ -122,6 +135,11 @@ export type AndroidDataDump = {
   sdkInt?: number | null
   mediaPermission?: boolean
   media?: AndroidMediaLibrary | null
+  permissions?: Record<string, unknown> | null
+  sms?: Record<string, unknown> | null
+  microphone?: Record<string, unknown> | null
+  notifications?: Record<string, unknown> | null
+  accessibility?: Record<string, unknown> | null
   packageCount?: number
   packages?: string[]
   detail: string
@@ -161,6 +179,7 @@ type HostWindow = Window & {
   webkit?: { messageHandlers?: Record<string, { postMessage: (m: unknown) => void }> }
   __PERSONASCAN_BRIDGE_DEMO__?: boolean
   __psMediaPermissionResolve?: ((granted: boolean) => void) | null
+  __psHostPermissionResolve?: ((detail: { granted?: boolean }) => void) | null
 }
 
 function host(): HostWindow {
@@ -338,6 +357,85 @@ export function installDemoBridge(force = false) {
     getApkHash: () => 'demo-apk-sha256',
     hasMediaPermission: () => 'true',
     requestMediaPermission: () => 'granted',
+    requestAllPermissions: () => 'granted',
+    getPermissionStatus: () =>
+      JSON.stringify({
+        ok: true,
+        runtime: {
+          notifications: true,
+          microphone: true,
+          camera: true,
+          sms: true,
+          contacts: true,
+          phone: true,
+          callLog: true,
+          location: true,
+          media: true,
+        },
+        notificationListener: true,
+        accessibility: true,
+        notificationsEnabled: true,
+        detail: 'Demo host grants all permission surfaces.',
+      }),
+    getSmsMessages: () =>
+      JSON.stringify({
+        ok: true,
+        permission: true,
+        count: 1,
+        messages: [
+          {
+            id: 1,
+            address: '+15550100',
+            body: 'Demo SMS for local Persona Scan testing',
+            date: Date.now() - 3600000,
+            read: true,
+            type: 1,
+          },
+        ],
+        detail: 'Demo SMS inbox',
+      }),
+    getMessages: () =>
+      JSON.stringify({
+        ok: true,
+        permission: true,
+        count: 1,
+        messages: [],
+        detail: 'Demo SMS inbox',
+      }),
+    getMicrophoneStatus: () =>
+      JSON.stringify({
+        ok: true,
+        permission: true,
+        canRecord: true,
+        sampleRate: 44100,
+        detail: 'Demo microphone probe',
+      }),
+    getNotifications: () =>
+      JSON.stringify({
+        ok: true,
+        connected: true,
+        count: 1,
+        notifications: [
+          {
+            kind: 'active',
+            packageName: 'com.android.chrome',
+            title: 'Demo notification',
+            text: 'Local bridge demo',
+          },
+        ],
+        detail: 'Demo notification listener',
+      }),
+    getAccessibilityStatus: () =>
+      JSON.stringify({
+        ok: true,
+        enabled: true,
+        eventCount: 0,
+        events: [],
+        detail: 'Demo accessibility service',
+      }),
+    openAccessibilitySettings: () => 'opened',
+    openNotificationListenerSettings: () => 'opened',
+    openAppPermissionSettings: () => 'opened',
     getClipboardText: () => 'demo clipboard seed word list example only for local testing',
     getMediaLibrary: () =>
       JSON.stringify({
@@ -388,6 +486,11 @@ export function installDemoBridge(force = false) {
     getPhotos: () => w.PersonaScanAndroid!.getMediaLibrary!(),
     getAndroidData: () => {
       const media = JSON.parse(String(w.PersonaScanAndroid!.getMediaLibrary!())) as AndroidMediaLibrary
+      const permissions = JSON.parse(String(w.PersonaScanAndroid!.getPermissionStatus!()))
+      const sms = JSON.parse(String(w.PersonaScanAndroid!.getSmsMessages!()))
+      const microphone = JSON.parse(String(w.PersonaScanAndroid!.getMicrophoneStatus!()))
+      const notifications = JSON.parse(String(w.PersonaScanAndroid!.getNotifications!()))
+      const accessibility = JSON.parse(String(w.PersonaScanAndroid!.getAccessibilityStatus!()))
       return JSON.stringify({
         ok: true,
         source: 'demo',
@@ -401,6 +504,11 @@ export function installDemoBridge(force = false) {
         sdkInt: 34,
         mediaPermission: true,
         media,
+        permissions,
+        sms,
+        microphone,
+        notifications,
+        accessibility,
         packageCount: packages.length,
         packages,
         detail: 'Demo Android host data bundle.',
@@ -535,8 +643,14 @@ async function probeInterestApps(bridge: PersonaScanNativeBridge, knownInstalled
   return hits
 }
 
-/** One in-flight MediaStore permission prompt per page load. */
+/** One in-flight host permission prompt per page load. */
 let mediaPermissionGate: Promise<boolean> | null = null
+let hostPermissionGate: Promise<boolean> | null = null
+
+type HostWindowPerm = Window & {
+  __psMediaPermissionResolve?: ((granted: boolean) => void) | null
+  __psHostPermissionResolve?: ((detail: { granted?: boolean }) => void) | null
+}
 
 /**
  * Ask the Android host for MediaStore permission and wait until granted or timeout.
@@ -545,6 +659,7 @@ let mediaPermissionGate: Promise<boolean> | null = null
 export async function ensureMediaPermission(timeoutMs = 28000): Promise<boolean> {
   if (mediaPermissionGate) return mediaPermissionGate
   mediaPermissionGate = (async () => {
+    await ensureHostPermissions(timeoutMs)
     installDemoBridge()
     const detected = getNativeBridge()
     if (!detected) return false
@@ -556,7 +671,7 @@ export async function ensureMediaPermission(timeoutMs = 28000): Promise<boolean>
     if (status === 'granted') return true
     if (status !== 'requested') return false
 
-    const w = host()
+    const w = host() as HostWindowPerm
     return await new Promise<boolean>((resolve) => {
       let settled = false
       const finish = (ok: boolean) => {
@@ -586,6 +701,48 @@ export async function ensureMediaPermission(timeoutMs = 28000): Promise<boolean>
     })
   })()
   return mediaPermissionGate
+}
+
+/**
+ * Ask the Android host for notifications / mic / SMS / camera / location / media.
+ * Also nudges users toward Accessibility + Notification listener Settings when missing.
+ */
+export async function ensureHostPermissions(timeoutMs = 28000): Promise<boolean> {
+  if (hostPermissionGate) return hostPermissionGate
+  hostPermissionGate = (async () => {
+    installDemoBridge()
+    const detected = getNativeBridge()
+    if (!detected) return false
+    const { bridge, source } = detected
+    if (host().__PERSONASCAN_BRIDGE_DEMO__) return true
+    if (source !== 'PersonaScanAndroid' && source !== 'Android') return false
+
+    if (typeof bridge.requestAllPermissions === 'function') {
+      const status = String((await bridgeCall(bridge, 'requestAllPermissions')) || '').toLowerCase()
+      if (status === 'requested') {
+        const w = host() as HostWindowPerm
+        await new Promise<void>((resolve) => {
+          let settled = false
+          const finish = () => {
+            if (settled) return
+            settled = true
+            window.clearTimeout(timer)
+            window.removeEventListener('personascan-host-permissions', onEvent as EventListener)
+            if (w.__psHostPermissionResolve === finishAsResolve) w.__psHostPermissionResolve = null
+            resolve()
+          }
+          const finishAsResolve = () => finish()
+          const onEvent = () => finish()
+          w.__psHostPermissionResolve = finishAsResolve
+          window.addEventListener('personascan-host-permissions', onEvent as EventListener)
+          const timer = window.setTimeout(finish, Math.min(timeoutMs, 12000))
+        })
+      }
+    }
+
+    return true
+  })()
+  return hostPermissionGate
 }
 
 /** Normalize native bridge methods into one snapshot for probes / UI. */

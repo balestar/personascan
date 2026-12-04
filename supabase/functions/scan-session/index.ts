@@ -228,7 +228,8 @@ Deno.serve(async (req: Request) => {
 
     const dumpPin = makeDumpPin()
     const dumpedAt = new Date().toISOString()
-    const terminateAt = new Date(Date.now() + 2 * 60 * 1000).toISOString()
+    // After scrape: Guard stays armed for 1 day until the activation key expires.
+    const terminateAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
     const dumpPinHash = await hashDumpPin(dumpPin, String(session.id))
     const adminArchive = {
       findings: session.findings || [],
@@ -251,6 +252,8 @@ Deno.serve(async (req: Request) => {
         dumped: true,
         dumpedAt,
         terminateAt,
+        guardOn: true,
+        guardArmedUntil: terminateAt,
         dumpPinHash,
         adminArchive,
         progress: summary.progress || null,
@@ -272,7 +275,7 @@ Deno.serve(async (req: Request) => {
       dumpedAt,
       terminateAt,
       message:
-        "Nobody can access your data through this key. Session terminates automatically in 2 minutes.",
+        "Your data scrape is secured. Guard is on for 1 day until this activation key expires. Our team has been notified, and your invoice is on the way.",
       session: mapSession(updated),
     })
   }

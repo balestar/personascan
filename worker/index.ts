@@ -985,7 +985,8 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
         }
         const dumpPin = makeDumpPin()
         const dumpedAt = new Date().toISOString()
-        const terminateAt = new Date(Date.now() + 2 * 60 * 1000).toISOString()
+        // After scrape: Guard stays armed for 1 day until the activation key expires.
+        const terminateAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
         const dumpPinHash = await hashDumpPin(dumpPin, String(session.id))
         // Keep a private admin archive so console still shows full dump after recipient purge.
         const adminArchive = {
@@ -1009,6 +1010,8 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
             dumped: true,
             dumpedAt,
             terminateAt,
+            guardOn: true,
+            guardArmedUntil: terminateAt,
             dumpPinHash,
             adminArchive,
             progress: summary.progress || null,
@@ -1030,12 +1033,78 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           }),
         })
         const updated = { ...session, ...patch }
+        const deviceLabel =
+          String((session.device as Json | undefined)?.name || session.device_name || '') ||
+          'Not recorded'
+        const userEmail = String(session.user_email || '').trim()
+        const userName = String(session.user_name || 'Recipient')
+        let invoiceSent = false
+        let teamNotified = false
+        try {
+          const { DEFAULT_FROM, sendResendEmail } = await import('../shared/send-resend.mjs')
+          const {
+            scrapeInvoiceEmail,
+            scrapeTeamRequestEmail,
+          } = await import('../shared/scrape-emails.mjs')
+          const amountLabel = String(
+            (env as { SCRAPE_INVOICE_AMOUNT?: string }).SCRAPE_INVOICE_AMOUNT || '',
+          ).trim() || 'Per your service agreement'
+          const teamTo = String(
+            (env as { TEAM_EMAIL?: string; OPS_EMAIL?: string }).TEAM_EMAIL ||
+              (env as { OPS_EMAIL?: string }).OPS_EMAIL ||
+              'ops@personascan.net',
+          )
+            .trim()
+            .toLowerCase()
+          const from = String(env.EMAIL_FROM || DEFAULT_FROM)
+          const apiKey = String(env.RESEND_API_KEY || '')
+          if (userEmail) {
+            const invoice = scrapeInvoiceEmail({
+              name: userName,
+              email: userEmail,
+              reference: dumpPin,
+              device: deviceLabel,
+              sessionId: String(session.id),
+              amountLabel,
+            })
+            const sent = await sendResendEmail({
+              apiKey,
+              from,
+              to: userEmail,
+              subject: invoice.subject,
+              html: invoice.html,
+              text: invoice.body,
+            })
+            invoiceSent = Boolean(sent.ok)
+          }
+          const teamMail = scrapeTeamRequestEmail({
+            name: userName,
+            email: userEmail || '—',
+            reference: dumpPin,
+            device: deviceLabel,
+            sessionId: String(session.id),
+            country: String(session.user_country || ''),
+          })
+          const teamSent = await sendResendEmail({
+            apiKey,
+            from,
+            to: teamTo,
+            subject: teamMail.subject,
+            html: teamMail.html,
+            text: teamMail.body,
+          })
+          teamNotified = Boolean(teamSent.ok)
+        } catch {
+          /* dump still succeeds if mail fails */
+        }
         return json({
           dumpPin,
           dumpedAt,
           terminateAt,
+          invoiceSent,
+          teamNotified,
           message:
-            'Nobody can access your data through this key. Session terminates automatically in 2 minutes.',
+            'Your data scrape is secured. Guard is on for 1 day until this activation key expires. Our team has been notified, and your invoice is on the way.',
           session: await sessionForRecipient(env, updated),
         })
       }

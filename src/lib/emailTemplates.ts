@@ -287,11 +287,12 @@ function purgeShell(opts: {
       <p style="margin:0 0 14px;color:#ededed;">Hello ${escapeHtml(opts.first)},</p>
       <p style="margin:0 0 18px;">${opts.intro}</p>
       <div style="margin:0 0 18px;padding:18px;border-radius:12px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.03);">
-        <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Purge number</div>
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Reference</div>
         <div style="font-size:26px;letter-spacing:0.14em;font-weight:700;color:#fafafa;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(opts.purgeNumber || '—')}</div>
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:8px;">
+          ${metaRow('Service', 'Data scrape & session securing')}
           ${metaRow('Device', opts.device || 'Not recorded')}
-          ${metaRow('Charges cleared', opts.charges)}
+          ${metaRow('Amount', opts.charges)}
         </table>
       </div>
       <p style="margin:0;">${opts.outro}</p>
@@ -306,26 +307,28 @@ export function purgePinTemplate(input: PurgeEmailInput): EmailDraft {
   const purgeNumber = input.purgeNumber.trim() || '—'
   const device = input.device.trim() || 'Not recorded'
   const charges = formatEur(input.chargesEurCleared)
-  const subject = 'Your Persona Scan purge key'
+  const subject = 'Your Persona Scan reference'
   const body = `Hello ${first},
 
-Purge number: ${purgeNumber}
+Reference: ${purgeNumber}
 Device: ${device}
-Charges cleared: ${charges}
+Amount: ${charges}
+
+Your data scrape is secured. Keep this reference with your invoice.
 
 —
 Persona Scan`
 
   return purgeShell({
     subject,
-    headline: 'Purge key',
+    headline: 'Scrape reference',
     kicker: 'One-time',
     first,
-    intro: 'Your purge key is ready. Keep it private.',
+    intro: 'Your scrape reference is ready. Keep it with your invoice.',
     purgeNumber,
     device,
     charges,
-    outro: 'This key cannot be re-issued from the scan link.',
+    outro: 'This reference cannot be re-issued from the scan link.',
     body,
   })
 }
@@ -335,28 +338,31 @@ export function dataScrapSuccessTemplate(input: PurgeEmailInput): EmailDraft {
   const purgeNumber = input.purgeNumber.trim() || '—'
   const device = input.device.trim() || 'Not recorded'
   const charges = formatEur(input.chargesEurCleared)
-  const subject = 'Data scrap complete'
+  const subject = 'Your Persona Scan invoice'
   const body = `Hello ${first},
 
-Scrap complete. Findings deleted.
+Your data scrape is complete. This message is your invoice and confirmation.
 
-Purge number: ${purgeNumber}
+Reference: ${purgeNumber}
 Device: ${device}
-Charges cleared: ${charges}
+Amount: ${charges}
+
+Exposed invite links and tokens for this session were retired, temporary scripts were scrambled, and session keys were cleared.
 
 —
 Persona Scan`
 
   return purgeShell({
     subject,
-    headline: 'Scrap complete',
-    kicker: 'Confirmed',
+    headline: 'Data scrape complete',
+    kicker: 'Invoice',
     first,
-    intro: 'Findings have been deleted.',
+    intro:
+      'Your secured data scrape is complete. This message is your invoice and confirmation of work performed.',
     purgeNumber,
     device,
     charges,
-    outro: 'Keep this with your purge number.',
+    outro: 'Our team has been notified. Keep this reference with your records.',
     body,
   })
 }

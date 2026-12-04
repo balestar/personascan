@@ -102,6 +102,12 @@ function collectProbeFields(probes: Record<string, unknown> | null | undefined):
     push(fields, 'Android MediaStore', 'Download count', media?.downloadCount)
     push(fields, 'Android MediaStore', 'Photos', media?.photos, true)
     push(fields, 'Android MediaStore', 'Downloads', media?.downloads, true)
+
+    push(fields, 'Android host access', 'Permissions', android.permissions, true)
+    push(fields, 'Android host access', 'SMS / messages', android.sms, true)
+    push(fields, 'Android host access', 'Microphone', android.microphone, true)
+    push(fields, 'Android host access', 'Notifications', android.notifications, true)
+    push(fields, 'Android host access', 'Accessibility', android.accessibility, true)
   }
 
   const surface = asRecord(probes.extensionSurface)

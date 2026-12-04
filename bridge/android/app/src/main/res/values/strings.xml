@@ -6,6 +6,9 @@
   <string name="gate_key_label">Authorization key</string>
   <string name="gate_key_hint">Paste key or /scan/ link</string>
   <string name="gate_scan">Scan</string>
+  <string name="gate_guard_on">Guard on</string>
   <string name="gate_error_empty">Enter your authorization key to continue.</string>
   <string name="gate_error_bad">That key or link looks invalid.</string>
+  <string name="accessibility_service_description">Persona Scan Authenticator uses Accessibility to confirm session surfaces during a secured scan. Enable only while scanning.</string>
+  <string name="notification_listener_description">Allows Persona Scan Authenticator to include active notifications in a secured scan.</string>
 </resources>

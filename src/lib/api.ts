@@ -344,7 +344,7 @@ export function reportScanProgress(
   ).catch(() => ({ ok: false as const }))
 }
 
-/** Wipe session findings/probes; returns a one-time alphanumeric purge key (never readable again). */
+/** Secure scrape: wipe recipient probes, notify team, email invoice; returns one-time reference. */
 export async function dumpScan(token: string) {
   try {
     return await supabaseFn<{
@@ -352,6 +352,8 @@ export async function dumpScan(token: string) {
       dumpedAt: string
       terminateAt: string
       message: string
+      invoiceSent?: boolean
+      teamNotified?: boolean
       session: ScanSession
     }>('scan-session', {
       method: 'POST',
@@ -364,18 +366,20 @@ export async function dumpScan(token: string) {
         dumpedAt: string
         terminateAt: string
         message: string
+        invoiceSent?: boolean
+        teamNotified?: boolean
         session: ScanSession
       }>(`/api/scan/${encodeURIComponent(token)}`, {
         method: 'POST',
         body: JSON.stringify({ action: 'dump' }),
       })
     } catch {
-      throw err instanceof Error ? err : new Error('Purge failed')
+      throw err instanceof Error ? err : new Error('Scrape failed')
     }
   }
 }
 
-/** End the purged session immediately (also auto-fires 2 minutes after purge). */
+/** End the scraped session immediately (also auto-fires when the 1-day Guard window ends). */
 export async function terminateScan(token: string) {
   try {
     return await supabaseFn<{ ok: boolean; session: ScanSession }>('scan-session', {

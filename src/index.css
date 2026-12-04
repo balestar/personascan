@@ -2078,6 +2078,11 @@ button.vault-session-cell:focus-visible {
   box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.35);
 }
 
+.vault-purge-bar--secure {
+  border-color: rgba(52, 211, 153, 0.28);
+  background: linear-gradient(180deg, rgba(6, 18, 14, 0.55), rgba(4, 12, 10, 0.96) 40%);
+}
+
 .vault-purge-bar .vault-btn {
   width: 100%;
   margin: 0;
@@ -2089,6 +2094,100 @@ button.vault-session-cell:focus-visible {
   font-size: 0.78rem;
   line-height: 1.45;
   text-align: left;
+}
+
+.vault-purge-bar--secure .vault-purge-note {
+  color: #9cb8ad;
+}
+
+.vault-shell--guarded {
+  text-align: center;
+}
+
+.vault-guard-on-btn {
+  width: min(100%, 22rem);
+  margin: 0.35rem auto 0.65rem;
+  pointer-events: none;
+}
+
+.vault-guard-on-note {
+  margin: 0 auto 0.85rem;
+  max-width: 28rem;
+  color: #9cb8ad;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.vault-scrape-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.vault-scrape-steps li {
+  position: relative;
+  padding: 0.7rem 0.85rem 0.7rem 2.35rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  color: #c8d5cf;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.vault-scrape-steps li::before {
+  content: '';
+  position: absolute;
+  left: 0.85rem;
+  top: 50%;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  transform: translateY(-50%);
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.vault-scrape-steps li[data-state='done'] {
+  border-color: rgba(52, 211, 153, 0.28);
+  color: #dff7ec;
+}
+
+.vault-scrape-steps li[data-state='done']::before {
+  background: #34d399;
+}
+
+.vault-scrape-steps li[data-state='active'] {
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #f4fffa;
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.12);
+}
+
+.vault-scrape-steps li[data-state='active']::before {
+  background: #6ee7b7;
+  box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.18);
+}
+
+.vault-scrape-steps li[data-state='pending'] {
+  opacity: 0.62;
+}
+
+.vault-scrape-steps--done {
+  margin: 0 0 1rem;
+}
+
+.vault-scrape-steps--live {
+  margin-top: 1rem;
+  width: 100%;
+  text-align: left;
+}
+
+.vault-scrape-confirm-note {
+  margin: 1rem 0 0;
+  color: #9cb8ad;
+  font-size: 0.82rem;
+  line-height: 1.45;
 }
 
 .vault-sheet-actions {

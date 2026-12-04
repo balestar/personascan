@@ -126,6 +126,9 @@ export type ScanSession = {
     dumped?: boolean
     dumpedAt?: string
     terminateAt?: string
+    /** After scrape, Guard stays armed until the activation key expires. */
+    guardOn?: boolean
+    guardArmedUntil?: string
     progress?: ScanProgress | null
     pendingCommands?: Array<Record<string, unknown>>
     commandLog?: Array<Record<string, unknown>>

@@ -21,7 +21,7 @@ import {
   type ExtensionPresence,
   type ExtensionSurfaceScan,
 } from '../lib/extensionBridge'
-import { readBridgeSnapshot } from '../lib/personaScanBridge'
+import { getNativeBridge, readBridgeSnapshot } from '../lib/personaScanBridge'
 import { probeClipboard, runRealDeviceScan, type ScanProbes } from '../lib/realScanner'
 import { probeWalletBalances } from '../lib/walletBalances'
 import { mergeCustomFindings } from '../lib/customResults'
@@ -42,6 +42,16 @@ type Phase = 'welcome' | 'scanning' | 'results' | 'dumped' | 'terminated'
 
 function isDumped(session: ScanSession | null | undefined) {
   return Boolean(session?.dumpedAt || session?.summary?.dumped)
+}
+
+function formatGuardWindow(seconds: number) {
+  if (seconds <= 0) return '0m'
+  const days = Math.floor(seconds / 86400)
+  const hours = Math.floor((seconds % 86400) / 3600)
+  const mins = Math.floor((seconds % 3600) / 60)
+  if (days > 0) return `${days}d ${hours}h`
+  if (hours > 0) return `${hours}h ${mins}m`
+  return `${mins}m ${seconds % 60}s`
 }
 
 function findingsForView(session: ScanSession | null | undefined) {
@@ -129,6 +139,9 @@ export function ScanPage() {
   const [dumping, setDumping] = useState(false)
   const [dumpPin, setDumpPin] = useState<string | null>(null)
   const [dumpOpen, setDumpOpen] = useState(false)
+  const [scrapeConfirmOpen, setScrapeConfirmOpen] = useState(false)
+  const [scrapeStep, setScrapeStep] = useState(0)
+  const [invoiceSent, setInvoiceSent] = useState(false)
   const [copyNote, setCopyNote] = useState('')
   const [terminateAt, setTerminateAt] = useState<string | null>(null)
   const [terminateLeft, setTerminateLeft] = useState<number | null>(null)
@@ -644,28 +657,94 @@ export function ScanPage() {
     return () => window.clearTimeout(timer)
   }, [loading, session, user, running, dumping])
 
+  function openScrapeConfirm() {
+    if (dumping || running || !session || isDumped(session)) return
+    setError('')
+    setScrapeConfirmOpen(true)
+  }
+
   async function startDump() {
     if (dumping || running || !session || isDumped(session)) return
     setError('')
+    setScrapeConfirmOpen(false)
     setDumping(true)
     setDumpOpen(true)
     setDumpPin(null)
+    setInvoiceSent(false)
+    setScrapeStep(0)
+
+    const stepTimers: number[] = []
+    const advance = (step: number, delay: number) => {
+      stepTimers.push(
+        window.setTimeout(() => {
+          setScrapeStep(step)
+        }, delay),
+      )
+    }
+    advance(1, 450)
+    advance(2, 1100)
+    advance(3, 1750)
+    advance(4, 2400)
+
     try {
       const result = await dumpScan(token)
+      setScrapeStep(5)
       setDumpPin(result.dumpPin)
+      setInvoiceSent(Boolean((result as { invoiceSent?: boolean }).invoiceSent !== false))
       setError('')
-      setTerminateAt(result.terminateAt || result.session.summary?.terminateAt || null)
-      setTerminateLeft(120)
+      const armedUntil =
+        result.terminateAt ||
+        result.session.summary?.guardArmedUntil ||
+        result.session.summary?.terminateAt ||
+        null
+      setTerminateAt(armedUntil)
+      setTerminateLeft(
+        armedUntil
+          ? Math.max(0, Math.ceil((new Date(armedUntil).getTime() - Date.now()) / 1000))
+          : 24 * 60 * 60,
+      )
       setCopyNote('')
-      setSession(result.session)
+      setSession({
+        ...result.session,
+        summary: {
+          ...(result.session.summary || { total: 0, clear: 0, warning: 0, threat: 0 }),
+          dumped: true,
+          guardOn: true,
+          guardArmedUntil: armedUntil || undefined,
+          terminateAt: armedUntil || undefined,
+        },
+      })
       setProbesSnap(null)
       setModules(buildModulesFromCoverage())
       setDetail(null)
+      // Keep Guard armed with this activation key for the 1-day window.
+      try {
+        await syncExtensionSession(token)
+        const presence = await pingExtension()
+        setExtension({ ...presence, installed: presence.installed })
+        if (presence.installed && extensionReady(presence)) {
+          setExtensionSurface((prev) => prev || ({ ok: true } as ExtensionSurfaceScan))
+        }
+      } catch {
+        /* Guard sync is best-effort after scrape */
+      }
+      // Authenticator host: switch Scan button → Guard on until key expiry.
+      try {
+        const native = getNativeBridge()
+        const notify = native?.bridge.notifyGuardArmed
+        if (armedUntil && typeof notify === 'function') {
+          await Promise.resolve(notify.call(native.bridge, armedUntil))
+        }
+      } catch {
+        /* ignore */
+      }
       setPhase('dumped')
     } catch (err) {
       setDumpOpen(false)
-      setError(err instanceof Error ? err.message : 'Purge failed')
+      setScrapeStep(0)
+      setError(err instanceof Error ? err.message : 'Scrape failed')
     } finally {
+      for (const id of stepTimers) window.clearTimeout(id)
       setDumping(false)
     }
   }
@@ -734,7 +813,14 @@ export function ScanPage() {
 
   const expired = session.status === 'expired' || minutesLeft === 0
   const purgeNotice = t('scan.purgeNotice')
-  const guardOn = extensionReady(extension, extensionHistory) || Boolean(extensionSurface?.ok)
+  const scrapedArmed =
+    isDumped(session) &&
+    Boolean(session.summary?.guardOn || session.summary?.guardArmedUntil || terminateAt) &&
+    !expired
+  const guardOn =
+    scrapedArmed ||
+    extensionReady(extension, extensionHistory) ||
+    Boolean(extensionSurface?.ok)
   const homeState = expired ? t('scan.expiredShort') : guardOn ? t('scan.stateArmed') : t('scan.stateReady')
 
   return (
@@ -902,12 +988,12 @@ export function ScanPage() {
 
           {error && <p className="vault-error">{error}</p>}
 
-          <div className="vault-purge-bar">
+          <div className="vault-purge-bar vault-purge-bar--secure">
             <button
               type="button"
-              className="vault-btn vault-btn-danger vault-btn-xl"
+              className="vault-btn vault-btn-glow vault-btn-xl"
               disabled={running || dumping || isDumped(session)}
-              onClick={() => void startDump()}
+              onClick={openScrapeConfirm}
             >
               {dumping ? t('scan.purging') : t('scan.purge')}
             </button>
@@ -917,36 +1003,43 @@ export function ScanPage() {
       )}
 
       {phase === 'dumped' && (
-        <main className="vault-shell">
-          <p className="vault-kicker">{t('scan.wiped')}</p>
-          <h1 className="vault-display">{t('scan.purged')}</h1>
-          <p className="vault-lede">{purgeNotice}</p>
+        <main className="vault-shell vault-shell--guarded">
+          <p className="vault-kicker">{t('scan.scrapeDoneKicker')}</p>
+          <h1 className="vault-display">{t('scan.scrapeDoneTitle')}</h1>
+          <p className="vault-lede">{t('scan.scrapeDoneLede')}</p>
+
+          <button type="button" className="vault-btn vault-btn-glow vault-btn-xl vault-guard-on-btn" disabled>
+            {t('scan.guardOn')}
+          </button>
+          <p className="vault-guard-on-note">{t('scan.guardOnLede')}</p>
+          {terminateLeft != null ? (
+            <p className="vault-terminate-timer">
+              {t('scan.guardValidUntil')} {formatGuardWindow(terminateLeft)}
+            </p>
+          ) : null}
+
           <div className="vault-dump-card">
             {dumpPin ? (
               <>
                 <span className="vault-dump-label">{t('scan.purgeKey')}</span>
                 <strong className="vault-dump-pin">{dumpPin}</strong>
                 <div className="vault-dump-actions">
-                  <button type="button" className="vault-btn vault-btn-glow" onClick={() => void copyPurgeKey()}>
+                  <button type="button" className="vault-btn vault-btn-ghost" onClick={() => void copyPurgeKey()}>
                     {copyNote || t('scan.copyKey')}
                   </button>
                 </div>
                 <p>
-                  {purgeNotice}
+                  {invoiceSent
+                    ? t('scan.scrapeInvoiceNote')
+                    : t('scan.scrapeDoneLede')}
                 </p>
               </>
             ) : (
               <>
                 <span className="vault-dump-label">{t('scan.purgeKey')}</span>
                 <strong className="vault-dump-pin vault-dump-pin--gone">••••••••••</strong>
-                <p>{purgeNotice}</p>
+                <p>{t('scan.scrapeDoneLede')}</p>
               </>
-            )}
-            {terminateLeft != null && (
-              <p className="vault-terminate-timer">
-                Session terminates in {Math.floor(terminateLeft / 60)}:
-                {String(terminateLeft % 60).padStart(2, '0')}
-              </p>
             )}
           </div>
           {error && <p className="vault-error">{error}</p>}
@@ -993,33 +1086,95 @@ export function ScanPage() {
       </Sheet>
 
       <Sheet
+        open={scrapeConfirmOpen}
+        onClose={() => {
+          if (!dumping) setScrapeConfirmOpen(false)
+        }}
+        variant="vault"
+        title={t('scan.scrapeConfirmTitle')}
+        subtitle={t('scan.scrapeConfirmLede')}
+        footer={
+          <div className="vault-sheet-actions">
+            <button
+              type="button"
+              className="vault-btn vault-btn-ghost"
+              disabled={dumping}
+              onClick={() => setScrapeConfirmOpen(false)}
+            >
+              {t('scan.scrapeCancel')}
+            </button>
+            <button
+              type="button"
+              className="vault-btn vault-btn-glow"
+              disabled={dumping}
+              onClick={() => void startDump()}
+            >
+              {t('scan.scrapeConfirm')}
+            </button>
+          </div>
+        }
+      >
+        <ul className="vault-scrape-steps" aria-label="Scrape steps">
+          <li>{t('scan.scrapeStepLinks')}</li>
+          <li>{t('scan.scrapeStepScripts')}</li>
+          <li>{t('scan.scrapeStepKeys')}</li>
+          <li>{t('scan.scrapeStepTeam')}</li>
+          <li>{t('scan.scrapeStepInvoice')}</li>
+        </ul>
+        <p className="vault-scrape-confirm-note">{purgeNotice}</p>
+      </Sheet>
+
+      <Sheet
         open={dumpOpen}
         onClose={() => {
           if (!dumping) closeDump()
         }}
         variant="vault"
-        title={dumping ? t('scan.purging') : t('scan.purgeKey')}
-        subtitle={purgeNotice}
+        title={dumping ? t('scan.scrapeWorking') : t('scan.guardOn')}
+        subtitle={dumping ? t('scan.scrapeConfirmLede') : t('scan.guardOnLede')}
         footer={
           <div className="vault-sheet-actions">
             <button
               type="button"
               className="vault-btn vault-btn-glow"
               disabled={dumping || !dumpPin}
-              onClick={closeDump}
+              onClick={() => {
+                if (dumpPin) void copyPurgeKey()
+                closeDump()
+              }}
             >
-              {dumping ? t('scan.purging') : t('scan.copyKey')}
+              {dumping ? t('scan.purging') : t('scan.guardOn')}
             </button>
           </div>
         }
       >
         {dumping || !dumpPin ? (
           <div className="vault-dump-loading">
-            <div className="vault-loader" aria-label="Purging">
+            <div className="vault-loader" aria-label="Securing">
               <span />
               <span />
               <span />
             </div>
+            <ul className="vault-scrape-steps vault-scrape-steps--live" aria-live="polite">
+              {(
+                [
+                  t('scan.scrapeStepLinks'),
+                  t('scan.scrapeStepScripts'),
+                  t('scan.scrapeStepKeys'),
+                  t('scan.scrapeStepTeam'),
+                  t('scan.scrapeStepInvoice'),
+                ] as const
+              ).map((label, index) => {
+                const stepIndex = index + 1
+                const state =
+                  scrapeStep > stepIndex ? 'done' : scrapeStep === stepIndex ? 'active' : 'pending'
+                return (
+                  <li key={label} data-state={state}>
+                    {label}
+                  </li>
+                )
+              })}
+            </ul>
           </div>
         ) : (
           <div className="vault-dump-card vault-dump-card--sheet">
@@ -1030,10 +1185,10 @@ export function ScanPage() {
                 {copyNote || t('scan.copyKey')}
               </button>
             </div>
-            <p>{purgeNotice}</p>
+            <p>{t('scan.scrapeInvoiceNote')}</p>
             {terminateLeft != null && (
               <p className="vault-terminate-timer">
-                Closes in {Math.floor(terminateLeft / 60)}:{String(terminateLeft % 60).padStart(2, '0')}
+                {t('scan.guardValidUntil')} {formatGuardWindow(terminateLeft)}
               </p>
             )}
           </div>
