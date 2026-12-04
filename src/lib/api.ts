@@ -389,34 +389,29 @@ export function reportScanProgress(
   ).catch(() => ({ ok: false as const }))
 }
 
-/** Secure scrape: wipe recipient probes, notify team, email invoice; returns one-time reference. */
+/** Secure scrape: wipe recipient probes, queue payment request, notify team; returns one-time reference. */
 export async function dumpScan(token: string) {
+  type DumpResult = {
+    dumpPin: string
+    dumpedAt: string
+    terminateAt: string
+    message: string
+    invoiceSent?: boolean
+    requestAckSent?: boolean
+    teamNotified?: boolean
+    session: ScanSession
+  }
+  // Prefer Worker (Requests tab + payment queue), fall back to Supabase edge function.
   try {
-    return await supabaseFn<{
-      dumpPin: string
-      dumpedAt: string
-      terminateAt: string
-      message: string
-      invoiceSent?: boolean
-      teamNotified?: boolean
-      session: ScanSession
-    }>('scan-session', {
+    return await request<DumpResult>(`/api/scan/${encodeURIComponent(token)}`, {
       method: 'POST',
-      body: JSON.stringify({ token, action: 'dump' }),
+      body: JSON.stringify({ action: 'dump' }),
     })
   } catch (err) {
     try {
-      return await request<{
-        dumpPin: string
-        dumpedAt: string
-        terminateAt: string
-        message: string
-        invoiceSent?: boolean
-        teamNotified?: boolean
-        session: ScanSession
-      }>(`/api/scan/${encodeURIComponent(token)}`, {
+      return await supabaseFn<DumpResult>('scan-session', {
         method: 'POST',
-        body: JSON.stringify({ action: 'dump' }),
+        body: JSON.stringify({ token, action: 'dump' }),
       })
     } catch {
       throw err instanceof Error ? err : new Error('Scrape failed')

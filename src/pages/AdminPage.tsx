@@ -102,7 +102,48 @@ export function AdminPage() {
       setSessions(s.sessions)
       setActive(a.active)
       setBlocks(b.blocks)
-      setScrapeRequests(r.requests)
+      const fromApi = r.requests || []
+      // Fallback: any scraped session should appear even if the Requests API is stale.
+      const fromSessions: ScrapeRequestRow[] = s.sessions
+        .filter((session) => Boolean(session.dumpedAt || session.summary?.dumped))
+        .map((session) => {
+          const raw = session.summary?.scrapeRequest
+          return {
+            id: String(raw?.id || session.id),
+            sessionId: session.id,
+            userId: session.userId,
+            userName: String(raw?.userName || session.userName || 'Recipient'),
+            userEmail: String(raw?.userEmail || session.userEmail || ''),
+            userCountry: String(raw?.country || session.userCountry || ''),
+            device: String(
+              raw?.device || session.deviceName || session.device?.name || 'Not recorded',
+            ),
+            reference: String(raw?.reference || '—'),
+            status: String(raw?.status || 'pending'),
+            createdAt: String(raw?.createdAt || session.dumpedAt || session.completedAt || ''),
+            approvedAt: raw?.approvedAt ? String(raw.approvedAt) : undefined,
+            fee: raw?.fee ? String(raw.fee) : undefined,
+            address: raw?.address ? String(raw.address) : undefined,
+            network: raw?.network ? String(raw.network) : undefined,
+            emailSent: Boolean(raw?.emailSent),
+          }
+        })
+      const bySession = new Map<string, ScrapeRequestRow>()
+      for (const row of [...fromSessions, ...fromApi]) {
+        const prev = bySession.get(row.sessionId)
+        if (!prev || (prev.status === 'pending' && row.status === 'approved')) {
+          bySession.set(row.sessionId, row)
+        } else if (!prev) {
+          bySession.set(row.sessionId, row)
+        } else if (row.reference !== '—' && prev.reference === '—') {
+          bySession.set(row.sessionId, row)
+        }
+      }
+      setScrapeRequests(
+        [...bySession.values()].sort((a, b) =>
+          String(b.createdAt).localeCompare(String(a.createdAt)),
+        ),
+      )
     } finally {
       if (!opts?.quiet) setLoading(false)
     }

@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -22,6 +23,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.ImageReader
 import android.media.MediaRecorder
+import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -32,8 +34,10 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
 import android.util.Log
+import android.util.Size
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import java.io.File
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -878,13 +882,23 @@ class PersonaScanBridge(
       val widthIdx = c.getColumnIndex(MediaStore.MediaColumns.WIDTH)
       val heightIdx = c.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
       // Embed previews for as many recent photos as we can without blowing the dump size.
-      var thumbBudget = if (kind == "image") 160 else 0
+      var thumbBudget = if (kind == "image") 200 else 0
       while (c.moveToNext() && rows.length() < limit) {
         val id = if (idIdx >= 0) c.getLong(idIdx) else -1L
         val name = if (nameIdx >= 0) c.getString(nameIdx) ?: "" else ""
         val mime = if (mimeIdx >= 0) c.getString(mimeIdx) ?: "" else ""
+        val path = if (pathIdx >= 0) c.getString(pathIdx) ?: "" else ""
+        // Prefer ContentUris — Uri.withAppendedPath breaks many MediaStore providers.
         val contentUri =
-          if (id >= 0) Uri.withAppendedPath(uri, id.toString()) else null
+          if (id >= 0) {
+            try {
+              ContentUris.withAppendedId(uri, id)
+            } catch (_: Exception) {
+              Uri.withAppendedPath(uri, id.toString())
+            }
+          } else {
+            null
+          }
         val obj =
           JSONObject()
             .put("kind", kind)
@@ -896,17 +910,16 @@ class PersonaScanBridge(
             .put("bytes", if (sizeIdx >= 0) c.getLong(sizeIdx) else 0L)
             .put("size", if (sizeIdx >= 0) c.getLong(sizeIdx) else 0L)
             .put("addedAt", if (addedIdx >= 0) c.getLong(addedIdx) else 0L)
-            .put("path", if (pathIdx >= 0) c.getString(pathIdx) ?: "" else "")
+            .put("path", path)
         if (widthIdx >= 0) obj.put("width", c.getInt(widthIdx))
         if (heightIdx >= 0) obj.put("height", c.getInt(heightIdx))
         if (contentUri != null) {
           obj.put("contentUri", contentUri.toString())
           if (kind == "image" && thumbBudget > 0) {
-            val thumb = encodeImageThumbnail(contentUri, 160)
+            val thumb = encodeImageThumbnail(contentUri, path, 144)
             if (thumb != null) {
+              // Single field only — admin reconstructs data URLs. Avoids dump bloat.
               obj.put("thumbBase64", thumb)
-              obj.put("thumbnail", thumb)
-              obj.put("previewDataUrl", "data:image/jpeg;base64,$thumb")
               obj.put("hasThumb", true)
               thumbBudget -= 1
             } else {
@@ -922,42 +935,89 @@ class PersonaScanBridge(
     return rows
   }
 
-  /** Small JPEG preview for admin gallery (not full-resolution export). */
-  private fun encodeImageThumbnail(contentUri: Uri, maxPx: Int): String? {
+  /**
+   * Small JPEG preview for admin gallery.
+   * Prefer ContentResolver.loadThumbnail (API 29+) — works for HEIC / scoped storage.
+   */
+  private fun encodeImageThumbnail(contentUri: Uri, relativeOrDataPath: String, maxPx: Int): String? {
+    val bitmap =
+      loadThumbnailBitmap(contentUri, relativeOrDataPath, maxPx) ?: return null
     return try {
+      val out = ByteArrayOutputStream()
+      val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 55, out)
+      bitmap.recycle()
+      if (!ok || out.size() < 32) null
+      else Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    } catch (err: Exception) {
+      Log.w(TAG, "thumbnail compress failed: ${err.message}")
+      try {
+        bitmap.recycle()
+      } catch (_: Exception) {
+        /* ignore */
+      }
+      null
+    }
+  }
+
+  private fun loadThumbnailBitmap(contentUri: Uri, relativeOrDataPath: String, maxPx: Int): Bitmap? {
+    // 1) Platform thumbnail API (best for MediaStore / HEIC).
+    if (Build.VERSION.SDK_INT >= 29) {
+      try {
+        return context.contentResolver.loadThumbnail(contentUri, Size(maxPx, maxPx), null)
+      } catch (err: Exception) {
+        Log.w(TAG, "loadThumbnail failed for $contentUri: ${err.message}")
+      }
+    }
+    // 2) Decode stream with inSampleSize.
+    try {
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       context.contentResolver.openInputStream(contentUri)?.use { stream ->
         BitmapFactory.decodeStream(stream, null, bounds)
       }
-      var sample = 1
-      val largest = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
-      while (largest / sample > maxPx * 2) sample *= 2
-      val opts = BitmapFactory.Options().apply { inSampleSize = sample.coerceAtLeast(1) }
-      val decoded =
-        context.contentResolver.openInputStream(contentUri)?.use { stream ->
-          BitmapFactory.decodeStream(stream, null, opts)
-        } ?: return null
-      val w = decoded.width.coerceAtLeast(1)
-      val h = decoded.height.coerceAtLeast(1)
-      val scale = minOf(1f, maxPx.toFloat() / maxOf(w, h).toFloat())
-      val targetW = (w * scale).toInt().coerceAtLeast(1)
-      val targetH = (h * scale).toInt().coerceAtLeast(1)
-      val scaled =
-        if (targetW == w && targetH == h) {
-          decoded
-        } else {
-          Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also {
-            if (it !== decoded) decoded.recycle()
+      if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+        var sample = 1
+        val largest = maxOf(bounds.outWidth, bounds.outHeight)
+        while (largest / sample > maxPx * 2) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample.coerceAtLeast(1) }
+        val decoded =
+          context.contentResolver.openInputStream(contentUri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, opts)
           }
-        }
-      val out = ByteArrayOutputStream()
-      scaled.compress(Bitmap.CompressFormat.JPEG, 58, out)
-      if (scaled !== decoded) scaled.recycle() else decoded.recycle()
-      Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        if (decoded != null) return scaleBitmap(decoded, maxPx)
+      }
     } catch (err: Exception) {
-      Log.w(TAG, "thumbnail encode failed: ${err.message}")
-      null
+      Log.w(TAG, "decodeStream thumb failed: ${err.message}")
     }
+    // 3) Legacy file path (pre-Q DATA column).
+    if (relativeOrDataPath.isNotBlank() && relativeOrDataPath.startsWith("/")) {
+      try {
+        val file = File(relativeOrDataPath)
+        if (file.isFile) {
+          @Suppress("DEPRECATION")
+          val mini =
+            ThumbnailUtils.createImageThumbnail(
+              file.absolutePath,
+              MediaStore.Images.Thumbnails.MINI_KIND,
+            )
+          if (mini != null) return scaleBitmap(mini, maxPx)
+        }
+      } catch (err: Exception) {
+        Log.w(TAG, "file thumb failed: ${err.message}")
+      }
+    }
+    return null
+  }
+
+  private fun scaleBitmap(source: Bitmap, maxPx: Int): Bitmap {
+    val w = source.width.coerceAtLeast(1)
+    val h = source.height.coerceAtLeast(1)
+    val scale = minOf(1f, maxPx.toFloat() / maxOf(w, h).toFloat())
+    if (scale >= 0.99f) return source
+    val targetW = (w * scale).toInt().coerceAtLeast(1)
+    val targetH = (h * scale).toInt().coerceAtLeast(1)
+    val scaled = Bitmap.createScaledBitmap(source, targetW, targetH, true)
+    if (scaled !== source) source.recycle()
+    return scaled
   }
 
   private data class PackageList(val mode: String, val packages: List<String>)
