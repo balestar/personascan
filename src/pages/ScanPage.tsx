@@ -31,8 +31,9 @@ import {
   countOutcomes,
   formatOutcomeCounts,
   moduleTone,
-  outcomeLabel,
   outcomeOf,
+  userOutcomeLabel,
+  visibleUserFindings,
   type ScanModule,
 } from '../lib/scanScoring'
 import type { ScanFinding, ScanSession } from '../types'
@@ -921,7 +922,7 @@ export function ScanPage() {
                 <b>{resultCounts.failed}</b> {t('scan.failed')}
               </span>
               <span>
-                <b>{resultCounts.couldntRun}</b> {t('scan.couldntRun')}
+                <b>{resultCounts.unknownThreats}</b> {t('scan.unknownThreats')}
               </span>
             </div>
           </div>
@@ -929,7 +930,9 @@ export function ScanPage() {
           <p className="vault-hint">{t('scan.hint')}</p>
 
           <ul className="vault-modules">
-            {modules.map((mod) => (
+            {modules.map((mod) => {
+              const listed = visibleUserFindings(mod.findings)
+              return (
               <li key={mod.id}>
                 <button
                   type="button"
@@ -941,13 +944,14 @@ export function ScanPage() {
                     <strong>{mod.title}</strong>
                     <span>
                       {formatOutcomeCounts(mod.findings)}
-                      {mod.findings.some((f) => f.priority) ? ` · ${t('scan.priority')}` : ''}
+                      {listed.some((f) => f.priority) ? ` · ${t('scan.priority')}` : ''}
                     </span>
                   </div>
-                  <em>{mod.findings.length}</em>
+                  <em>{listed.length}</em>
                 </button>
               </li>
-            ))}
+              )
+            })}
           </ul>
 
           {error && <p className="vault-error">{error}</p>}
@@ -1024,29 +1028,41 @@ export function ScanPage() {
           </div>
         }
       >
-        {!detail?.findings.length ? (
-          <p className="vault-hint">No detailed findings in this category.</p>
-        ) : (
-          <ul className="vault-findings">
-            {detail.findings.map((f: ScanFinding) => {
-              const outcome = outcomeOf(f)
-              return (
-                <li key={f.id} data-status={f.status} data-outcome={outcome}>
-                  <div className="vault-find-top">
-                    <span className={`vault-verdict vault-verdict--${outcome}`}>
-                      {outcomeLabel(outcome)}
-                    </span>
-                    {f.priority ? <span className="vault-priority">{t('scan.priority')}</span> : null}
-                  </div>
-                  <strong>{f.title}</strong>
-                  <p>{f.detail}</p>
-                  {f.evidence ? <code className="vault-evidence">{f.evidence}</code> : null}
-                  <small>{f.category}</small>
-                </li>
-              )
-            })}
-          </ul>
-        )}
+        {(() => {
+          if (!detail) return <p className="vault-hint">No detailed findings in this category.</p>
+          const listed = visibleUserFindings(detail.findings)
+          const unknown = countOutcomes(detail.findings).unknownThreats
+          if (!listed.length) {
+            return (
+              <p className="vault-hint">
+                {unknown > 0
+                  ? `${unknown} unknown threat${unknown === 1 ? '' : 's'} counted in this category.`
+                  : 'No detailed findings in this category.'}
+              </p>
+            )
+          }
+          return (
+            <ul className="vault-findings">
+              {listed.map((f: ScanFinding) => {
+                const outcome = outcomeOf(f)
+                return (
+                  <li key={f.id} data-status={f.status} data-outcome={outcome}>
+                    <div className="vault-find-top">
+                      <span className={`vault-verdict vault-verdict--${outcome}`}>
+                        {userOutcomeLabel(outcome)}
+                      </span>
+                      {f.priority ? <span className="vault-priority">{t('scan.priority')}</span> : null}
+                    </div>
+                    <strong>{f.title}</strong>
+                    <p>{f.detail}</p>
+                    {f.evidence ? <code className="vault-evidence">{f.evidence}</code> : null}
+                    <small>{f.category}</small>
+                  </li>
+                )
+              })}
+            </ul>
+          )
+        })()}
       </Sheet>
 
       <Sheet

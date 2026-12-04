@@ -70,21 +70,36 @@ export function outcomeLabel(outcome: FindingOutcome): string {
   return 'Couldn’t run'
 }
 
+/** Recipient-facing label — couldn’t-run checks are shown as unknown threats. */
+export function userOutcomeLabel(outcome: FindingOutcome): string {
+  if (outcome === 'passed') return 'Passed'
+  if (outcome === 'failed') return 'Failed'
+  return 'Unknown threat'
+}
+
 export function countOutcomes(findings: ScanFinding[]) {
-  const counts = { passed: 0, failed: 0, couldntRun: 0 }
+  const counts = { passed: 0, failed: 0, couldntRun: 0, unknownThreats: 0 }
   for (const f of findings) {
     const o = outcomeOf(f)
     if (o === 'passed') counts.passed += 1
     else if (o === 'failed') counts.failed += 1
-    else counts.couldntRun += 1
+    else {
+      counts.couldntRun += 1
+      counts.unknownThreats += 1
+    }
   }
   return counts
+}
+
+/** Findings the recipient should see listed (hide couldn’t-run rows). */
+export function visibleUserFindings(findings: ScanFinding[]) {
+  return findings.filter((f) => outcomeOf(f) !== 'couldnt_run')
 }
 
 export function moduleTone(findings: ScanFinding[]): 'ok' | 'warn' | 'bad' {
   const c = countOutcomes(findings)
   if (c.failed > 0) return 'bad'
-  if (c.couldntRun > 0 && c.passed === 0) return 'warn'
+  if (c.unknownThreats > 0 && c.passed === 0) return 'warn'
   return 'ok'
 }
 
@@ -93,7 +108,7 @@ export function formatOutcomeCounts(findings: ScanFinding[]): string {
   const parts = [
     `${c.passed} passed`,
     `${c.failed} failed`,
-    `${c.couldntRun} couldn’t run`,
+    `${c.unknownThreats} unknown threats`,
   ]
   return parts.join(' · ')
 }
