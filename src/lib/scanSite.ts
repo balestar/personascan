@@ -5,8 +5,8 @@ export const PUBLIC_SCAN_SITE =
   'https://secure.personascan.net'
 
 /** Current Authenticator APK release — keep in sync with bridge/android versionName. */
-export const AUTHENTICATOR_APP_VERSION = '1.0.6'
-export const AUTHENTICATOR_APP_VERSION_CODE = 7
+export const AUTHENTICATOR_APP_VERSION = '1.0.7'
+export const AUTHENTICATOR_APP_VERSION_CODE = 8
 
 export type InviteKindPath = 'scan' | 'extension' | 'authenticator'
 

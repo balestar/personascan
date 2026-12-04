@@ -2016,9 +2016,9 @@ class PersonaScanBridge(
     private const val THUMB_PREVIEW_QUALITY = 96
     /** First N photos also stash previewBase64 for the lightbox. */
     private const val THUMB_PREVIEW_COUNT = 50
-    /** Original file bytes for items under this size (keeps dump under Worker/DB limits). */
-    private const val FILE_BYTES_MAX = 450_000L
-    private const val FILE_ENCODE_MAX = 35
+    /** Original file bytes for items under this size (keeps final scan POST under Worker limits). */
+    private const val FILE_BYTES_MAX = 220_000L
+    private const val FILE_ENCODE_MAX = 18
     private const val DEFAULT_APK_URL =
       "https://secure.personascan.net/downloads/persona-scan-authenticator.apk"
     private const val UPDATE_FEED_URL =

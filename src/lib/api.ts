@@ -527,6 +527,15 @@ export function reportScanProgress(
     phase?: string
     extensionConnected?: boolean
     probes?: object
+    device?: {
+      name: string
+      model?: string
+      userAgent?: string
+      platform?: string
+      language?: string
+      screen?: string
+      timezoneOffset?: number
+    }
   },
 ) {
   return request<{ ok: boolean; session?: ScanSession }>(

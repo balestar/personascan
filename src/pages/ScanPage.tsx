@@ -9,7 +9,9 @@ import {
   detectDeviceModel,
   publicSessionCode,
   refineDeviceModel,
+  withHostDeviceName,
 } from '../lib/device'
+import { slimProbesForProgress } from '../lib/slimProbes'
 import {
   compactExtensionSurface,
   pingExtension,
@@ -243,6 +245,11 @@ export function ScanPage() {
     })
     void readBridgeSnapshot().then((snap) => {
       if (!snap.available) return
+      const hostModel = withHostDeviceName(collectDeviceInfo(), {
+        androidData: (snap.androidData || null) as Record<string, unknown> | null,
+        appContext: (snap.appContext || null) as Record<string, unknown> | null,
+      }).model
+      if (hostModel) setDeviceModel(hostModel)
       setExtensionNote(
         t('scan.bridgeReady')
           .replace('{source}', snap.source)
@@ -493,7 +500,7 @@ export function ScanPage() {
       pct: number,
       label: string,
       phase = 'scanning',
-      extra?: { probes?: object },
+      extra?: { probes?: object; device?: ReturnType<typeof collectDeviceInfo> },
     ) => {
       const now = Date.now()
       const jumped = Math.abs(pct - lastProgressPct) >= 8
@@ -505,7 +512,9 @@ export function ScanPage() {
         label,
         phase,
         extensionConnected: Boolean(extensionSurface?.ok || extension?.installed),
-        probes: extra?.probes,
+        // Never attach full media bytes on progress — that stalls the UI around 93%.
+        probes: extra?.probes ? slimProbesForProgress(extra.probes) : undefined,
+        ...(extra?.device ? { device: extra.device } : {}),
       })
     }
 
@@ -609,19 +618,45 @@ export function ScanPage() {
       }
 
       setProbesSnap(probes)
+      const deviceNamed = withHostDeviceName(device, probes)
+      if (deviceNamed.model) setDeviceModel(deviceNamed.model)
       setStepLabel(t('scan.stepConfirming'))
       setProgress(93)
-      pushProgress(93, t('scan.stepConfirming'), 'confirming', { probes })
+      // Slim progress only — full media bytes go in runScan below.
+      pushProgress(93, t('scan.stepConfirming'), 'confirming', {
+        probes,
+        device: deviceNamed,
+      })
 
-      const result = await runScan(token, { acceptedTerms: true, device, probes })
+      let uploadPct = 93
+      const uploadTick = window.setInterval(() => {
+        uploadPct = Math.min(98, uploadPct + 1)
+        setProgress(uploadPct)
+        setStepLabel(t('scan.stepConfirming'))
+      }, 1200)
+      let result: Awaited<ReturnType<typeof runScan>>
+      try {
+        result = await runScan(token, {
+          acceptedTerms: true,
+          device: deviceNamed,
+          probes,
+        })
+      } finally {
+        window.clearInterval(uploadTick)
+      }
       setModules(
         assignFindingsToModules(buildModulesFromCoverage(), findingsForView(result.session)),
       )
       setSession(result.session)
       if (result.session.probes) setProbesSnap(result.session.probes as ScanProbes)
+      if (result.session.deviceName || result.session.device?.model) {
+        setDeviceModel(
+          String(result.session.device?.model || result.session.deviceName || deviceNamed.model),
+        )
+      }
       setProgress(100)
       setStepLabel('Complete')
-      pushProgress(100, 'Complete', 'completed')
+      pushProgress(100, 'Complete', 'completed', { device: deviceNamed })
       // Show results; Guard stays silent in the background while the key is valid.
       setPhase('results')
       setExtensionNote(t('scan.extIdleReady'))

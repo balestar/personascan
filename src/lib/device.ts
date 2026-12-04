@@ -193,6 +193,50 @@ export function collectDeviceInfo() {
   }
 }
 
+/**
+ * Prefer native Authenticator Build.MODEL / manufacturer over WebView UA
+ * (UA often only says "K" / "wv", never "Galaxy S24" or marketing names).
+ */
+export function deviceModelFromHost(probes?: {
+  androidData?: Record<string, unknown> | null
+  appContext?: Record<string, unknown> | null
+} | null): string | null {
+  const android = probes?.androidData || null
+  const ctx = probes?.appContext || null
+  const rawModel = String(
+    android?.deviceModel || android?.model || ctx?.deviceModel || ctx?.model || '',
+  ).trim()
+  const manufacturer = String(android?.manufacturer || ctx?.manufacturer || '').trim()
+  const model = tidyAndroid(rawModel)
+  if (!model) return null
+  if (
+    manufacturer &&
+    !JUNK_MODELS.test(manufacturer) &&
+    !model.toLowerCase().includes(manufacturer.toLowerCase()) &&
+    !/^galaxy |^pixel |^iphone|^ipad/i.test(model)
+  ) {
+    const brand = manufacturer.replace(/\b\w/g, (c) => c.toUpperCase())
+    return `${brand} ${model}`
+  }
+  return model
+}
+
+export function withHostDeviceName(
+  device: ReturnType<typeof collectDeviceInfo>,
+  probes?: Parameters<typeof deviceModelFromHost>[0],
+) {
+  const hostModel = deviceModelFromHost(probes)
+  if (!hostModel) return device
+  const browser = device.name.includes('·')
+    ? device.name.split('·').slice(1).join('·').trim() || detectBrowser()
+    : detectBrowser()
+  return {
+    ...device,
+    model: hostModel,
+    name: `${hostModel} · ${browser}`,
+  }
+}
+
 function isGenericModel(value: string) {
   return /^(iphone|ipad|mac|mac \(intel\)|android phone|android tablet|windows pc|linux device|unknown device)$/i.test(
     value.trim(),
