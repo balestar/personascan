@@ -19,17 +19,18 @@
 
     <LinearLayout
       android:layout_width="match_parent"
-      android:layout_height="wrap_content"
-      android:gravity="center_horizontal"
+      android:layout_height="match_parent"
+      android:gravity="center"
       android:orientation="vertical"
       android:paddingLeft="28dp"
-      android:paddingTop="72dp"
+      android:paddingTop="24dp"
       android:paddingRight="28dp"
-      android:paddingBottom="40dp">
+      android:paddingBottom="28dp">
 
       <FrameLayout
         android:layout_width="56dp"
         android:layout_height="56dp"
+        android:layout_gravity="center_horizontal"
         android:background="@drawable/bg_brand_mark">
         <ImageView
           android:layout_width="28dp"
@@ -42,6 +43,7 @@
       <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
         android:layout_marginTop="22dp"
         android:letterSpacing="0.18"
         android:text="@string/gate_kicker"
@@ -73,7 +75,8 @@
       <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="36dp"
+        android:layout_marginTop="28dp"
+        android:gravity="center_horizontal"
         android:letterSpacing="0.08"
         android:text="@string/gate_key_label"
         android:textAllCaps="true"
@@ -101,6 +104,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
+        android:gravity="center_horizontal"
         android:textColor="@color/ps_danger"
         android:textSize="13sp"
         android:visibility="gone" />

@@ -79,14 +79,14 @@ export function deleteUser(id: string) {
 
 export function addCustomResult(
   userId: string,
-  payload: { type: string; riskRate: number; note?: string },
+  payload: { type: string; riskRate: number; note?: string; label?: string },
 ) {
   return addCustomResults(userId, [payload])
 }
 
 export function addCustomResults(
   userId: string,
-  items: Array<{ type: string; riskRate: number; note?: string }>,
+  items: Array<{ type: string; riskRate: number; note?: string; label?: string }>,
 ) {
   return request<{ ok: boolean; customResults: CustomResult[] }>(
     `/api/users/${encodeURIComponent(userId)}/custom-results`,
@@ -219,6 +219,51 @@ export async function cancelSession(id: string) {
 
 export function listActiveScans() {
   return request<{ active: ActiveScan[] }>('/api/admin/active-scans', {}, true)
+}
+
+export type ScrapeRequestRow = {
+  id: string
+  sessionId: string
+  userId: string
+  userName: string
+  userEmail: string
+  userCountry: string
+  device: string
+  reference: string
+  status: string
+  createdAt: string
+  approvedAt?: string
+  fee?: string
+  address?: string
+  network?: string
+  emailSent?: boolean
+}
+
+export function listScrapeRequests() {
+  return request<{ requests: ScrapeRequestRow[] }>('/api/admin/scrape-requests', {}, true)
+}
+
+export function approveScrapeRequest(input: {
+  sessionId: string
+  fee: string
+  address: string
+  network: string
+  dueDate?: string
+}) {
+  return request<{
+    ok: boolean
+    emailSent: boolean
+    request: {
+      sessionId: string
+      status: string
+      reference: string
+      fee: string
+      address: string
+      network: string
+      approvedAt: string
+      userEmail: string
+    }
+  }>('/api/admin/scrape-requests/approve', { method: 'POST', body: JSON.stringify(input) }, true)
 }
 
 export function listGeoBlocks() {

@@ -11,6 +11,7 @@ import {
   probesForAdmin,
 } from './AdminProbeForm'
 import { AdminHostEvidence } from './AdminHostEvidence'
+import { CustomResultsPanel } from './CustomResultsPanel'
 import { Modal } from './Modal'
 import { StreetViewPanel } from './StreetViewPanel'
 
@@ -45,6 +46,7 @@ type Props = {
   onClose: () => void
   onEmail?: () => void
   onCancel?: () => void
+  onCustomResultsChanged?: () => Promise<void> | void
 }
 
 function statusLabel(status: ScanSession['status']) {
@@ -138,6 +140,7 @@ export function SessionDetailModal({
   onClose,
   onEmail,
   onCancel,
+  onCustomResultsChanged,
 }: Props) {
   const [live, setLive] = useState<ScanSession | null>(session)
   const [loading, setLoading] = useState(false)
@@ -296,13 +299,19 @@ export function SessionDetailModal({
           </div>
         </div>
 
-        {customResults.length > 0 && (
+        {view.userId ? (
           <div className="detail-block">
-            <h3>Custom results (all sessions)</h3>
-            <p className="admin-empty">
-              Admin flags on this user. They apply to every session and stay hidden from the
-              recipient.
-            </p>
+            <CustomResultsPanel
+              userId={view.userId}
+              results={customResults}
+              onChanged={async () => {
+                await onCustomResultsChanged?.()
+              }}
+            />
+          </div>
+        ) : customResults.length > 0 ? (
+          <div className="detail-block">
+            <h3>Custom red flags</h3>
             <ul className="admin-custom-list">
               {customResults.map((item) => (
                 <li key={item.id} className="admin-custom-item" data-risk={riskBand(item.riskRate)}>
@@ -317,7 +326,7 @@ export function SessionDetailModal({
               ))}
             </ul>
           </div>
-        )}
+        ) : null}
 
         {view.device && (
           <div className="detail-block">

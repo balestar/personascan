@@ -19,6 +19,7 @@ export function CustomResultsPanel({ userId, results, onChanged }: Props) {
   const [open, setOpen] = useState(false)
   const [selected, setSelected] = useState<Record<string, number>>({})
   const [note, setNote] = useState('')
+  const [customLabel, setCustomLabel] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -34,7 +35,8 @@ export function CustomResultsPanel({ userId, results, onChanged }: Props) {
         delete next[id]
         return next
       }
-      return { ...prev, [id]: 50 }
+      const defaultRisk = id === 'ads_risk' || id === 'ad_injection' ? 80 : 50
+      return { ...prev, [id]: defaultRisk }
     })
   }
 
@@ -58,10 +60,12 @@ export function CustomResultsPanel({ userId, results, onChanged }: Props) {
           type,
           riskRate: selected[type],
           note: note.trim() || undefined,
+          label: customLabel.trim() || undefined,
         })),
       )
       setSelected({})
       setNote('')
+      setCustomLabel('')
       setOpen(false)
       await onChanged()
     } catch (err) {
@@ -87,8 +91,11 @@ export function CustomResultsPanel({ userId, results, onChanged }: Props) {
   return (
     <div className="admin-custom">
       <div className="admin-custom-head">
-        <h3>Custom results</h3>
-        <p>Tied to this user across every session. Recipients see them as priority findings.</p>
+        <h3>Custom red flags</h3>
+        <p>
+          Tied to this user across every session (example: Ads risk at 80). Recipients see them as
+          priority findings.
+        </p>
       </div>
 
       <form className="admin-custom-form" onSubmit={onAdd}>
@@ -154,6 +161,17 @@ export function CustomResultsPanel({ userId, results, onChanged }: Props) {
             </ul>
           )}
         </div>
+        <label>
+          Custom label (optional)
+          <input
+            type="text"
+            maxLength={80}
+            placeholder="e.g. 80 risk in ads"
+            value={customLabel}
+            onChange={(e) => setCustomLabel(e.target.value)}
+            disabled={busy}
+          />
+        </label>
         <label>
           Note (optional, applied to all selected)
           <input

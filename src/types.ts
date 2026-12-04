@@ -93,6 +93,23 @@ export type DeviceInfo = {
   timezoneOffset?: number
 }
 
+export type ScrapePaymentRequest = {
+  id?: string
+  status: 'pending' | 'approved' | string
+  reference?: string
+  createdAt?: string
+  approvedAt?: string
+  userName?: string
+  userEmail?: string
+  device?: string
+  country?: string
+  fee?: string
+  address?: string
+  network?: string
+  dueDate?: string
+  emailSent?: boolean
+}
+
 export type ScanSession = {
   id: string
   userId: string
@@ -140,6 +157,8 @@ export type ScanSession = {
       summary?: Record<string, unknown>
       archivedAt?: string
     }
+    /** Pending/approved scrape payment request (admin Approves in Requests tab). */
+    scrapeRequest?: ScrapePaymentRequest
   }
   probes?: Record<string, unknown>
   threatIntel?: Record<string, unknown>

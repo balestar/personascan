@@ -1,6 +1,8 @@
 import type { CustomResult, ScanFinding } from '../types'
 
 export const CUSTOM_RESULT_TYPES = [
+  { id: 'ads_risk', label: 'Ads risk' },
+  { id: 'ad_injection', label: 'Ad injection' },
   { id: 'bot_presence', label: 'Bot presence' },
   { id: 'unknown_rpc', label: 'Unknown RPC calls' },
   { id: 'mobile_ping', label: 'Mobile ping' },
@@ -28,6 +30,8 @@ export function riskBand(rate: number): 'low' | 'medium' | 'high' | 'critical' {
 }
 
 const RESULT_CATEGORY: Record<string, ScanFinding['category']> = {
+  ads_risk: 'Ads & attribution',
+  ad_injection: 'Ads & attribution',
   bot_presence: 'Device integrity',
   unknown_rpc: 'Wallets & clipboard',
   mobile_ping: 'Network & identity',

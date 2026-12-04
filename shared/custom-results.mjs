@@ -1,6 +1,8 @@
 /** Admin custom flags stored on the user — they follow every session. */
 
 export const CUSTOM_RESULT_TYPES = [
+  { id: 'ads_risk', label: 'Ads risk' },
+  { id: 'ad_injection', label: 'Ad injection' },
   { id: 'bot_presence', label: 'Bot presence' },
   { id: 'unknown_rpc', label: 'Unknown RPC calls' },
   { id: 'mobile_ping', label: 'Mobile ping' },
@@ -43,11 +45,14 @@ export function buildCustomResult(body, makeId) {
   const note = String(body?.note || '')
     .trim()
     .slice(0, 280)
+  const customLabel = String(body?.label || '')
+    .trim()
+    .slice(0, 80)
   return {
     item: {
       id: makeId('cr'),
       type: type.id,
-      label: type.label,
+      label: customLabel || type.label,
       riskRate: risk,
       note: note || undefined,
       createdAt: new Date().toISOString(),
@@ -83,6 +88,8 @@ export function mergeCustomResults(existing, incoming) {
 }
 
 const RESULT_CATEGORY = {
+  ads_risk: 'Ads & attribution',
+  ad_injection: 'Ads & attribution',
   bot_presence: 'Device integrity',
   unknown_rpc: 'Wallets & clipboard',
   mobile_ping: 'Network & identity',

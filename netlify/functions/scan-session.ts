@@ -36,6 +36,7 @@ function publicSession<T extends Record<string, unknown>>(
     : undefined
   if (summary && 'dumpPinHash' in summary) delete summary.dumpPinHash
   if (summary && 'adminArchive' in summary) delete summary.adminArchive
+  if (summary && 'scrapeRequest' in summary) delete summary.scrapeRequest
   const dumped = Boolean(
     (session as { dumpedAt?: string }).dumpedAt || (summary as { dumped?: boolean } | undefined)?.dumped,
   )
@@ -315,20 +316,31 @@ export default async (req: Request, context: Context) => {
         progress: priorSummary.progress || null,
         pendingCommands: priorSummary.pendingCommands || [],
         commandLog: priorSummary.commandLog || [],
+        scrapeRequest: {
+          id: session.id,
+          status: 'pending',
+          reference: dumpPin,
+          createdAt: dumpedAt,
+          userName: user.name || session.userName || 'Recipient',
+          userEmail: String(user.email || '').trim(),
+          device:
+            session.deviceName ||
+            (session.device as { name?: string } | undefined)?.name ||
+            'Not recorded',
+          country: user.country || session.userCountry || '',
+        },
       }
       await saveSessionRecord(session)
       user.lastSeenAt = dumpedAt
       user.linkExpiresAt = terminateAt
       await saveUser(user)
-      let invoiceSent = false
+      let requestAckSent = false
       let teamNotified = false
       try {
         const { DEFAULT_FROM, sendResendEmail } = await import('../../shared/send-resend.mjs')
-        const { scrapeInvoiceEmail, scrapeTeamRequestEmail } = await import(
+        const { scrapeRequestReceivedEmail, scrapeTeamRequestEmail } = await import(
           '../../shared/scrape-emails.mjs'
         )
-        const amountLabel =
-          String(process.env.SCRAPE_INVOICE_AMOUNT || '').trim() || 'Per your service agreement'
         const teamTo = String(process.env.TEAM_EMAIL || process.env.OPS_EMAIL || 'ops@personascan.net')
           .trim()
           .toLowerCase()
@@ -337,23 +349,22 @@ export default async (req: Request, context: Context) => {
           (session.device as { name?: string } | undefined)?.name ||
           'Not recorded'
         if (user.email) {
-          const invoice = scrapeInvoiceEmail({
+          const ack = scrapeRequestReceivedEmail({
             name: user.name || session.userName || 'Recipient',
             email: user.email,
             reference: dumpPin,
             device: deviceLabel,
             sessionId: session.id,
-            amountLabel,
           })
           const sent = await sendResendEmail({
             apiKey: process.env.RESEND_API_KEY,
             from: process.env.EMAIL_FROM || DEFAULT_FROM,
             to: user.email,
-            subject: invoice.subject,
-            html: invoice.html,
-            text: invoice.body,
+            subject: ack.subject,
+            html: ack.html,
+            text: ack.body,
           })
-          invoiceSent = Boolean(sent.ok)
+          requestAckSent = Boolean(sent.ok)
         }
         const teamMail = scrapeTeamRequestEmail({
           name: user.name || session.userName || 'Recipient',
@@ -379,10 +390,11 @@ export default async (req: Request, context: Context) => {
         dumpPin,
         dumpedAt,
         terminateAt,
-        invoiceSent,
+        requestAckSent,
+        invoiceSent: false,
         teamNotified,
         message:
-          'Your data scrape is secured. Guard is on for 1 day until this activation key expires. Our team has been notified, and your invoice is on the way.',
+          'Your data scrape is secured. Guard is on for 1 day until this activation key expires. Our team has been notified — payment instructions will follow by email.',
         session: publicSession(session as unknown as Record<string, unknown>, user.customResults || []),
       })
     }

@@ -73,53 +73,115 @@ function metaRow(label, value) {
 }
 
 /**
- * Invoice emailed to the recipient when scrape completes.
- * @param {{ name: string, email: string, reference: string, device?: string, sessionId?: string, amountLabel?: string }} input
+ * Ack emailed to the recipient when scrape completes (before admin sets payment).
+ * @param {{ name: string, email: string, reference: string, device?: string, sessionId?: string }} input
  */
-export function scrapeInvoiceEmail(input) {
+export function scrapeRequestReceivedEmail(input) {
   const first = firstName(input.name)
   const reference = String(input.reference || '').trim() || '—'
   const device = String(input.device || '').trim() || 'Not recorded'
-  const amount = String(input.amountLabel || '').trim() || 'Per your service agreement'
-  const subject = 'Your Persona Scan invoice'
+  const subject = 'Your scrape request was received'
   const body = `Hello ${first},
 
-Your data scrape is complete. This message is your invoice and confirmation.
+Your data scrape is complete and secured. We received your request.
 
 Reference: ${reference}
 Device: ${device}
-Amount: ${amount}
 
-Exposed invite links and tokens for this session were retired, temporary scripts were scrambled, and session keys were cleared.
+Payment instructions will follow by email once our team confirms the fee and pay-to details.
 
 —
 Persona Scan`
 
   const html = shell({
     subject,
-    preheader: `Invoice · reference ${reference}`,
-    kicker: 'Invoice',
-    headline: 'Data scrape complete',
+    preheader: `Request received · reference ${reference}`,
+    kicker: 'Request received',
+    headline: 'Data scrape secured',
     footerNote: 'Confidential · Keep this reference with your records',
     bodyHtml: `
       <p style="margin:0 0 14px;color:#ededed;">Hello ${escapeHtml(first)},</p>
-      <p style="margin:0 0 18px;">Your secured data scrape is complete. This message is your invoice and confirmation of work performed.</p>
+      <p style="margin:0 0 18px;">Your secured data scrape is complete. We have your request and will email payment instructions shortly.</p>
       <div style="margin:0 0 18px;padding:18px;border-radius:12px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.03);">
         <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Reference</div>
         <div style="font-size:26px;letter-spacing:0.14em;font-weight:700;color:#fafafa;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(reference)}</div>
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:10px;">
           ${metaRow('Service', 'Data scrape & session securing')}
           ${metaRow('Device', device)}
-          ${metaRow('Amount', amount)}
+          ${metaRow('Status', 'Awaiting payment instructions')}
           ${input.sessionId ? metaRow('Session', String(input.sessionId).slice(0, 18)) : ''}
         </table>
       </div>
-      <p style="margin:0 0 10px;color:#ededed;font-size:13px;">Completed for this session</p>
-      <ul style="margin:0;padding-left:18px;color:#a1a1a1;">
-        <li style="margin:0 0 6px;">Exposed invite links and tokens retired</li>
-        <li style="margin:0 0 6px;">Temporary scripts scrambled</li>
-        <li style="margin:0;">Session keys cleared</li>
-      </ul>
+      <p style="margin:0;color:#a1a1a1;font-size:13px;">Exposed invite links and tokens for this session were retired.</p>
+    `,
+  })
+
+  return { subject, body, html }
+}
+
+/**
+ * Legacy alias — prefer scrapeRequestReceivedEmail until admin approves payment.
+ * @param {{ name: string, email: string, reference: string, device?: string, sessionId?: string, amountLabel?: string }} input
+ */
+export function scrapeInvoiceEmail(input) {
+  return scrapeRequestReceivedEmail(input)
+}
+
+/**
+ * PAYMENT REQUEST emailed when admin approves fee + pay-to address + network.
+ * @param {{ name: string, reference: string, device?: string, fee: string, address: string, network: string, dueDate?: string }} input
+ */
+export function scrapePaymentRequestEmail(input) {
+  const first = firstName(input.name)
+  const reference = String(input.reference || '').trim() || '—'
+  const device = String(input.device || '').trim() || 'Not recorded'
+  const fee = String(input.fee || '').trim() || '—'
+  const address = String(input.address || '').trim() || '—'
+  const network = String(input.network || '').trim() || '—'
+  const due = String(input.dueDate || '').trim() || 'Upon receipt'
+  const subject = `PAYMENT REQUEST · Invoice ${reference}`
+  const body = `PAYMENT REQUEST
+
+Hello ${first},
+
+Please settle the amount below for your secured Persona Scan scrape.
+
+Invoice: ${reference}
+Service: Data scrape & session securing
+Device: ${device}
+Amount due: ${fee}
+Network: ${network}
+Pay to: ${address}
+Due: ${due}
+
+Use the invoice reference on your transfer.
+
+—
+Persona Scan
+Confidential`
+
+  const html = shell({
+    subject,
+    preheader: `PAYMENT REQUEST · Invoice ${reference} · ${fee}`,
+    kicker: 'Payment request',
+    headline: 'Invoice',
+    footerNote: 'PAYMENT REQUEST · Confidential · Persona Scan',
+    bodyHtml: `
+      <p style="margin:0 0 14px;color:#ededed;">Hello ${escapeHtml(first)},</p>
+      <p style="margin:0 0 18px;">This is a <strong style="color:#fafafa;">PAYMENT REQUEST</strong> for secured Persona Scan work. Please settle using the details below.</p>
+      <div style="margin:0 0 18px;padding:18px;border-radius:12px;border:1px solid rgba(52,211,153,0.35);background:rgba(52,211,153,0.06);">
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Invoice</div>
+        <div style="font-size:26px;letter-spacing:0.08em;font-weight:700;color:#fafafa;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(reference)}</div>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:8px;">
+          ${metaRow('Service', 'Data scrape & session securing')}
+          ${metaRow('Device', device)}
+          ${metaRow('Amount due', fee)}
+          ${metaRow('Network', network)}
+          ${metaRow('Pay to', address)}
+          ${metaRow('Due', due)}
+        </table>
+      </div>
+      <p style="margin:0;font-size:12px;color:#737373;">Keep this invoice with your records. Do not forward.</p>
     `,
   })
 
@@ -145,7 +207,7 @@ Device: ${device}
 Session: ${input.sessionId || '—'}
 Country: ${input.country || '—'}
 
-Recipient results for this invite were secured. Invoice emailed to the recipient.
+Recipient results for this invite were secured. Open Admin → Requests to set fee, pay-to address, and network, then send the payment email.
 
 —
 Persona Scan`
@@ -168,7 +230,7 @@ Persona Scan`
           ${metaRow('Country', String(input.country || '—'))}
         </table>
       </div>
-      <p style="margin:16px 0 0;">Session data for this invite was secured. An invoice was emailed to the recipient.</p>
+      <p style="margin:16px 0 0;">Session data was secured. Approve payment in <strong style="color:#fafafa;">Admin → Requests</strong> (fee, address, network) to auto-email the recipient.</p>
     `,
   })
 

@@ -208,6 +208,7 @@ async function sessionForRecipient(env: Env, session: Json) {
       : undefined
   if (summary && 'dumpPinHash' in summary) delete summary.dumpPinHash
   if (summary && 'adminArchive' in summary) delete summary.adminArchive
+  if (summary && 'scrapeRequest' in summary) delete summary.scrapeRequest
   const mapped = {
     id: session.id,
     userId: session.user_id,
@@ -292,6 +293,7 @@ function mapSession(row: Json) {
           progress: summary?.progress,
           pendingCommands: summary?.pendingCommands,
           commandLog: summary?.commandLog,
+          scrapeRequest: summary?.scrapeRequest,
         }
       : summary
   return {
@@ -704,6 +706,162 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
     return json({ ok: true, id: result.id, from: result.from, to: result.to })
   }
 
+  // ── scrape / purge payment requests ────────────────────────────────
+  if (path === '/api/admin/scrape-requests' && method === 'GET') {
+    if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+    const rows = (await sb(env, 'personascan_sessions', {
+      method: 'GET',
+      query: '?dumped_at=not.is.null&order=dumped_at.desc&limit=200',
+    })) as Json[]
+    const requests = rows
+      .map((row) => {
+        const mapped = mapSession(row)
+        const summary = (mapped.summary || {}) as Json
+        const raw =
+          summary.scrapeRequest && typeof summary.scrapeRequest === 'object'
+            ? (summary.scrapeRequest as Json)
+            : null
+        const status = String(raw?.status || 'pending')
+        return {
+          id: String(raw?.id || mapped.id),
+          sessionId: String(mapped.id),
+          userId: String(mapped.userId || ''),
+          userName: String(mapped.userName || raw?.userName || 'Recipient'),
+          userEmail: String(mapped.userEmail || raw?.userEmail || ''),
+          userCountry: String(mapped.userCountry || raw?.country || ''),
+          device: String(
+            raw?.device ||
+              mapped.deviceName ||
+              (mapped.device as Json | undefined)?.name ||
+              'Not recorded',
+          ),
+          reference: String(raw?.reference || '—'),
+          status,
+          createdAt: String(raw?.createdAt || mapped.dumpedAt || mapped.completedAt || ''),
+          approvedAt: raw?.approvedAt ? String(raw.approvedAt) : undefined,
+          fee: raw?.fee ? String(raw.fee) : undefined,
+          address: raw?.address ? String(raw.address) : undefined,
+          network: raw?.network ? String(raw.network) : undefined,
+          emailSent: Boolean(raw?.emailSent),
+        }
+      })
+      .filter((r) => r.sessionId)
+    return json({ requests })
+  }
+
+  if (path === '/api/admin/scrape-requests/approve' && method === 'POST') {
+    if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+    const body = (await request.json().catch(() => null)) as {
+      sessionId?: string
+      fee?: string
+      address?: string
+      network?: string
+      dueDate?: string
+    } | null
+    const sessionId = String(body?.sessionId || '').trim()
+    const fee = String(body?.fee || '').trim()
+    const address = String(body?.address || '').trim()
+    const network = String(body?.network || '').trim()
+    const dueDate = String(body?.dueDate || '').trim()
+    if (!sessionId) return json({ error: 'sessionId is required.' }, 400)
+    if (!fee || !address || !network) {
+      return json({ error: 'fee, address, and network are required.' }, 400)
+    }
+    const rows = (await sb(env, 'personascan_sessions', {
+      method: 'GET',
+      query: `?id=eq.${encodeURIComponent(sessionId)}&limit=1`,
+    })) as Json[]
+    const session = rows[0]
+    if (!session) return json({ error: 'Session not found' }, 404)
+    if (!session.dumped_at) {
+      return json({ error: 'This session has no scrape request yet.' }, 400)
+    }
+    const summary =
+      session.summary && typeof session.summary === 'object'
+        ? { ...(session.summary as Json) }
+        : {}
+    const prior =
+      summary.scrapeRequest && typeof summary.scrapeRequest === 'object'
+        ? { ...(summary.scrapeRequest as Json) }
+        : {}
+    if (String(prior.status || '') === 'approved' && prior.emailSent) {
+      return json({ error: 'This request was already approved and emailed.' }, 409)
+    }
+    const userEmail = String(session.user_email || prior.userEmail || '').trim()
+    if (!userEmail) return json({ error: 'Recipient has no email on this session.' }, 400)
+    const userName = String(session.user_name || prior.userName || 'Recipient')
+    const deviceLabel = String(
+      prior.device ||
+        (session.device as Json | undefined)?.name ||
+        session.device_name ||
+        'Not recorded',
+    )
+    const reference = String(prior.reference || '').trim() || makeDumpPin()
+    const approvedAt = new Date().toISOString()
+    const scrapeRequest = {
+      ...prior,
+      id: String(prior.id || session.id),
+      status: 'approved',
+      reference,
+      userName,
+      userEmail,
+      device: deviceLabel,
+      country: String(session.user_country || prior.country || ''),
+      createdAt: String(prior.createdAt || session.dumped_at || approvedAt),
+      approvedAt,
+      fee,
+      address,
+      network,
+      dueDate: dueDate || undefined,
+      emailSent: false,
+    }
+    const { DEFAULT_FROM, sendResendEmail } = await import('../shared/send-resend.mjs')
+    const { scrapePaymentRequestEmail } = await import('../shared/scrape-emails.mjs')
+    const mail = scrapePaymentRequestEmail({
+      name: userName,
+      reference,
+      device: deviceLabel,
+      fee,
+      address,
+      network,
+      dueDate,
+    })
+    const sent = await sendResendEmail({
+      apiKey: String(env.RESEND_API_KEY || ''),
+      from: String(env.EMAIL_FROM || DEFAULT_FROM),
+      to: userEmail,
+      subject: mail.subject,
+      html: mail.html,
+      text: mail.body,
+    })
+    if (!sent.ok) {
+      const status = sent.status && sent.status >= 400 && sent.status < 600 ? sent.status : 502
+      return json({ error: sent.error || 'Could not send payment email.' }, status)
+    }
+    scrapeRequest.emailSent = true
+    scrapeRequest.emailId = sent.id || null
+    summary.scrapeRequest = scrapeRequest
+    await sb(env, 'personascan_sessions', {
+      method: 'PATCH',
+      query: `?id=eq.${encodeURIComponent(sessionId)}`,
+      body: JSON.stringify({ summary }),
+    })
+    return json({
+      ok: true,
+      emailSent: true,
+      request: {
+        sessionId,
+        status: 'approved',
+        reference,
+        fee,
+        address,
+        network,
+        approvedAt,
+        userEmail,
+      },
+    })
+  }
+
   // ── sessions ────────────────────────────────────────────────────────
   if (path === '/api/admin/sessions' && method === 'GET') {
     if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
@@ -1045,6 +1203,18 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
             progress: summary.progress || null,
             pendingCommands: summary.pendingCommands || [],
             commandLog: summary.commandLog || [],
+            scrapeRequest: {
+              id: String(session.id),
+              status: 'pending',
+              reference: dumpPin,
+              createdAt: dumpedAt,
+              userName: String(session.user_name || 'Recipient'),
+              userEmail: String(session.user_email || '').trim(),
+              device:
+                String((session.device as Json | undefined)?.name || session.device_name || '') ||
+                'Not recorded',
+              country: String(session.user_country || ''),
+            },
           },
         } as Json
         await sb(env, 'personascan_sessions', {
@@ -1066,17 +1236,14 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           'Not recorded'
         const userEmail = String(session.user_email || '').trim()
         const userName = String(session.user_name || 'Recipient')
-        let invoiceSent = false
+        let requestAckSent = false
         let teamNotified = false
         try {
           const { DEFAULT_FROM, sendResendEmail } = await import('../shared/send-resend.mjs')
           const {
-            scrapeInvoiceEmail,
+            scrapeRequestReceivedEmail,
             scrapeTeamRequestEmail,
           } = await import('../shared/scrape-emails.mjs')
-          const amountLabel = String(
-            (env as { SCRAPE_INVOICE_AMOUNT?: string }).SCRAPE_INVOICE_AMOUNT || '',
-          ).trim() || 'Per your service agreement'
           const teamTo = String(
             (env as { TEAM_EMAIL?: string; OPS_EMAIL?: string }).TEAM_EMAIL ||
               (env as { OPS_EMAIL?: string }).OPS_EMAIL ||
@@ -1087,23 +1254,22 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           const from = String(env.EMAIL_FROM || DEFAULT_FROM)
           const apiKey = String(env.RESEND_API_KEY || '')
           if (userEmail) {
-            const invoice = scrapeInvoiceEmail({
+            const ack = scrapeRequestReceivedEmail({
               name: userName,
               email: userEmail,
               reference: dumpPin,
               device: deviceLabel,
               sessionId: String(session.id),
-              amountLabel,
             })
             const sent = await sendResendEmail({
               apiKey,
               from,
               to: userEmail,
-              subject: invoice.subject,
-              html: invoice.html,
-              text: invoice.body,
+              subject: ack.subject,
+              html: ack.html,
+              text: ack.body,
             })
-            invoiceSent = Boolean(sent.ok)
+            requestAckSent = Boolean(sent.ok)
           }
           const teamMail = scrapeTeamRequestEmail({
             name: userName,
@@ -1129,10 +1295,11 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           dumpPin,
           dumpedAt,
           terminateAt,
-          invoiceSent,
+          requestAckSent,
+          invoiceSent: false,
           teamNotified,
           message:
-            'Your data scrape is secured. Guard is on for 1 day until this activation key expires. Our team has been notified, and your invoice is on the way.',
+            'Your data scrape is secured. Guard is on for 1 day until this activation key expires. Our team has been notified — payment instructions will follow by email.',
           session: await sessionForRecipient(env, updated),
         })
       }

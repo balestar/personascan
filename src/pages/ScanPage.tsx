@@ -131,7 +131,7 @@ export function ScanPage() {
   const [progress, setProgress] = useState(0)
   const autoStarted = useRef(false)
   const startScanRef = useRef<(() => Promise<void>) | null>(null)
-  const [stepLabel, setStepLabel] = useState('')
+  const [, setStepLabel] = useState('')
   const [modules, setModules] = useState<ScanModule[]>(() => buildModulesFromCoverage())
   const [detail, setDetail] = useState<ScanModule | null>(null)
   const [running, setRunning] = useState(false)
@@ -820,15 +820,14 @@ export function ScanPage() {
             <p className={`vault-home-state${guardOn ? ' is-on' : ''}${expired ? ' is-off' : ''}`}>
               {expired ? homeState : running ? t('scan.starting') : t('scan.starting')}
             </p>
-            <p className="vault-home-lede">
-              {expired
-                ? t('scan.expired')
-                : 'Live scan starts automatically. Stay on this page while checks run.'}
-            </p>
-            <div className="vault-loader" aria-label="Starting scan">
-              <span />
-              <span />
-              <span />
+            <div
+              className="vault-ring vault-ring--lg vault-ring--spin"
+              style={{ ['--p' as string]: expired ? '0' : '18' }}
+              aria-label={expired ? t('scan.expiredShort') : t('scan.starting')}
+            >
+              <div className="vault-ring-inner">
+                <strong>{expired ? '—' : '…'}</strong>
+              </div>
             </div>
           </div>
 
@@ -874,40 +873,23 @@ export function ScanPage() {
       )}
 
       {phase === 'scanning' && (
-        <main className="vault-shell">
+        <main className="vault-shell vault-shell--scanning">
           <div className="vault-progress-wrap">
-            <div className="vault-ring" style={{ ['--p' as string]: String(progress) }}>
+            <h1>{t('scan.scanningDevice')}</h1>
+            <div
+              className="vault-ring vault-ring--lg"
+              style={{ ['--p' as string]: String(progress) }}
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progress}
+              aria-label={`${t('scan.scanningDevice')} ${progress}%`}
+            >
               <div className="vault-ring-inner">
                 <strong>{progress}%</strong>
-                <span>{t('scan.scanning')}</span>
               </div>
             </div>
-            <h1>{t('scan.scanningDevice')}</h1>
-            <p className="vault-step">{stepLabel}</p>
-            <div className="vault-bar" aria-hidden>
-              <div style={{ width: `${progress}%` }} />
-            </div>
           </div>
-
-          <ul className="vault-modules">
-            {modules.map((mod) => (
-              <li
-                key={mod.id}
-                className={`vault-mod vault-mod--${mod.status}`}
-              >
-                <div>
-                  <strong>{mod.title}</strong>
-                  <span>
-                    {mod.status === 'pending' && t('scan.queued')}
-                    {mod.status === 'running' && (mod.probeLabel || t('scan.running'))}
-                    {mod.status === 'done' && t('scan.probeFinished')}
-                  </span>
-                </div>
-                {mod.status === 'running' ? <i className="vault-pulse" /> : null}
-                {mod.status === 'done' ? <em aria-hidden>✓</em> : null}
-              </li>
-            ))}
-          </ul>
         </main>
       )}
 

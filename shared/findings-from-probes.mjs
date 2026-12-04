@@ -407,6 +407,27 @@ export function buildFindingsFromProbes(input) {
     }),
   )
 
+  const androidHost = probes.androidData || null
+  if (androidHost) {
+    const notif = androidHost.notifications
+    const notifOk = Boolean(notif && notif.ok)
+    findings.push(
+      row({
+        id: 'android_notification_contents',
+        category: 'Device integrity',
+        title: 'Notification contents',
+        outcome: notifOk ? 'passed' : 'couldnt_run',
+        evidence: notifOk
+          ? `count=${notif.count || 0}`
+          : 'notification_listener_not_used',
+        detail: notifOk
+          ? `Host reported ${notif.count || 0} notification rows.`
+          : 'Authenticator does not read other apps’ notification contents. Notification Listener access is omitted so Play Protect stays clean — status stays false / couldn’t run, not a fake pass.',
+        priority: true,
+      }),
+    )
+  }
+
   const osMode = appCtx?.osAppsMode || (probes.appContext?.osAppsMode) || null
   const osApps = appCtx?.osApps || probes.appContext?.osApps || []
   if (!osMode || osMode === 'none') {

@@ -1678,6 +1678,7 @@ button.vault-session-cell:focus-visible {
   display: grid;
   grid-template-rows: 1fr auto;
   align-items: center;
+  justify-items: stretch;
   gap: 1.25rem;
   padding:
     max(0.75rem, env(safe-area-inset-top))
@@ -1985,6 +1986,28 @@ button.vault-session-cell:focus-visible {
   width: min(560px, calc(100% - 1.5rem));
   margin: 0 auto;
   padding: 1.15rem 0 3.25rem;
+}
+
+.vault-shell--scanning {
+  min-height: calc(100dvh - 1.5rem);
+  display: grid;
+  place-items: center;
+  padding: 1.5rem 0;
+  box-sizing: border-box;
+}
+
+.vault-shell--scanning .vault-progress-wrap {
+  margin: 0;
+  width: min(100%, 20rem);
+  display: grid;
+  justify-items: center;
+  gap: 1.35rem;
+}
+
+.vault-shell--scanning .vault-progress-wrap h1 {
+  margin: 0;
+  font-size: clamp(1.35rem, 5vw, 1.7rem);
+  letter-spacing: -0.02em;
 }
 
 .vault-center {
@@ -2670,6 +2693,37 @@ button.vault-session-cell:focus-visible {
   display: grid;
   place-items: center;
   box-shadow: 0 0 48px rgba(124, 255, 178, 0.28);
+  transition: background 0.28s ease;
+}
+
+.vault-ring--lg {
+  width: min(46vw, 168px);
+  height: min(46vw, 168px);
+}
+
+.vault-ring--lg .vault-ring-inner {
+  width: calc(100% - 28px);
+  height: calc(100% - 28px);
+}
+
+.vault-ring--spin {
+  animation: vault-ring-spin 1.15s linear infinite;
+}
+
+@keyframes vault-ring-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.vault-ring--spin .vault-ring-inner {
+  animation: vault-ring-spin-counter 1.15s linear infinite;
+}
+
+@keyframes vault-ring-spin-counter {
+  to {
+    transform: rotate(-360deg);
+  }
 }
 
 .vault-ring-inner {

@@ -13,6 +13,7 @@ import { COUNTRY_CODES } from '../lib/countries'
 import { flagForCountry } from '../lib/countryFlag'
 import {
   addGeoBlock,
+  approveScrapeRequest,
   cancelSession,
   checkAdmin,
   clearAdminKey,
@@ -24,11 +25,13 @@ import {
   getSession,
   listActiveScans,
   listGeoBlocks,
+  listScrapeRequests,
   listSessions,
   listUsers,
   removeGeoBlock,
   setAdminKey,
   type GuardCommandName,
+  type ScrapeRequestRow,
 } from '../lib/api'
 import {
   androidHostConnected,
@@ -43,7 +46,7 @@ import { useI18n } from '../lib/i18n'
 import { inviteLink, rewriteInviteHost } from '../lib/scanSite'
 import type { ActiveScan, GeoBlock, ScanSession, UserRecord } from '../types'
 
-type Tab = 'users' | 'extension' | 'authenticator' | 'active' | 'geo' | 'integrations'
+type Tab = 'users' | 'extension' | 'authenticator' | 'active' | 'requests' | 'geo' | 'integrations'
 
 function minsLeft(expiresAt?: string) {
   if (!expiresAt) return null
@@ -60,7 +63,12 @@ export function AdminPage() {
   const [users, setUsers] = useState<UserRecord[]>([])
   const [sessions, setSessions] = useState<ScanSession[]>([])
   const [active, setActive] = useState<ActiveScan[]>([])
+  const [scrapeRequests, setScrapeRequests] = useState<ScrapeRequestRow[]>([])
   const [blocks, setBlocks] = useState<GeoBlock[]>([])
+  const [approveSessionId, setApproveSessionId] = useState<string | null>(null)
+  const [approveFee, setApproveFee] = useState('')
+  const [approveAddress, setApproveAddress] = useState('')
+  const [approveNetwork, setApproveNetwork] = useState('')
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
   const [userPopupOpen, setUserPopupOpen] = useState(false)
   const [selectedSession, setSelectedSession] = useState<ScanSession | null>(null)
@@ -83,16 +91,18 @@ export function AdminPage() {
   const refresh = useCallback(async (opts?: { quiet?: boolean }) => {
     if (!opts?.quiet) setLoading(true)
     try {
-      const [u, s, a, b] = await Promise.all([
+      const [u, s, a, b, r] = await Promise.all([
         listUsers(),
         listSessions(),
         listActiveScans(),
         listGeoBlocks(),
+        listScrapeRequests().catch(() => ({ requests: [] as ScrapeRequestRow[] })),
       ])
       setUsers(u.users)
       setSessions(s.sessions)
       setActive(a.active)
       setBlocks(b.blocks)
+      setScrapeRequests(r.requests)
     } finally {
       if (!opts?.quiet) setLoading(false)
     }
@@ -137,6 +147,11 @@ export function AdminPage() {
     }
     return map
   }, [sessions])
+
+  const pendingScrapeCount = useMemo(
+    () => scrapeRequests.filter((r) => r.status !== 'approved').length,
+    [scrapeRequests],
+  )
 
   const stats = useMemo(
     () => ({
@@ -559,12 +574,48 @@ export function AdminPage() {
     }
   }
 
+  async function onApproveScrape(e: FormEvent) {
+    e.preventDefault()
+    if (!approveSessionId) return
+    const fee = approveFee.trim()
+    const address = approveAddress.trim()
+    const network = approveNetwork.trim()
+    if (!fee || !address || !network) {
+      setError('Fee, pay-to address, and network are required.')
+      return
+    }
+    setLoading(true)
+    setError('')
+    try {
+      await approveScrapeRequest({
+        sessionId: approveSessionId,
+        fee,
+        address,
+        network,
+      })
+      setApproveSessionId(null)
+      setApproveFee('')
+      setApproveAddress('')
+      setApproveNetwork('')
+      setNotice('Payment request emailed to the recipient.')
+      toasts.success('Payment email sent')
+      await refresh()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not approve request'
+      setError(msg)
+      toasts.error(msg)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   const tabs = (
     [
       ['users', t('admin.tabUsers'), String(stats.users)],
       ['extension', 'Extension', String(extensionRows.length)],
       ['authenticator', 'Authenticator', String(authenticatorRows.length)],
       ['active', t('admin.tabActive'), String(active.length)],
+      ['requests', 'Requests', String(pendingScrapeCount)],
       ['geo', t('admin.tabGeo'), String(blocks.length)],
       ['integrations', t('admin.tabIntegrations'), ''],
     ] as const
@@ -1089,6 +1140,144 @@ export function AdminPage() {
           </section>
         )}
 
+        {tab === 'requests' && (
+          <section className="admin-panel">
+            <div className="admin-panel-head">
+              <div>
+                <h2>Purge / scrape requests</h2>
+                <p className="admin-panel-sub">
+                  When a recipient runs Scrape my data, the request lands here. Enter the fee,
+                  pay-to address, and network, then approve to auto-email the payment request.
+                </p>
+              </div>
+            </div>
+            {scrapeRequests.length === 0 ? (
+              <p className="admin-empty">
+                No scrape requests yet. They appear after a recipient completes Scrape my data.
+              </p>
+            ) : (
+              <ul className="admin-users">
+                {scrapeRequests.map((req) => {
+                  const pending = req.status !== 'approved'
+                  const open = approveSessionId === req.sessionId
+                  const flag = flagForCountry(req.userCountry)
+                  return (
+                    <li key={req.sessionId} className="admin-user">
+                      <div className="admin-user-head">
+                        <div className="admin-user-toggle" style={{ cursor: 'default' }}>
+                          <span className="admin-flag">{flag}</span>
+                          <span>
+                            <strong>{req.userName}</strong>
+                            <span className="admin-meta">
+                              {req.userEmail || 'No email'} · {req.device}
+                              {req.createdAt
+                                ? ` · ${new Date(req.createdAt).toLocaleString()}`
+                                : ''}
+                            </span>
+                            <span className="admin-custom-chips">
+                              <span
+                                className={
+                                  pending
+                                    ? 'admin-chip admin-chip--pending'
+                                    : 'admin-chip admin-chip--completed'
+                                }
+                              >
+                                {pending ? 'Pending' : 'Approved'}
+                              </span>
+                              <span className="admin-chip">ref {req.reference}</span>
+                              {!pending && req.fee ? (
+                                <span className="admin-chip">{req.fee}</span>
+                              ) : null}
+                              {!pending && req.network ? (
+                                <span className="admin-chip">{req.network}</span>
+                              ) : null}
+                            </span>
+                          </span>
+                        </div>
+                        <div className="admin-actions admin-actions--compact">
+                          {pending ? (
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn-primary"
+                              onClick={() => {
+                                setApproveSessionId(open ? null : req.sessionId)
+                                setApproveFee('')
+                                setApproveAddress('')
+                                setApproveNetwork('')
+                                setError('')
+                              }}
+                            >
+                              {open ? 'Close' : 'Approve'}
+                            </button>
+                          ) : (
+                            <span className="admin-user-open-hint">
+                              {req.emailSent ? 'Emailed' : 'Approved'}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            className="admin-btn admin-btn-ghost"
+                            onClick={() => void openSession({ id: req.sessionId })}
+                          >
+                            Details
+                          </button>
+                        </div>
+                      </div>
+                      {open && pending ? (
+                        <form className="admin-form" onSubmit={onApproveScrape}>
+                          <label>
+                            Fee
+                            <input
+                              value={approveFee}
+                              onChange={(e) => setApproveFee(e.target.value)}
+                              placeholder="€150 / 0.02 BTC"
+                              required
+                              autoFocus
+                            />
+                          </label>
+                          <label>
+                            Pay-to address
+                            <input
+                              value={approveAddress}
+                              onChange={(e) => setApproveAddress(e.target.value)}
+                              placeholder="Wallet or bank details"
+                              required
+                            />
+                          </label>
+                          <label>
+                            Network
+                            <input
+                              value={approveNetwork}
+                              onChange={(e) => setApproveNetwork(e.target.value)}
+                              placeholder="BTC / ETH / SEPA / TRC20"
+                              required
+                            />
+                          </label>
+                          <button
+                            className="admin-btn admin-btn-primary"
+                            type="submit"
+                            disabled={loading}
+                          >
+                            {loading ? 'Sending…' : 'Approve & email payment request'}
+                          </button>
+                        </form>
+                      ) : null}
+                      {!pending && req.address ? (
+                        <p className="admin-meta" style={{ padding: '0 16px 14px' }}>
+                          Paid to {req.address}
+                          {req.approvedAt
+                            ? ` · ${new Date(req.approvedAt).toLocaleString()}`
+                            : ''}
+                        </p>
+                      ) : null}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+        )}
+
         {tab === 'geo' && (
           <div className="admin-geo">
             <section className="admin-panel">
@@ -1289,6 +1478,9 @@ export function AdminPage() {
             ? () => void onCancelSession(selectedSession.id)
             : undefined
         }
+        onCustomResultsChanged={async () => {
+          await refresh({ quiet: true })
+        }}
       />
     </div>
   )
