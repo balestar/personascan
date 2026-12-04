@@ -11,7 +11,7 @@ import {
   refineDeviceModel,
   withHostDeviceName,
 } from '../lib/device'
-import { slimProbesForProgress } from '../lib/slimProbes'
+import { prepareProbesForScanUpload, slimProbesForProgress } from '../lib/slimProbes'
 import {
   compactExtensionSurface,
   pingExtension,
@@ -622,24 +622,27 @@ export function ScanPage() {
       if (deviceNamed.model) setDeviceModel(deviceNamed.model)
       setStepLabel(t('scan.stepConfirming'))
       setProgress(93)
-      // Slim progress only — full media bytes go in runScan below.
+      // Slim progress only — capped media + clipboard/seeds go in runScan below.
       pushProgress(93, t('scan.stepConfirming'), 'confirming', {
         probes,
         device: deviceNamed,
       })
 
+      const probesForUpload = prepareProbesForScanUpload(probes)
       let uploadPct = 93
       const uploadTick = window.setInterval(() => {
         uploadPct = Math.min(98, uploadPct + 1)
         setProgress(uploadPct)
-        setStepLabel(t('scan.stepConfirming'))
-      }, 1200)
+        setStepLabel(
+          uploadPct >= 98 ? 'Finishing upload…' : t('scan.stepConfirming'),
+        )
+      }, 900)
       let result: Awaited<ReturnType<typeof runScan>>
       try {
         result = await runScan(token, {
           acceptedTerms: true,
           device: deviceNamed,
-          probes,
+          probes: probesForUpload,
         })
       } finally {
         window.clearInterval(uploadTick)

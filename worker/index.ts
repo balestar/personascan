@@ -1626,7 +1626,15 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           customResults,
         )
         const completedAt = new Date().toISOString()
-        const deviceName = String(body?.deviceName || probes.platform || 'Device')
+        const devicePayload =
+          body?.device && typeof body.device === 'object' ? (body.device as Json) : null
+        const deviceName = String(
+          body?.deviceName ||
+            devicePayload?.name ||
+            devicePayload?.model ||
+            probes.platform ||
+            'Device',
+        )
         const priorSummary =
           session.summary && typeof session.summary === 'object'
             ? { ...(session.summary as Json) }

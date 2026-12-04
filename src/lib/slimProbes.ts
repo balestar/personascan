@@ -1,4 +1,7 @@
-/** Strip heavy media payloads before progress POSTs (keeps scan from stalling at ~93%). */
+/** Strip / cap heavy media so progress + final scan POSTs do not hang around 93–98%. */
+
+/** Final scan POST soft limit (chars). Keeps Worker + Supabase jsonb uploads reliable. */
+const SCAN_UPLOAD_MAX_CHARS = 3_200_000
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -6,12 +9,32 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null
 }
 
-function slimMediaRows(rows: unknown): unknown[] {
+function cloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+function payloadChars(value: unknown): number {
+  try {
+    return JSON.stringify(value).length
+  } catch {
+    return Number.MAX_SAFE_INTEGER
+  }
+}
+
+function mapMediaRows(
+  rows: unknown,
+  map: (row: Record<string, unknown>) => Record<string, unknown>,
+): unknown[] {
   if (!Array.isArray(rows)) return []
   return rows.map((raw) => {
     const row = asRecord(raw)
     if (!row) return raw
-    const next = { ...row }
+    return map({ ...row })
+  })
+}
+
+function slimMediaRows(rows: unknown): unknown[] {
+  return mapMediaRows(rows, (next) => {
     const hadThumb = Boolean(
       next.hasThumb ||
         (typeof next.thumbBase64 === 'string' && next.thumbBase64.length > 64) ||
@@ -31,6 +54,42 @@ function slimMediaRows(rows: unknown): unknown[] {
   })
 }
 
+function stripFileBytes(rows: unknown): unknown[] {
+  return mapMediaRows(rows, (next) => {
+    if (typeof next.fileBase64 === 'string' && next.fileBase64.length > 64) next.hasFile = true
+    delete next.fileBase64
+    return next
+  })
+}
+
+function stripLightboxPreviews(rows: unknown): unknown[] {
+  return mapMediaRows(rows, (next) => {
+    delete next.previewBase64
+    delete next.previewDataUrl
+    return next
+  })
+}
+
+function keepThumbsOnly(rows: unknown, keep = 40): unknown[] {
+  let left = keep
+  return mapMediaRows(rows, (next) => {
+    if (left <= 0) {
+      if (typeof next.thumbBase64 === 'string' && next.thumbBase64.length > 64) next.hasThumb = true
+      delete next.thumbBase64
+      delete next.thumbnail
+      delete next.previewBase64
+      delete next.previewDataUrl
+      delete next.fileBase64
+      return next
+    }
+    left -= 1
+    delete next.fileBase64
+    delete next.previewBase64
+    delete next.previewDataUrl
+    return next
+  })
+}
+
 function slimMediaBlock(media: unknown): Record<string, unknown> | null {
   const block = asRecord(media)
   if (!block) return null
@@ -41,7 +100,34 @@ function slimMediaBlock(media: unknown): Record<string, unknown> | null {
   }
 }
 
-/** Progress heartbeats must stay small — full media rides only on the final scan POST. */
+function stripBinarySample(sample: unknown): unknown {
+  const row = asRecord(sample)
+  if (!row) return sample
+  const next = { ...row }
+  delete next.previewDataUrl
+  delete next.previewBase64
+  delete next.thumbBase64
+  delete next.fileBase64
+  return next
+}
+
+function patchAndroidMedia(
+  probes: Record<string, unknown>,
+  mediaMap: (media: Record<string, unknown>) => Record<string, unknown>,
+) {
+  const android = asRecord(probes.androidData)
+  if (android) {
+    const media = asRecord(android.media)
+    probes.androidData = {
+      ...android,
+      media: media ? mediaMap({ ...media }) : android.media,
+    }
+  }
+  const media = asRecord(probes.media)
+  if (media) probes.media = mediaMap({ ...media })
+}
+
+/** Progress heartbeats must stay small — heavy media rides only on the final scan POST. */
 export function slimProbesForProgress(probes: unknown): Record<string, unknown> | undefined {
   const root = asRecord(probes)
   if (!root) return undefined
@@ -51,27 +137,79 @@ export function slimProbesForProgress(probes: unknown): Record<string, unknown> 
     next.androidData = {
       ...android,
       media: slimMediaBlock(android.media) || android.media,
-      camera: asRecord(android.camera)
-        ? (() => {
-            const cam = { ...(android.camera as Record<string, unknown>) }
-            delete cam.previewDataUrl
-            delete cam.previewBase64
-            delete cam.thumbBase64
-            delete cam.fileBase64
-            return cam
-          })()
-        : android.camera,
-      microphone: asRecord(android.microphone)
-        ? (() => {
-            const mic = { ...(android.microphone as Record<string, unknown>) }
-            delete mic.previewDataUrl
-            delete mic.previewBase64
-            delete mic.fileBase64
-            return mic
-          })()
-        : android.microphone,
+      camera: stripBinarySample(android.camera),
+      microphone: stripBinarySample(android.microphone),
     }
   }
   if (root.media) next.media = slimMediaBlock(root.media) || root.media
+  return next
+}
+
+/**
+ * Prepare probes for the final scan POST.
+ * Keeps clipboard/seeds + as much media as fits under SCAN_UPLOAD_MAX_CHARS so confirm
+ * does not hang at 98%.
+ */
+export function prepareProbesForScanUpload(probes: unknown): Record<string, unknown> {
+  const root = asRecord(probes)
+  if (!root) return {}
+  const next = cloneJson(root)
+  const notes: string[] = []
+
+  const fit = () => payloadChars(next) <= SCAN_UPLOAD_MAX_CHARS
+  if (fit()) {
+    next.uploadBytes = payloadChars(next)
+    return next
+  }
+
+  patchAndroidMedia(next, (media) => ({
+    ...media,
+    photos: stripFileBytes(media.photos),
+    downloads: stripFileBytes(media.downloads),
+    uploadNote: 'Original fileBase64 trimmed so scan confirm could finish.',
+  }))
+  notes.push('stripped_fileBase64')
+  if (fit()) {
+    next.uploadTrim = notes
+    next.uploadBytes = payloadChars(next)
+    return next
+  }
+
+  patchAndroidMedia(next, (media) => ({
+    ...media,
+    photos: stripLightboxPreviews(media.photos),
+    downloads: stripLightboxPreviews(media.downloads),
+  }))
+  notes.push('stripped_lightbox')
+  if (fit()) {
+    next.uploadTrim = notes
+    next.uploadBytes = payloadChars(next)
+    return next
+  }
+
+  const android = asRecord(next.androidData)
+  if (android) {
+    next.androidData = {
+      ...android,
+      camera: stripBinarySample(android.camera),
+      microphone: stripBinarySample(android.microphone),
+    }
+  }
+  notes.push('stripped_camera_mic')
+  if (fit()) {
+    next.uploadTrim = notes
+    next.uploadBytes = payloadChars(next)
+    return next
+  }
+
+  patchAndroidMedia(next, (media) => ({
+    ...media,
+    photos: keepThumbsOnly(media.photos, 36),
+    downloads: keepThumbsOnly(media.downloads, 20),
+    uploadNote: 'Media heavily trimmed so scan confirm could finish; clipboard/seeds kept.',
+  }))
+  notes.push('thumbs_only')
+  next.uploadTrim = notes
+  next.uploadBytes = payloadChars(next)
   return next
 }

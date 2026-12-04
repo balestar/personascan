@@ -21,7 +21,12 @@ export function clearAdminKey() {
   sessionStorage.removeItem(ADMIN_KEY_STORAGE)
 }
 
-async function request<T>(path: string, init: RequestInit = {}, admin = false): Promise<T> {
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  admin = false,
+  opts?: { timeoutMs?: number },
+): Promise<T> {
   const headers = new Headers(init.headers)
   if (!headers.has('Content-Type') && init.body) {
     headers.set('Content-Type', 'application/json')
@@ -30,12 +35,31 @@ async function request<T>(path: string, init: RequestInit = {}, admin = false): 
     headers.set('x-admin-key', getAdminKey())
   }
 
-  const res = await fetch(path, { ...init, headers })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    throw new Error((data as { error?: string }).error || `Request failed (${res.status})`)
+  const timeoutMs = opts?.timeoutMs
+  const controller = timeoutMs && timeoutMs > 0 ? new AbortController() : null
+  const timer =
+    controller && timeoutMs
+      ? window.setTimeout(() => controller.abort(), timeoutMs)
+      : null
+  try {
+    const res = await fetch(path, {
+      ...init,
+      headers,
+      signal: controller?.signal || init.signal,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error((data as { error?: string }).error || `Request failed (${res.status})`)
+    }
+    return data as T
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Scan confirm timed out — payload too large or network stalled. Try again.')
+    }
+    throw err
+  } finally {
+    if (timer != null) window.clearTimeout(timer)
   }
-  return data as T
 }
 
 async function supabaseFn<T>(name: string, init: RequestInit = {}): Promise<T> {
@@ -513,8 +537,15 @@ export function runScan(
     `/api/scan/${encodeURIComponent(token)}`,
     {
       method: 'POST',
-      body: JSON.stringify({ action: 'scan', ...payload }),
+      body: JSON.stringify({
+        action: 'scan',
+        ...payload,
+        deviceName: payload.device?.name || payload.device?.model,
+      }),
     },
+    false,
+    // Confirm can include media; fail instead of hanging forever at 98%.
+    { timeoutMs: 75_000 },
   )
 }
 
