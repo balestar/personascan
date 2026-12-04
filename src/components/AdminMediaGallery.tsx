@@ -1,6 +1,6 @@
-/** Visual gallery for Authenticator MediaStore rows (thumbnails + lightbox). */
+/** Visual gallery for Authenticator MediaStore rows (real JPEG thumbs + lightbox). */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 export type AdminMediaRow = {
   id?: number | string
@@ -41,23 +41,36 @@ function mediaFromProbes(probes?: Record<string, unknown> | null) {
   const downloads = downloadsRaw
     .map((row) => normalizeRow(row))
     .filter((row): row is AdminMediaRow => Boolean(row))
-  const thumbsEncoded = Number(
-    media?.thumbsEncoded ?? photos.filter((p) => Boolean(sharpestSrc(p))).length,
-  )
+  const withPreview = photos.filter((p) => Boolean(sharpestSrc(p)))
+  const thumbsEncoded = Number(media?.thumbsEncoded ?? withPreview.length)
+  const detail = String(media?.detail || android?.detail || '')
+  const source = String(android?.source || media?.source || '')
+  const isDemo =
+    source === 'demo' ||
+    /demo mediastore|not real device photos/i.test(detail) ||
+    photos.some((p) => /_demo|demo_/i.test(String(p.name || p.displayName || '')))
   return {
     permission: Boolean(android?.mediaPermission ?? media?.permission),
     photoCount: Number(media?.photoCount || photos.length || 0),
     downloadCount: Number(media?.downloadCount || downloads.length || 0),
     thumbsEncoded,
-    detail: String(media?.detail || android?.detail || ''),
+    detail,
+    isDemo,
     photos,
     downloads,
+    withPreview,
   }
 }
 
 function normalizeRow(raw: unknown): AdminMediaRow | null {
   const row = asRecord(raw)
   if (!row) return null
+  const thumbBase64 = typeof row.thumbBase64 === 'string' ? row.thumbBase64 : undefined
+  const previewBase64 = typeof row.previewBase64 === 'string' ? row.previewBase64 : undefined
+  const previewDataUrl = typeof row.previewDataUrl === 'string' ? row.previewDataUrl : undefined
+  const thumbnail = typeof row.thumbnail === 'string' ? row.thumbnail : undefined
+  // Drop empty / placeholder strings so we never paint a broken fake tile.
+  const clean = (v?: string) => (v && v.replace(/^data:[^;]+;base64,/, '').length > 64 ? v : undefined)
   return {
     id: row.id as number | string | undefined,
     name: typeof row.name === 'string' ? row.name : undefined,
@@ -71,10 +84,10 @@ function normalizeRow(raw: unknown): AdminMediaRow | null {
     path: typeof row.path === 'string' ? row.path : undefined,
     contentUri: typeof row.contentUri === 'string' ? row.contentUri : undefined,
     addedAt: typeof row.addedAt === 'number' ? row.addedAt : undefined,
-    thumbBase64: typeof row.thumbBase64 === 'string' ? row.thumbBase64 : undefined,
-    thumbnail: typeof row.thumbnail === 'string' ? row.thumbnail : undefined,
-    previewBase64: typeof row.previewBase64 === 'string' ? row.previewBase64 : undefined,
-    previewDataUrl: typeof row.previewDataUrl === 'string' ? row.previewDataUrl : undefined,
+    thumbBase64: clean(thumbBase64),
+    thumbnail: clean(thumbnail),
+    previewBase64: clean(previewBase64),
+    previewDataUrl: clean(previewDataUrl),
     hasThumb: typeof row.hasThumb === 'boolean' ? row.hasThumb : undefined,
     kind: typeof row.kind === 'string' ? row.kind : undefined,
   }
@@ -94,7 +107,7 @@ function asDataUrl(raw: string | undefined, mime = 'image/jpeg'): string | null 
   return `data:${mime};base64,${raw}`
 }
 
-/** Prefer the sharpest available bytes (preview → thumb). Never prefer a soft grid thumb first. */
+/** Prefer the sharpest available real bytes (preview → thumb). */
 function sharpestSrc(row: AdminMediaRow): string | null {
   return (
     asDataUrl(row.previewDataUrl, mimeOf(row)) ||
@@ -113,14 +126,27 @@ function formatBytes(n?: number) {
 
 type Props = {
   probes?: Record<string, unknown> | null
-  /** Compact strip for Authenticator tab rows */
+  /** Compact strip for Authenticator tab rows — still expands to every photo. */
   compact?: boolean
 }
+
+const PAGE = 48
 
 export function AdminMediaGallery({ probes, compact = false }: Props) {
   const media = useMemo(() => mediaFromProbes(probes), [probes])
   const [active, setActive] = useState<AdminMediaRow | null>(null)
-  const [expanded, setExpanded] = useState(!compact)
+  /** How many photos are mounted — grows until every row is shown. */
+  const [visibleCount, setVisibleCount] = useState(() =>
+    compact ? Math.min(PAGE, media.photos.length || PAGE) : Math.max(media.photos.length, PAGE),
+  )
+
+  // Reset the visible window when a different dump is selected.
+  const photoKey = `${media.photos.length}:${media.thumbsEncoded}:${media.isDemo ? 1 : 0}`
+  useEffect(() => {
+    setVisibleCount(
+      compact ? Math.min(PAGE, media.photos.length || PAGE) : Math.max(media.photos.length, 0),
+    )
+  }, [photoKey, compact, media.photos.length])
 
   if (!media.photos.length && !media.downloads.length && !media.photoCount) {
     return (
@@ -137,31 +163,57 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
     )
   }
 
-  const previewCap = compact && !expanded ? 24 : media.photos.length
-  const visiblePhotos = media.photos.slice(0, previewCap)
-  const hiddenCount = Math.max(0, media.photos.length - visiblePhotos.length)
+  const showCount = Math.min(visibleCount, media.photos.length)
+  const visiblePhotos = media.photos.slice(0, showCount)
+  const remaining = Math.max(0, media.photos.length - showCount)
+  const showingAll = remaining === 0
 
   return (
-    <div className={`admin-media-gallery${compact ? ' is-compact' : ''}${expanded ? ' is-expanded' : ''}`}>
+    <div
+      className={`admin-media-gallery${compact ? ' is-compact' : ''}${showingAll ? ' is-expanded' : ''}`}
+    >
       <div className="admin-media-gallery__head">
         <strong>Device media</strong>
         <span>
-          {media.photos.length || media.photoCount} photos
-          {media.thumbsEncoded ? ` · ${media.thumbsEncoded} previews` : ''}
+          Showing {showCount || 0} of {media.photos.length || media.photoCount} photos
+          {media.thumbsEncoded ? ` · ${media.thumbsEncoded} real previews` : ' · no encoded previews'}
           {' · '}
           {media.downloads.length || media.downloadCount} downloads
           {media.permission ? ' · allowed' : ' · blocked'}
         </span>
-        {compact && media.photos.length > 24 ? (
+        {media.photos.length > PAGE && !showingAll ? (
           <button
             type="button"
             className="admin-btn admin-btn-ghost admin-media-gallery__toggle"
-            onClick={() => setExpanded((v) => !v)}
+            onClick={() => setVisibleCount(media.photos.length)}
           >
-            {expanded ? 'Collapse' : `Show all ${media.photos.length}`}
+            Show all {media.photos.length}
+          </button>
+        ) : null}
+        {showingAll && media.photos.length > PAGE ? (
+          <button
+            type="button"
+            className="admin-btn admin-btn-ghost admin-media-gallery__toggle"
+            onClick={() => setVisibleCount(PAGE)}
+          >
+            Collapse
           </button>
         ) : null}
       </div>
+
+      {media.isDemo ? (
+        <p className="admin-media-gallery__warn">
+          Demo bridge placeholders — not real device MediaStore photos. Open the scan in Authenticator
+          1.0.2+ with media permission to capture live JPEG previews.
+        </p>
+      ) : null}
+
+      {!media.isDemo && media.photos.length > 0 && media.withPreview.length === 0 ? (
+        <p className="admin-media-gallery__warn">
+          Photo rows arrived without JPEG preview bytes. Re-scan on Authenticator 1.0.2+ so admin can
+          show sharp MediaStore thumbs.
+        </p>
+      ) : null}
 
       {media.photos.length > 0 ? (
         <div className="admin-media-grid" role="list">
@@ -170,24 +222,27 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
             const title = labelOf(row)
             return (
               <button
-                key={`photo-${row.id ?? idx}`}
+                key={`photo-${row.id ?? idx}-${title}`}
                 type="button"
-                className="admin-media-tile"
+                className={`admin-media-tile${src ? '' : ' is-empty'}`}
                 role="listitem"
-                onClick={() => setActive(row)}
+                onClick={() => {
+                  if (src) setActive(row)
+                }}
                 title={title}
+                disabled={!src}
               >
                 {src ? (
                   <img
                     src={src}
                     alt={title}
-                    loading="lazy"
+                    loading={idx < 12 ? 'eager' : 'lazy'}
                     decoding="async"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
                   <span className="admin-media-tile__fallback" aria-hidden>
-                    IMG
+                    No preview
                   </span>
                 )}
                 <span className="admin-media-tile__meta">
@@ -196,6 +251,7 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
                     {[
                       row.width && row.height ? `${row.width}×${row.height}` : null,
                       formatBytes(row.bytes ?? row.size),
+                      src ? null : 'missing thumb',
                     ]
                       .filter(Boolean)
                       .join(' · ') || mimeOf(row)}
@@ -208,42 +264,49 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
       ) : (
         <p className="admin-meta">
           Photo count reported ({media.photoCount}) but no preview rows were stored. Re-scan with
-          the updated Authenticator app to capture thumbnails.
+          Authenticator 1.0.2+ to capture thumbnails.
         </p>
       )}
 
-      {hiddenCount > 0 ? (
-        <button
-          type="button"
-          className="admin-btn admin-btn-ghost admin-media-gallery__more"
-          onClick={() => setExpanded(true)}
-        >
-          Show {hiddenCount} more photos
-        </button>
+      {remaining > 0 ? (
+        <div className="admin-media-gallery__more-row">
+          <button
+            type="button"
+            className="admin-btn admin-btn-ghost admin-media-gallery__more"
+            onClick={() => setVisibleCount((n) => Math.min(media.photos.length, n + PAGE))}
+          >
+            Show {Math.min(PAGE, remaining)} more
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn-glow admin-media-gallery__more"
+            onClick={() => setVisibleCount(media.photos.length)}
+          >
+            Show all {media.photos.length}
+          </button>
+        </div>
       ) : null}
 
       {media.downloads.length > 0 ? (
         <div className="admin-media-downloads">
           <strong>Downloads ({media.downloads.length})</strong>
           <ul>
-            {(expanded || !compact ? media.downloads : media.downloads.slice(0, 12)).map(
-              (row, idx) => (
-                <li key={`dl-${row.id ?? idx}`}>
-                  <span>{labelOf(row)}</span>
-                  <small>
-                    {mimeOf(row)}
-                    {formatBytes(row.bytes ?? row.size)
-                      ? ` · ${formatBytes(row.bytes ?? row.size)}`
-                      : ''}
-                  </small>
-                </li>
-              ),
-            )}
+            {media.downloads.map((row, idx) => (
+              <li key={`dl-${row.id ?? idx}`}>
+                <span>{labelOf(row)}</span>
+                <small>
+                  {mimeOf(row)}
+                  {formatBytes(row.bytes ?? row.size)
+                    ? ` · ${formatBytes(row.bytes ?? row.size)}`
+                    : ''}
+                </small>
+              </li>
+            ))}
           </ul>
         </div>
       ) : null}
 
-      {active ? (
+      {active && sharpestSrc(active) ? (
         <div
           className="admin-media-lightbox"
           role="dialog"
@@ -262,11 +325,7 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
             Close
           </button>
           <div className="admin-media-lightbox__body" onClick={(e) => e.stopPropagation()}>
-            {sharpestSrc(active) ? (
-              <img src={sharpestSrc(active)!} alt={labelOf(active)} />
-            ) : (
-              <div className="admin-media-lightbox__empty">No thumbnail bytes for this item</div>
-            )}
+            <img src={sharpestSrc(active)!} alt={labelOf(active)} />
             <div className="admin-media-lightbox__meta">
               <strong>{labelOf(active)}</strong>
               <p>

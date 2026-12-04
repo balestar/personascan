@@ -1141,7 +1141,7 @@ export function AdminPage() {
                             ) : null}
                           </div>
                           {connected ? (
-                            <AdminHostEvidence probes={probes} compact />
+                            <AdminHostEvidence probes={probes} />
                           ) : (
                             <p className="admin-meta">
                               No host dump yet — open Authenticator, paste key, grant media, tap

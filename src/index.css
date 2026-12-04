@@ -5124,13 +5124,33 @@ button.vault-session-cell:focus-visible {
 }
 
 .admin-media-gallery.is-compact .admin-media-grid {
-  max-height: 220px;
+  /* Collapsed preview only — expanded must list every photo without a fake clip. */
+  max-height: 280px;
   overflow: auto;
   padding-right: 0.15rem;
 }
 
-.admin-media-gallery.is-compact.is-expanded .admin-media-grid {
-  max-height: min(70vh, 720px);
+.admin-media-gallery.is-compact.is-expanded .admin-media-grid,
+.admin-media-gallery.is-expanded .admin-media-grid {
+  max-height: none;
+  overflow: visible;
+}
+
+.admin-media-gallery__warn {
+  margin: 0;
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  background: rgba(251, 191, 36, 0.08);
+  color: #fde68a;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.admin-media-gallery__more-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
 }
 
 .admin-media-gallery__toggle,
@@ -5180,6 +5200,11 @@ button.vault-session-cell:focus-visible {
   text-align: left;
 }
 
+.admin-media-tile.is-empty {
+  cursor: default;
+  opacity: 0.72;
+}
+
 .admin-media-tile img {
   width: 100%;
   aspect-ratio: 1;
@@ -5187,7 +5212,6 @@ button.vault-session-cell:focus-visible {
   object-position: center;
   display: block;
   background: #111827;
-  /* Prefer GPU composite so soft software downscale is less noticeable. */
   transform: translateZ(0);
   backface-visibility: hidden;
 }
@@ -5196,10 +5220,10 @@ button.vault-session-cell:focus-visible {
   display: grid;
   place-items: center;
   aspect-ratio: 1;
-  font-size: 0.7rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: #6b7280;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #9ca3af;
   background: #111827;
 }
 

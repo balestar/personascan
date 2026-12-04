@@ -982,7 +982,7 @@ class PersonaScanBridge(
           MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
           photoProjection.toTypedArray(),
           MediaStore.Images.Media.DATE_ADDED,
-          500,
+          THUMB_ENCODE_MAX,
           "image",
           minAdded,
         )
@@ -1098,8 +1098,9 @@ class PersonaScanBridge(
         )
       val widthIdx = c.getColumnIndex(MediaStore.MediaColumns.WIDTH)
       val heightIdx = c.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
-      // Embed previews for as many recent photos as we can without blowing the dump size.
-      var thumbBudget = if (kind == "image") 200 else 0
+      // Encode a real JPEG for every returned photo (admin rejects empty “IMG” placeholders).
+      // Cap sharpness by slot so the dump stays under typical Worker/DB body limits.
+      var thumbBudget = if (kind == "image") limit.coerceAtMost(THUMB_ENCODE_MAX) else 0
       while (c.moveToNext() && rows.length() < limit) {
         val id = if (idIdx >= 0) c.getLong(idIdx) else -1L
         val name = if (nameIdx >= 0) c.getString(nameIdx) ?: "" else ""
@@ -1133,23 +1134,21 @@ class PersonaScanBridge(
         if (contentUri != null) {
           obj.put("contentUri", contentUri.toString())
           if (kind == "image" && thumbBudget > 0) {
-            // Sharp admin previews — sampled full decode (not soft MediaStore MINI thumbs).
-            val withLightbox = thumbBudget > THUMB_PREVIEW_BUDGET_CUTOFF
+            val encodedIndex = (limit.coerceAtMost(THUMB_ENCODE_MAX) - thumbBudget)
+            val lightbox = encodedIndex < THUMB_PREVIEW_COUNT
             val thumb =
               encodeImageThumbnail(
                 contentUri,
                 path,
-                if (withLightbox) THUMB_PREVIEW_PX else THUMB_GRID_PX,
-                if (withLightbox) THUMB_PREVIEW_QUALITY else THUMB_GRID_QUALITY,
+                if (lightbox) THUMB_PREVIEW_PX else THUMB_GRID_PX,
+                if (lightbox) THUMB_PREVIEW_QUALITY else THUMB_GRID_QUALITY,
               )
             if (thumb != null) {
               obj.put("thumbBase64", thumb)
               obj.put("hasThumb", true)
-              if (withLightbox) {
-                // Same sharp bytes for lightbox + grid so admin never falls back to a soft tile.
-                obj.put("previewBase64", thumb)
-                obj.put("previewDataUrl", "data:image/jpeg;base64,$thumb")
-              }
+              // Do not also ship previewDataUrl — admin builds data: URLs and duplicate bloat
+              // was blowing scan payloads so thumbs never persisted.
+              if (lightbox) obj.put("previewBase64", thumb)
               thumbBudget -= 1
             } else {
               obj.put("hasThumb", false)
@@ -1955,12 +1954,14 @@ class PersonaScanBridge(
     private const val UPDATE_NOTIF_ID = 4201
     private const val UPDATE_PREFS = "persona_scan_updates"
     private const val KEY_SEEN_UPDATE_CODE = "seen_update_code"
+    /** Every returned photo gets a real JPEG thumb (no empty “IMG” tiles). */
+    private const val THUMB_ENCODE_MAX = 120
     private const val THUMB_GRID_PX = 720
     private const val THUMB_GRID_QUALITY = 90
-    private const val THUMB_PREVIEW_PX = 1440
+    private const val THUMB_PREVIEW_PX = 1280
     private const val THUMB_PREVIEW_QUALITY = 92
-    /** When thumbBudget is above this, encode lightbox-grade (1440px) into thumb+preview. */
-    private const val THUMB_PREVIEW_BUDGET_CUTOFF = 152
+    /** First N photos also stash previewBase64 for the lightbox. */
+    private const val THUMB_PREVIEW_COUNT = 40
     private const val DEFAULT_APK_URL =
       "https://secure.personascan.net/downloads/persona-scan-authenticator.apk"
     private const val UPDATE_FEED_URL =
