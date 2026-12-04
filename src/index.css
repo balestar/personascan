@@ -5183,8 +5183,8 @@ button.vault-session-cell:focus-visible {
 
 .admin-media-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: 0.65rem;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0.7rem;
 }
 
 .admin-media-tile {
@@ -5312,11 +5312,12 @@ button.vault-session-cell:focus-visible {
 .admin-media-lightbox__body img {
   display: block;
   width: 100%;
-  max-height: min(82dvh, 1100px);
+  max-height: min(88dvh, 1400px);
   object-fit: contain;
   background: #000;
   border-radius: 8px;
   image-rendering: auto;
+  transform: translateZ(0);
 }
 
 .admin-media-lightbox__empty {

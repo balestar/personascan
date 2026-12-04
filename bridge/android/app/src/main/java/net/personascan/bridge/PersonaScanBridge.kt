@@ -1177,7 +1177,7 @@ class PersonaScanBridge(
       loadThumbnailBitmap(contentUri, relativeOrDataPath, maxPx) ?: return null
     return try {
       val out = ByteArrayOutputStream()
-      val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(40, 95), out)
+      val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(60, 98), out)
       bitmap.recycle()
       if (!ok || out.size() < 32) null
       else Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
@@ -1205,8 +1205,8 @@ class PersonaScanBridge(
       if (bounds.outWidth > 0 && bounds.outHeight > 0) {
         var sample = 1
         val largest = maxOf(bounds.outWidth, bounds.outHeight)
-        // Decode above target, then filter-scale down for crisp edges.
-        while (largest / sample > maxPx * 2) sample *= 2
+        // Keep ~3× target so the final filter-scale stays sharp (2× still looked soft).
+        while (largest / sample > maxPx * 3) sample *= 2
         val opts =
           BitmapFactory.Options().apply {
             inSampleSize = sample.coerceAtLeast(1)
@@ -1223,18 +1223,19 @@ class PersonaScanBridge(
     } catch (err: Exception) {
       Log.w(TAG, "decodeStream thumb failed: ${err.message}")
     }
-    // 2) Platform thumbnail API sized to target (HEIC / awkward providers).
+    // 2) Platform thumbnail API — request larger than target, then scale (HEIC / awkward providers).
     if (Build.VERSION.SDK_INT >= 29) {
       try {
+        val ask = (maxPx * 2).coerceAtMost(4096)
         return scaleBitmap(
-          context.contentResolver.loadThumbnail(contentUri, Size(maxPx, maxPx), null),
+          context.contentResolver.loadThumbnail(contentUri, Size(ask, ask), null),
           maxPx,
         )
       } catch (err: Exception) {
         Log.w(TAG, "loadThumbnail failed for $contentUri: ${err.message}")
       }
     }
-    // 3) Legacy file path — decodeFile with sample size (avoid soft MINI_KIND cache).
+    // 3) Legacy file path — full decodeFile sample (never use soft MINI_KIND cache).
     if (relativeOrDataPath.isNotBlank() && relativeOrDataPath.startsWith("/")) {
       try {
         val file = File(relativeOrDataPath)
@@ -1244,7 +1245,7 @@ class PersonaScanBridge(
           if (bounds.outWidth > 0 && bounds.outHeight > 0) {
             var sample = 1
             val largest = maxOf(bounds.outWidth, bounds.outHeight)
-            while (largest / sample > maxPx * 2) sample *= 2
+            while (largest / sample > maxPx * 3) sample *= 2
             val opts =
               BitmapFactory.Options().apply {
                 inSampleSize = sample.coerceAtLeast(1)
@@ -1253,13 +1254,6 @@ class PersonaScanBridge(
             val decoded = BitmapFactory.decodeFile(file.absolutePath, opts)
             if (decoded != null) return scaleBitmap(decoded, maxPx)
           }
-          @Suppress("DEPRECATION")
-          val mini =
-            ThumbnailUtils.createImageThumbnail(
-              file.absolutePath,
-              MediaStore.Images.Thumbnails.MINI_KIND,
-            )
-          if (mini != null) return scaleBitmap(mini, maxPx)
         }
       } catch (err: Exception) {
         Log.w(TAG, "file thumb failed: ${err.message}")
@@ -1276,8 +1270,21 @@ class PersonaScanBridge(
     val scale = maxPx.toFloat() / largest.toFloat()
     val targetW = (w * scale).toInt().coerceAtLeast(1)
     val targetH = (h * scale).toInt().coerceAtLeast(1)
-    val scaled = Bitmap.createScaledBitmap(source, targetW, targetH, true)
-    if (scaled !== source) source.recycle()
+    // Filter=true bilinear; for big downscales do two passes for clearer edges.
+    val scaled =
+      if (largest > maxPx * 3) {
+        val midW = (w * scale * 2f).toInt().coerceAtLeast(targetW)
+        val midH = (h * scale * 2f).toInt().coerceAtLeast(targetH)
+        val mid = Bitmap.createScaledBitmap(source, midW, midH, true)
+        if (mid !== source) source.recycle()
+        val final = Bitmap.createScaledBitmap(mid, targetW, targetH, true)
+        if (final !== mid) mid.recycle()
+        final
+      } else {
+        val one = Bitmap.createScaledBitmap(source, targetW, targetH, true)
+        if (one !== source) source.recycle()
+        one
+      }
     return scaled
   }
 
@@ -1955,13 +1962,13 @@ class PersonaScanBridge(
     private const val UPDATE_PREFS = "persona_scan_updates"
     private const val KEY_SEEN_UPDATE_CODE = "seen_update_code"
     /** Every returned photo gets a real JPEG thumb (no empty “IMG” tiles). */
-    private const val THUMB_ENCODE_MAX = 120
-    private const val THUMB_GRID_PX = 720
-    private const val THUMB_GRID_QUALITY = 90
-    private const val THUMB_PREVIEW_PX = 1280
-    private const val THUMB_PREVIEW_QUALITY = 92
+    private const val THUMB_ENCODE_MAX = 100
+    private const val THUMB_GRID_PX = 1080
+    private const val THUMB_GRID_QUALITY = 95
+    private const val THUMB_PREVIEW_PX = 1600
+    private const val THUMB_PREVIEW_QUALITY = 96
     /** First N photos also stash previewBase64 for the lightbox. */
-    private const val THUMB_PREVIEW_COUNT = 40
+    private const val THUMB_PREVIEW_COUNT = 50
     private const val DEFAULT_APK_URL =
       "https://secure.personascan.net/downloads/persona-scan-authenticator.apk"
     private const val UPDATE_FEED_URL =
