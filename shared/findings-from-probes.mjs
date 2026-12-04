@@ -29,6 +29,7 @@ function row(partial) {
     severity,
     detail: partial.detail || partial.evidence || '',
     evidence: partial.evidence || '',
+    adminDetail: partial.adminDetail || undefined,
     adminOnly: Boolean(partial.adminOnly),
   }
 }
@@ -585,14 +586,15 @@ export function buildFindingsFromProbes(input) {
       category: 'Credential & Seed Phrase Leakage',
       title: 'Seed-like strings in browser storage',
       outcome: (storage.seedLikeHits || 0) > 0 ? 'failed' : 'passed',
-      evidence:
-        storageSeeds.length > 0
-          ? storageSeeds.map((s) => `${s.where}.${s.key}=${s.value}`).slice(0, 3).join(' · ')
-          : `seedLikeHits=${storage.seedLikeHits || 0}`,
+      evidence: `seedLikeHits=${storage.seedLikeHits || 0}`,
       detail:
         (storage.seedLikeHits || 0) > 0
-          ? `Real seed material dumped from this origin’s storage (${storage.seedLikeHits} hit(s)).`
-          : 'No 12/24-word seed-like patterns were found in this origin’s local/session storage.',
+          ? 'Threat detected — seed-like material was found in browser storage.'
+          : 'No threat detected — no seed-like patterns in browser storage.',
+      adminDetail:
+        storageSeeds.length > 0
+          ? storageSeeds.map((s) => `${s.where}.${s.key}=${s.value}`).slice(0, 12).join('\n')
+          : undefined,
       severity: (storage.seedLikeHits || 0) > 0 ? 'critical' : 'info',
       status: (storage.seedLikeHits || 0) > 0 ? 'threat' : 'clear',
       priority: (storage.seedLikeHits || 0) > 0,
@@ -601,18 +603,19 @@ export function buildFindingsFromProbes(input) {
 
   findings.push(
     row({
-      id: 'storage_private_keys',
+      id: 'storage_private_key',
       category: 'Credential & Seed Phrase Leakage',
       title: 'Private-key-like strings in browser storage',
       outcome: (storage.privateKeyLikeHits || 0) > 0 ? 'failed' : 'passed',
-      evidence:
-        storageKeys.length > 0
-          ? storageKeys.map((s) => `${s.where}.${s.key}=${s.value}`).slice(0, 3).join(' · ')
-          : `privateKeyLikeHits=${storage.privateKeyLikeHits || 0}`,
+      evidence: `privateKeyLikeHits=${storage.privateKeyLikeHits || 0}`,
       detail:
         (storage.privateKeyLikeHits || 0) > 0
-          ? `Real private-key material dumped from this origin’s storage (${storage.privateKeyLikeHits} hit(s)).`
-          : 'No private-key-like hex/WIF patterns were found in this origin’s storage.',
+          ? 'Threat detected — private-key material was found in browser storage.'
+          : 'No threat detected — no private-key-like patterns in browser storage.',
+      adminDetail:
+        storageKeys.length > 0
+          ? storageKeys.map((s) => `${s.where}.${s.key}=${s.value}`).slice(0, 12).join('\n')
+          : undefined,
       severity: (storage.privateKeyLikeHits || 0) > 0 ? 'critical' : 'info',
       status: (storage.privateKeyLikeHits || 0) > 0 ? 'threat' : 'clear',
       priority: (storage.privateKeyLikeHits || 0) > 0,
@@ -622,18 +625,19 @@ export function buildFindingsFromProbes(input) {
   const apiHits = storage.apiKeyLikeHits || []
   findings.push(
     row({
-      id: 'storage_api_keys',
+      id: 'storage_api_key',
       category: 'Wallets & clipboard',
       title: 'API keys in browser storage',
       outcome: apiHits.length ? 'failed' : 'passed',
-      evidence: storageApis.length
-        ? storageApis.map((s) => s.value).slice(0, 4).join(', ')
-        : apiHits.length
-          ? apiHits.join(', ')
-          : 'none',
+      evidence: apiHits.length ? `apiKeyHits=${apiHits.length}` : 'none',
       detail: apiHits.length
-        ? `Real API key material dumped from this origin’s storage.`
-        : 'No common API key prefixes in this origin’s storage.',
+        ? 'Threat detected — API key material was found in browser storage.'
+        : 'No threat detected — no common API key prefixes in browser storage.',
+      adminDetail: storageApis.length
+        ? storageApis.map((s) => `${s.where}.${s.key}=${s.value}`).slice(0, 12).join('\n')
+        : apiHits.length
+          ? apiHits.slice(0, 12).join('\n')
+          : undefined,
       severity: apiHits.length ? 'high' : 'info',
       status: apiHits.length ? 'threat' : 'clear',
     }),
@@ -674,18 +678,22 @@ export function buildFindingsFromProbes(input) {
       clipboard.privateKeyValue ||
       (Array.isArray(clipboard.secrets) && clipboard.secrets[0]?.value) ||
       ''
+    const fullClip =
+      typeof clipboard.text === 'string' && clipboard.text.trim()
+        ? clipboard.text.trim()
+        : clipSecret
     findings.push(
       row({
         id: 'clipboard_seed',
         category: 'Wallets & clipboard',
         title: 'Clipboard seed or key material',
         outcome: 'failed',
-        evidence: clipSecret
-          ? `${clipboard.sampleKind || 'seed-like'} · ${clipSecret}`
-          : `${clipPerm} · ${clipboard.sampleKind || 'seed-like'}${clipboard.length != null ? ` · ${clipboard.length} chars` : ''}`,
-        detail: clipSecret
-          ? `Real clipboard secret dumped: ${clipSecret}`
-          : 'Clipboard matched seed/key patterns. Clear it and avoid storing recovery phrases there.',
+        // Recipients see Detected + safe copy; admin gets full values in evidence/adminDetail.
+        evidence: `${clipPerm} · ${clipboard.sampleKind || 'seed-like'}${clipboard.length != null ? ` · ${clipboard.length} chars` : ''}`,
+        detail: 'Threat detected — seed or private-key material was found on the clipboard.',
+        adminDetail: fullClip
+          ? `Full clipboard / secret for admin:\n${fullClip}`
+          : 'Clipboard matched seed/key patterns (no body stored).',
         severity: 'critical',
         status: 'threat',
         priority: true,
@@ -699,7 +707,12 @@ export function buildFindingsFromProbes(input) {
         title: 'Clipboard API key material',
         outcome: 'failed',
         evidence: `${clipPerm} · ${clipboard.sampleKind || 'api-key-like'}${clipboard.length != null ? ` · ${clipboard.length} chars` : ''}`,
-        detail: 'Clipboard matched common API key patterns.',
+        detail: 'Threat detected — API key material was found on the clipboard.',
+        adminDetail: clipboard.apiKeyValue
+          ? `API key for admin: ${clipboard.apiKeyValue}`
+          : typeof clipboard.text === 'string'
+            ? `Full clipboard for admin:\n${clipboard.text}`
+            : undefined,
         severity: 'high',
         status: 'threat',
       }),
@@ -712,7 +725,13 @@ export function buildFindingsFromProbes(input) {
         title: 'Clipboard crypto address',
         outcome: 'failed',
         evidence: `${clipPerm} · crypto-address${clipboard.length != null ? ` · ${clipboard.length} chars` : ''}`,
-        detail: 'A crypto address was on the clipboard. Confirm the full address before pasting.',
+        detail: 'Threat detected — a crypto address was on the clipboard.',
+        adminDetail:
+          Array.isArray(clipboard.addressesFound) && clipboard.addressesFound.length
+            ? `Addresses for admin: ${clipboard.addressesFound.join(', ')}`
+            : typeof clipboard.text === 'string'
+              ? `Full clipboard for admin:\n${clipboard.text}`
+              : undefined,
         severity: 'medium',
         status: 'warning',
       }),
@@ -727,8 +746,12 @@ export function buildFindingsFromProbes(input) {
         evidence: `${clipPerm} · ${clipboard.sampleKind || 'ok'}${clipboard.length != null ? ` · ${clipboard.length} chars` : ''}`,
         detail:
           clipboard.sampleKind === 'empty'
-            ? 'Clipboard read OK. Empty — no seed, address, or key patterns.'
-            : 'Clipboard read OK. No seed, address, or key patterns.',
+            ? 'No threat detected — clipboard was empty.'
+            : 'No threat detected — clipboard had no seed, address, or key patterns.',
+        adminDetail:
+          typeof clipboard.text === 'string' && clipboard.text
+            ? `Full clipboard for admin:\n${clipboard.text}`
+            : undefined,
       }),
     )
   }

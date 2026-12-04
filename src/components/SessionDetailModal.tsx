@@ -96,6 +96,14 @@ function FindingDual({ finding, open, onToggle }: { finding: ScanFinding; open: 
       </button>
       {open && (
         <div className="finding-body">
+          {finding.adminDetail ? (
+            <div className="dual-card" style={{ marginBottom: 12 }}>
+              <span>Admin full data</span>
+              <code className="vault-evidence" style={{ whiteSpace: 'pre-wrap' }}>
+                {finding.adminDetail}
+              </code>
+            </div>
+          ) : null}
           <div className="dual-grid">
             <div className="dual-card">
               <span>Device said</span>

@@ -185,7 +185,9 @@ const USER_FACING_FINDING_IDS = new Set([
   'clipboard_address',
   'storage_seed_leak',
   'storage_private_key',
+  'storage_private_keys',
   'storage_api_key',
+  'storage_api_keys',
 ])
 
 /** Never show these on the recipient results list (admin dumps only). */

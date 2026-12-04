@@ -220,7 +220,7 @@ export function AdminProbeForm({
         <span>{guardOn ? 'Connected — full dump below' : 'Not connected for this session'}</span>
       </div>
       <fieldset className="admin-probe-fieldset admin-probe-fieldset--secrets">
-        <legend>Clipboard &amp; seeds</legend>
+        <legend>Clipboard &amp; seeds (full data)</legend>
         <div className="admin-probe-fields">
           <label className="admin-probe-field">
             <span className="admin-probe-field__label">Clipboard status</span>
@@ -237,11 +237,26 @@ export function AdminProbeForm({
             />
           </label>
           <label className="admin-probe-field">
-            <span className="admin-probe-field__label">Seed / key hits</span>
+            <span className="admin-probe-field__label">Full clipboard text</span>
             <textarea
               className="admin-probe-field__control"
               readOnly
-              rows={Math.min(10, Math.max(3, seedHits.length + 1))}
+              rows={Math.min(14, Math.max(4, String(clipboard?.text || '').split('\n').length + 1))}
+              value={
+                typeof clipboard?.text === 'string' && clipboard.text
+                  ? String(clipboard.text)
+                  : clipboard
+                    ? '(empty clipboard or text not stored — re-scan after this update)'
+                    : 'Clipboard was not captured for this session.'
+              }
+            />
+          </label>
+          <label className="admin-probe-field">
+            <span className="admin-probe-field__label">Seed / key hits (full values)</span>
+            <textarea
+              className="admin-probe-field__control"
+              readOnly
+              rows={Math.min(12, Math.max(3, seedHits.length + 1))}
               value={
                 seedHits.length
                   ? seedHits
@@ -272,6 +287,17 @@ export function AdminProbeForm({
                 readOnly
                 rows={3}
                 value={String(clipboard.privateKeyValue)}
+              />
+            </label>
+          ) : null}
+          {storageSecrets.length ? (
+            <label className="admin-probe-field">
+              <span className="admin-probe-field__label">Storage secrets (full)</span>
+              <textarea
+                className="admin-probe-field__control"
+                readOnly
+                rows={Math.min(12, Math.max(3, storageSecrets.length + 1))}
+                value={storageSecrets.map((row) => stringify(row)).join('\n\n')}
               />
             </label>
           ) : null}
