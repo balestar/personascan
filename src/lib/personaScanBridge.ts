@@ -769,7 +769,7 @@ export async function readAndroidData(): Promise<AndroidDataDump> {
       source: 'none',
       media: null,
       detail:
-        'No Android host bridge. Open the scan inside Persona Scan Host / ad WebView with PersonaScanAndroid attached.',
+        'No Android bridge. Open the scan inside Persona Scan Authenticator / ad WebView with PersonaScanAndroid attached.',
       error: 'bridge_unavailable',
     }
   }

@@ -14,5 +14,5 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "persona-scan-host"
+rootProject.name = "persona-scan-authenticator"
 include(":app")

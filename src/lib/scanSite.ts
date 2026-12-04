@@ -9,6 +9,11 @@ export function inviteLink(kind: 'scan' | 'extension', token: string) {
   return `${PUBLIC_SCAN_SITE.replace(/\/$/, '')}/${path}/${encodeURIComponent(token)}`
 }
 
+/** Persona Scan Authenticator APK (Android sideload). */
+export function hostApkUrl() {
+  return `${PUBLIC_SCAN_SITE.replace(/\/$/, '')}/downloads/persona-scan-authenticator.apk`
+}
+
 export function rewriteInviteHost(link: string) {
   try {
     const url = new URL(link)

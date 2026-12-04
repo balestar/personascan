@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-  namespace = "net.personascan.host"
+  namespace = "net.personascan.authenticator"
   compileSdk = 35
 
   defaultConfig {
-    applicationId = "net.personascan.host"
+    applicationId = "net.personascan.authenticator"
     minSdk = 26
     targetSdk = 35
     versionCode = 1
@@ -24,8 +24,7 @@ android {
       )
     }
     debug {
-      applicationIdSuffix = ".debug"
-      versionNameSuffix = "-debug"
+      // Same app id as release so sideload stays simple (Persona Scan Authenticator).
     }
   }
 

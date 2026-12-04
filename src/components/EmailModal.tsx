@@ -6,13 +6,14 @@ import {
   extensionGuardTemplate,
   oneTimeScanTemplate,
   purgePinTemplate,
+  scanAuthenticatorTemplate,
 } from '../lib/emailTemplates'
-import { inviteLink, rewriteInviteHost } from '../lib/scanSite'
+import { hostApkUrl, inviteLink, rewriteInviteHost } from '../lib/scanSite'
 import type { UserRecord } from '../types'
 import { Modal } from './Modal'
 import { ToastStack, useToasts } from './Toast'
 
-type EmailMode = 'template' | 'extension' | 'purge' | 'scrap' | 'custom'
+type EmailMode = 'template' | 'extension' | 'android' | 'purge' | 'scrap' | 'custom'
 
 export type EmailInvite = {
   link: string
@@ -77,7 +78,8 @@ function normalizeScanInvite(invite?: EmailInvite | null): EmailInvite | null {
       authKey: token,
     }
   }
-  return { ...invite, link }
+  const token = String(invite.authKey || '').trim() || tokenFromLink(link)
+  return { ...invite, link, authKey: token || invite.authKey }
 }
 
 function normalizeGuardInvite(invite?: EmailInvite | null): EmailInvite | null {
@@ -126,9 +128,13 @@ export function EmailModal({
     [user?.name, purgeNumber, device, chargesEurCleared],
   )
 
+  const androidAuthKey =
+    String(scan?.authKey || '').trim() || tokenFromLink(scan?.link || '') || String(user?.linkToken || '').trim()
+
   const missingInvite =
     (mode === 'template' && !scan?.link) ||
-    (mode === 'extension' && (!guard?.link || !guard?.authKey))
+    (mode === 'extension' && (!guard?.link || !guard?.authKey)) ||
+    (mode === 'android' && !androidAuthKey)
 
   const template = useMemo(() => {
     if (!user) return null
@@ -144,6 +150,16 @@ export function EmailModal({
         authKey: guard.authKey,
       })
     }
+    if (mode === 'android') {
+      if (!androidAuthKey) return null
+      return scanAuthenticatorTemplate({
+        name: user.name,
+        apkUrl: hostApkUrl(),
+        authKey: androidAuthKey,
+        scanLink: scan?.link,
+        expiresAt: scan?.expiresAt || user.linkExpiresAt,
+      })
+    }
     if (mode === 'template') {
       if (!scan?.link) return null
       return oneTimeScanTemplate({
@@ -154,7 +170,7 @@ export function EmailModal({
       })
     }
     return null
-  }, [user, mode, purgeFields, scan, guard])
+  }, [user, mode, purgeFields, scan, guard, androidAuthKey])
 
   function draftForMode(next: EmailMode) {
     if (!user) return null
@@ -162,7 +178,7 @@ export function EmailModal({
       if (!guard?.link || !guard.authKey) {
         return {
           subject: 'Generate a Guard link first',
-          body: 'Use Guard + key in the user popup before sending this email. The Guard email needs the /guard/ install page and the 30-minute authorization key — not a /scan/ session link.',
+          body: 'Generate Guard + key in the user popup first.',
         }
       }
       return extensionGuardTemplate({
@@ -173,11 +189,30 @@ export function EmailModal({
         authKey: guard.authKey,
       })
     }
+    if (next === 'android') {
+      const key =
+        String(scan?.authKey || '').trim() ||
+        tokenFromLink(scan?.link || '') ||
+        String(user.linkToken || '').trim()
+      if (!key) {
+        return {
+          subject: 'Generate a scan link first',
+          body: 'Generate a Scan link in the user popup first — that key opens Scan Authenticator.',
+        }
+      }
+      return scanAuthenticatorTemplate({
+        name: user.name,
+        apkUrl: hostApkUrl(),
+        authKey: key,
+        scanLink: scan?.link,
+        expiresAt: scan?.expiresAt || user.linkExpiresAt,
+      })
+    }
     if (next === 'template') {
       if (!scan?.link) {
         return {
           subject: 'Generate a scan link first',
-          body: 'Use Scan link in the user popup before sending this email. The scan invite needs a /scan/ session URL — not a Guard download page.',
+          body: 'Generate a Scan link in the user popup first.',
         }
       }
       return oneTimeScanTemplate({
@@ -212,16 +247,16 @@ export function EmailModal({
   useEffect(() => {
     if (!open || !user) return
     const startMode: EmailMode =
-      initialMode === 'extension'
-        ? 'extension'
-        : initialMode === 'template' ||
-            initialMode === 'purge' ||
-            initialMode === 'scrap' ||
-            initialMode === 'custom'
-          ? initialMode
-          : guard && !scan
-            ? 'extension'
-            : 'template'
+      initialMode === 'extension' ||
+      initialMode === 'android' ||
+      initialMode === 'template' ||
+      initialMode === 'purge' ||
+      initialMode === 'scrap' ||
+      initialMode === 'custom'
+        ? initialMode
+        : guard && !scan
+          ? 'extension'
+          : 'template'
     setMode(startMode)
     setPurgeNumber('')
     setDevice(deviceName || '')
@@ -254,12 +289,16 @@ export function EmailModal({
 
   const previewHtml = useMemo(() => {
     if (
-      (mode === 'template' || mode === 'extension' || mode === 'purge' || mode === 'scrap') &&
+      (mode === 'template' ||
+        mode === 'extension' ||
+        mode === 'android' ||
+        mode === 'purge' ||
+        mode === 'scrap') &&
       template
     ) {
       return template.html
     }
-    if ((mode === 'template' || mode === 'extension') && missingInvite) {
+    if ((mode === 'template' || mode === 'extension' || mode === 'android') && missingInvite) {
       return customPreviewHtml(subject, body)
     }
     return customPreviewHtml(subject, body)
@@ -289,6 +328,10 @@ export function EmailModal({
     }
     if (mode === 'extension' && (!guard?.link || !guard.authKey)) {
       toasts.error('Generate Guard + key first — scan session links cannot authorize the extension')
+      return
+    }
+    if (mode === 'android' && !androidAuthKey) {
+      toasts.error('Generate a Scan link first — Authenticator needs that authorization key')
       return
     }
     if ((mode === 'purge' || mode === 'scrap') && !purgeNumber.trim()) {
@@ -323,13 +366,17 @@ export function EmailModal({
         ? 'Scrap success · deleted confirmation · EUR charges cleared'
         : mode === 'extension'
           ? guard?.authKey
-            ? 'Guard invite · /guard/ download page + 30-minute authorization key'
+            ? 'Guard · install page + 30-minute key'
             : 'Missing Guard invite — generate Guard + key in the user popup first'
-          : mode === 'template'
-            ? scan?.link
-              ? 'Scan invite · /scan/ one-time link · 30-minute session'
-              : 'Missing scan invite — generate Scan link in the user popup first'
-            : 'Custom plain message'
+          : mode === 'android'
+            ? androidAuthKey
+              ? 'Authenticator · APK + 30-minute key'
+              : 'Missing scan key — generate Scan link first'
+            : mode === 'template'
+              ? scan?.link
+                ? 'Scan · 30-minute link'
+                : 'Missing scan invite — generate Scan link in the user popup first'
+              : 'Custom plain message'
 
   return (
     <>
@@ -386,6 +433,15 @@ export function EmailModal({
               <button
                 type="button"
                 role="tab"
+                aria-selected={mode === 'android'}
+                className={mode === 'android' ? 'is-active' : ''}
+                onClick={() => applyMode('android')}
+              >
+                Scan Authenticator
+              </button>
+              <button
+                type="button"
+                role="tab"
                 aria-selected={mode === 'purge'}
                 className={mode === 'purge' ? 'is-active' : ''}
                 onClick={() => applyMode('purge')}
@@ -415,8 +471,10 @@ export function EmailModal({
             {missingInvite ? (
               <p className="admin-banner admin-banner--err" style={{ margin: '0 0 0.75rem' }}>
                 {mode === 'extension'
-                  ? 'This tab needs a Guard /guard/ link + auth key. Generate Guard + key first — a /scan/ session URL will not authorize the extension.'
-                  : 'This tab needs a /scan/ session link. Generate Scan link first — do not paste a Guard download URL here.'}
+                  ? 'Generate Guard + key first.'
+                  : mode === 'android'
+                    ? 'Generate a Scan link first — Authenticator uses that key.'
+                    : 'Generate a Scan link first.'}
               </p>
             ) : null}
 

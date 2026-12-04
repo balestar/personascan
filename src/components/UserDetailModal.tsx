@@ -23,6 +23,7 @@ type Props = {
   ) => void
   onEmailScan: (user: UserRecord) => void
   onEmailGuard: (user: UserRecord) => void
+  onEmailAndroid?: (user: UserRecord) => void
   onDelete: (userId: string) => void
   onOpenScan: (session: ScanSession) => void
   onOpenSession: (session: ScanSession) => void
@@ -65,6 +66,7 @@ export function UserDetailModal({
   onGuardCommand,
   onEmailScan,
   onEmailGuard,
+  onEmailAndroid,
   onDelete,
   onOpenScan,
   onOpenSession,
@@ -198,6 +200,17 @@ export function UserDetailModal({
               >
                 Email Guard
               </button>
+              {onEmailAndroid ? (
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-ghost"
+                  onClick={() => onEmailAndroid(user)}
+                  disabled={loading}
+                  style={{ gridColumn: '1 / -1' }}
+                >
+                  Email Authenticator APK
+                </button>
+              ) : null}
             </div>
           </div>
           <div className="user-popup-action-group">

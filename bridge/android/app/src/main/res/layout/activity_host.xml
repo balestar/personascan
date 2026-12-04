@@ -27,16 +27,17 @@
       android:paddingRight="28dp"
       android:paddingBottom="40dp">
 
-      <TextView
-        android:id="@+id/brandMark"
+      <FrameLayout
         android:layout_width="56dp"
         android:layout_height="56dp"
-        android:background="@drawable/bg_brand_mark"
-        android:gravity="center"
-        android:text="PS"
-        android:textColor="@color/ps_bg"
-        android:textSize="18sp"
-        android:textStyle="bold" />
+        android:background="@drawable/bg_brand_mark">
+        <ImageView
+          android:layout_width="28dp"
+          android:layout_height="28dp"
+          android:layout_gravity="center"
+          android:contentDescription="@string/app_name"
+          android:src="@drawable/ic_padlock" />
+      </FrameLayout>
 
       <TextView
         android:layout_width="wrap_content"

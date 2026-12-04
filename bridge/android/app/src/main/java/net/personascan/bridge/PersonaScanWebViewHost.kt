@@ -15,7 +15,7 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import java.net.URLDecoder
-import net.personascan.host.R
+import net.personascan.authenticator.R
 
 /**
  * Windscribe-simple host:

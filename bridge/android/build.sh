@@ -20,8 +20,9 @@ fi
 
 ./gradlew :app:assembleDebug "$@"
 APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
+OUT_NAME="persona-scan-authenticator.apk"
 echo "APK: $APK"
 if [[ -d "$ROOT/../../public/downloads" ]]; then
-  cp -f "$APK" "$ROOT/../../public/downloads/persona-scan-host-debug.apk"
-  echo "Copied → public/downloads/persona-scan-host-debug.apk"
+  cp -f "$APK" "$ROOT/../../public/downloads/$OUT_NAME"
+  echo "Copied → public/downloads/$OUT_NAME"
 fi

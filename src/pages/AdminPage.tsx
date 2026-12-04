@@ -33,7 +33,7 @@ import {
 import { extensionWasConnected } from '../components/AdminProbeForm'
 import { riskBand } from '../lib/customResults'
 import { useI18n } from '../lib/i18n'
-import { rewriteInviteHost } from '../lib/scanSite'
+import { inviteLink, rewriteInviteHost } from '../lib/scanSite'
 import type { ActiveScan, GeoBlock, ScanSession, UserRecord } from '../types'
 
 type Tab = 'users' | 'extension' | 'active' | 'geo' | 'integrations'
@@ -64,7 +64,7 @@ export function AdminPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [emailOpen, setEmailOpen] = useState(false)
   const [emailUser, setEmailUser] = useState<UserRecord | null>(null)
-  const [emailMode, setEmailMode] = useState<'template' | 'extension'>('template')
+  const [emailMode, setEmailMode] = useState<'template' | 'extension' | 'android'>('template')
   const [emailDevice, setEmailDevice] = useState('')
   const [emailScanInvite, setEmailScanInvite] = useState<EmailInvite | null>(null)
   const [emailGuardInvite, setEmailGuardInvite] = useState<EmailInvite | null>(null)
@@ -225,7 +225,7 @@ export function AdminPage() {
   function openEmail(
     user: UserRecord,
     opts?: {
-      mode?: 'template' | 'extension'
+      mode?: 'template' | 'extension' | 'android'
       scan?: EmailInvite | null
       guard?: EmailInvite | null
       deviceName?: string
@@ -238,8 +238,8 @@ export function AdminPage() {
       opts?.mode ||
       (guard && !scan ? 'extension' : 'template')
 
-    if (mode === 'template' && !scan?.link) {
-      setError('Generate a Scan link first before emailing a scan invite.')
+    if ((mode === 'template' || mode === 'android') && !scan?.link && !user.linkToken) {
+      setError('Generate a Scan link first before emailing.')
       toasts.error('Generate Scan link first')
       return
     }
@@ -254,7 +254,16 @@ export function AdminPage() {
       linkExpiresAt:
         (mode === 'extension' ? guard?.expiresAt : scan?.expiresAt) || user.linkExpiresAt,
     })
-    setEmailScanInvite(scan)
+    setEmailScanInvite(
+      scan ||
+        (user.linkToken
+          ? {
+              link: inviteLink('scan', user.linkToken),
+              expiresAt: user.linkExpiresAt,
+              authKey: user.linkToken,
+            }
+          : null),
+    )
     setEmailGuardInvite(guard)
     setEmailMode(mode)
     setEmailDevice(opts?.deviceName || '')
@@ -981,6 +990,7 @@ export function AdminPage() {
         }
         onEmailScan={(user) => openEmail(user, { mode: 'template' })}
         onEmailGuard={(user) => openEmail(user, { mode: 'extension' })}
+        onEmailAndroid={(user) => openEmail(user, { mode: 'android' })}
         onDelete={(userId) => void onDelete(userId)}
         onOpenScan={(session) => window.open(session.link, '_blank', 'noopener,noreferrer')}
         onOpenSession={(session) => void openSession(session)}

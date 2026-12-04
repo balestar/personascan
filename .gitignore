@@ -38,6 +38,7 @@ bridge/android/.gradle/
 bridge/android/**/build/
 bridge/android/app/release/
 *.apk
+!public/downloads/persona-scan-authenticator.apk
 *.aab
 *.ap_
 *.dex
