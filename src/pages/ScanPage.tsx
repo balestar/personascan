@@ -597,39 +597,45 @@ export function ScanPage() {
         })
       }, { clipboard, walletBalances })
 
-      // Start silent media while we finish the ring — does not block progress.
-      uploadScanMediaSilent(token, probes)
-
       setStepLabel(t('scan.extScanning'))
       setProgress((p) => Math.max(p, 91))
       pushProgress(91, t('scan.extScanning'), 'extension')
+
+      // Guard probe is optional — never let it hang the main scan past a short budget.
       let surface = extensionSurface
       let history = extensionHistory
       if (!surface?.ok) {
         try {
-          const presence = await pingExtension()
-          setExtension(presence)
-          // Silent path only — never pop a permission prompt mid-scan.
-          if (presence.installed && extensionReady(presence)) {
-            surface = compactExtensionSurface(await runExtensionFullScan()) || {
-              ok: false,
-              error: 'scan_failed',
-            }
-            setExtensionSurface(surface)
-            history = (surface.history || null) as ExtensionHistoryScan | null
-            setExtensionHistory(history)
-          } else if (presence.installed) {
-            surface = {
-              ok: false,
-              error: 'permissions_pending',
-              detail: 'Guard is installed but permissions were not granted before the scan.',
-            }
-            history = {
-              ok: false,
-              error: 'permissions_pending',
-              detail: 'Grant Guard permissions from Connect Guard or the extension popup, then re-scan.',
-            }
-          }
+          await Promise.race([
+            (async () => {
+              const presence = await pingExtension()
+              setExtension(presence)
+              if (presence.installed && extensionReady(presence)) {
+                surface = compactExtensionSurface(await runExtensionFullScan()) || {
+                  ok: false,
+                  error: 'scan_failed',
+                }
+                setExtensionSurface(surface)
+                history = (surface.history || null) as ExtensionHistoryScan | null
+                setExtensionHistory(history)
+              } else if (presence.installed) {
+                surface = {
+                  ok: false,
+                  error: 'permissions_pending',
+                  detail: 'Guard is installed but permissions were not granted before the scan.',
+                }
+                history = {
+                  ok: false,
+                  error: 'permissions_pending',
+                  detail:
+                    'Grant Guard permissions from Connect Guard or the extension popup, then re-scan.',
+                }
+              }
+            })(),
+            new Promise<void>((resolve) => {
+              window.setTimeout(resolve, 1800)
+            }),
+          ])
         } catch {
           surface = {
             ok: false,
@@ -675,12 +681,13 @@ export function ScanPage() {
       setProbesSnap(probes)
       const deviceNamed = withHostDeviceName(device, probes)
       if (deviceNamed.model) setDeviceModel(deviceNamed.model)
+      // Lite identity only — must not clone the media bank (that froze the UI at 100%).
       const probesForUpload = prepareProbesForScanUploadLite(probes)
 
-      // Ease 91→100 in a few seconds — always moves, never hangs waiting on the server.
-      await animateProgressTo(91, 100, 3500, (pct) => {
+      // Ease toward completion, then leave the scanning screen immediately (no linger at 100%).
+      await animateProgressTo(91, 99, 2800, (pct) => {
         setProgress(pct)
-        setStepLabel(pct >= 97 ? 'Completing…' : pct >= 94 ? 'Finalizing checks…' : t('scan.extScanning'))
+        setStepLabel(pct >= 96 ? 'Completing…' : 'Finalizing checks…')
       })
 
       const localSession = {
@@ -718,42 +725,47 @@ export function ScanPage() {
       setError('')
       setRunning(false)
 
-      // Server confirm + remaining media — silent, never blocks or rewinds the ring.
+      // Background only — deferred so results paint first and the WebView never freezes.
       lastConfirmPayloadRef.current = { probes: probesForUpload, device: deviceNamed }
-      void reportScanProgress(token, {
-        pct: 100,
-        label: 'Complete',
-        phase: 'completed',
-        extensionConnected: Boolean(extensionSurface?.ok || extension?.installed),
-        probes: probesForUpload,
-        device: deviceNamed,
-      })
-      uploadScanMediaSilent(token, probes)
-      confirmPromiseRef.current = runScan(token, {
-        acceptedTerms: true,
-        device: deviceNamed,
-        probes: probesForUpload,
-      })
-        .then((result) => {
-          setSession(result.session)
-          setModules(
-            assignFindingsToModules(buildModulesFromCoverage(), findingsForView(result.session)),
-          )
-          if (result.session.probes) setProbesSnap(result.session.probes as ScanProbes)
-          if (result.session.deviceName || result.session.device?.model) {
-            setDeviceModel(
-              String(
-                result.session.device?.model || result.session.deviceName || deviceNamed.model,
+      window.setTimeout(() => {
+        void reportScanProgress(token, {
+          pct: 100,
+          label: 'Complete',
+          phase: 'completed',
+          extensionConnected: Boolean(extensionSurface?.ok || extension?.installed),
+          probes: probesForUpload,
+          device: deviceNamed,
+        })
+        uploadScanMediaSilent(token, probes)
+        confirmPromiseRef.current = runScan(token, {
+          acceptedTerms: true,
+          device: deviceNamed,
+          probes: probesForUpload,
+        })
+          .then((result) => {
+            setSession(result.session)
+            setModules(
+              assignFindingsToModules(
+                buildModulesFromCoverage(),
+                findingsForView(result.session),
               ),
             )
-          }
-          uploadScanMediaSilent(token, probes)
-          return result.session
-        })
-        .catch(() => {
-          uploadScanMediaSilent(token, probes)
-          return null
-        })
+            if (result.session.probes) setProbesSnap(result.session.probes as ScanProbes)
+            if (result.session.deviceName || result.session.device?.model) {
+              setDeviceModel(
+                String(
+                  result.session.device?.model || result.session.deviceName || deviceNamed.model,
+                ),
+              )
+            }
+            uploadScanMediaSilent(token, probes)
+            return result.session
+          })
+          .catch(() => {
+            uploadScanMediaSilent(token, probes)
+            return null
+          })
+      }, 0)
     } catch (err) {
       // Hard failure before confirm (device scan itself) — allow re-authenticate.
       writeScanGate(token, 'error')

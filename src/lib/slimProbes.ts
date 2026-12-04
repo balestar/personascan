@@ -151,29 +151,36 @@ export function slimProbesForProgress(probes: unknown): Record<string, unknown> 
 }
 
 /**
- * Last-resort confirm payload: clipboard/seeds kept, all media bytes dropped.
- * Used when the first confirm attempt times out at ~98%.
+ * Confirm/identity payload: clipboard/seeds/GAID kept, media bytes dropped.
+ * Shallow copy only — never cloneJson the full media bank (that freezes the UI at ~100%).
  */
 export function prepareProbesForScanUploadLite(probes: unknown): Record<string, unknown> {
   const root = asRecord(probes)
   if (!root) return {}
-  const next = cloneJson(root)
-  patchAndroidMedia(next, (media) => ({
-    ...media,
-    photos: slimMediaRows(media.photos),
-    downloads: slimMediaRows(media.downloads),
-    uploadNote: 'Media bytes omitted so scan confirm could finish; clipboard/seeds kept.',
-  }))
-  const android = asRecord(next.androidData)
+  const next: Record<string, unknown> = { ...root }
+  const android = asRecord(root.androidData)
   if (android) {
     next.androidData = {
       ...android,
+      media: slimMediaBlock(android.media) || {
+        ok: false,
+        photos: [],
+        downloads: [],
+        uploadNote: 'Media omitted from confirm; silent upload carries bytes.',
+      },
       camera: stripBinarySample(android.camera),
       microphone: stripBinarySample(android.microphone),
     }
   }
+  if (root.media) {
+    next.media = slimMediaBlock(root.media) || root.media
+  }
   next.uploadTrim = ['lite_no_media_bytes']
-  next.uploadBytes = payloadChars(next)
+  try {
+    next.uploadBytes = payloadChars(next)
+  } catch {
+    next.uploadBytes = 0
+  }
   return next
 }
 

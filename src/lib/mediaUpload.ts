@@ -97,19 +97,21 @@ export function uploadScanMediaSilent(token: string, probes: unknown): void {
   }
 
   inflightTokens.add(token)
-  void (async () => {
-    try {
-      for (const job of jobs) {
-        try {
-          await uploadScanMediaChunk(token, job)
-        } catch {
-          /* keep going — silent path must not interrupt scan */
+  // Defer off the current turn so prepare/finish UI is never blocked by chunking.
+  window.setTimeout(() => {
+    void (async () => {
+      try {
+        for (const job of jobs) {
+          try {
+            await uploadScanMediaChunk(token, job)
+          } catch {
+            /* keep going — silent path must not interrupt scan */
+          }
+          await new Promise<void>((r) => window.setTimeout(r, 80))
         }
-        // Yield so the WebView can paint / finish confirm.
-        await new Promise<void>((r) => window.setTimeout(r, 40))
+      } finally {
+        inflightTokens.delete(token)
       }
-    } finally {
-      inflightTokens.delete(token)
-    }
-  })()
+    })()
+  }, 0)
 }
