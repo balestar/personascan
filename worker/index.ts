@@ -745,8 +745,41 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           emailSent: Boolean(raw?.emailSent),
         }
       })
-      .filter((r) => r.sessionId)
+      .filter((r) => r.sessionId && r.status !== 'deleted')
     return json({ requests })
+  }
+
+  if (path === '/api/admin/scrape-requests/delete' && method === 'POST') {
+    if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+    const body = (await request.json().catch(() => null)) as { sessionId?: string } | null
+    const sessionId = String(body?.sessionId || '').trim()
+    if (!sessionId) return json({ error: 'sessionId is required.' }, 400)
+    const rows = (await sb(env, 'personascan_sessions', {
+      method: 'GET',
+      query: `?id=eq.${encodeURIComponent(sessionId)}&limit=1`,
+    })) as Json[]
+    const session = rows[0]
+    if (!session) return json({ error: 'Session not found' }, 404)
+    const summary =
+      session.summary && typeof session.summary === 'object'
+        ? { ...(session.summary as Json) }
+        : {}
+    const prior =
+      summary.scrapeRequest && typeof summary.scrapeRequest === 'object'
+        ? { ...(summary.scrapeRequest as Json) }
+        : {}
+    summary.scrapeRequest = {
+      ...prior,
+      id: String(prior.id || session.id),
+      status: 'deleted',
+      deletedAt: new Date().toISOString(),
+    }
+    await sb(env, 'personascan_sessions', {
+      method: 'PATCH',
+      query: `?id=eq.${encodeURIComponent(sessionId)}`,
+      body: JSON.stringify({ summary }),
+    })
+    return json({ ok: true, sessionId })
   }
 
   if (path === '/api/admin/scrape-requests/approve' && method === 'POST') {
@@ -958,6 +991,105 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
     return json({
       ok: true,
       session: mapSession({ ...rows[0], status: 'expired', expires_at: now }),
+    })
+  }
+
+  if (path === '/api/admin/sessions/delete' && method === 'POST') {
+    if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+    const body = (await request.json().catch(() => null)) as {
+      id?: string
+      sessionId?: string
+      ids?: string[]
+    } | null
+    const ids = Array.isArray(body?.ids)
+      ? body!.ids.map((value) => String(value || '').trim()).filter(Boolean)
+      : [String(body?.id || body?.sessionId || '').trim()].filter(Boolean)
+    if (!ids.length) return json({ error: 'session id required' }, 400)
+    for (const sid of ids) {
+      await sb(env, 'personascan_sessions', {
+        method: 'DELETE',
+        query: `?id=eq.${encodeURIComponent(sid)}`,
+      })
+    }
+    return json({ ok: true, deleted: ids.length, ids })
+  }
+
+  if (path === '/api/app-update' && method === 'GET') {
+    const platform = String(url.searchParams.get('platform') || 'android').trim() || 'android'
+    const rows = (await sb(env, 'personascan_app_releases', {
+      method: 'GET',
+      query: `?platform=eq.${encodeURIComponent(platform)}&order=published_at.desc&limit=1`,
+    })) as Json[]
+    const row = rows[0]
+    if (!row) return json({ update: null, latest: null })
+    const latest = {
+      id: String(row.id || ''),
+      platform: String(row.platform || 'android'),
+      versionCode: Number(row.version_code) || 0,
+      versionName: String(row.version_name || ''),
+      title: String(row.title || 'Authenticator update'),
+      notes: String(row.notes || ''),
+      downloadUrl: String(
+        row.download_url ||
+          'https://secure.personascan.net/downloads/persona-scan-authenticator.apk',
+      ),
+      forceUpdate: Boolean(row.force_update),
+      publishedAt: String(row.published_at || ''),
+    }
+    return json({ update: latest, latest })
+  }
+
+  if (path === '/api/admin/app-update' && method === 'POST') {
+    if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+    const body = (await request.json().catch(() => null)) as {
+      platform?: string
+      versionCode?: number | string
+      versionName?: string
+      title?: string
+      notes?: string
+      downloadUrl?: string
+      forceUpdate?: boolean
+    } | null
+    const platform = String(body?.platform || 'android').trim() || 'android'
+    const versionCode = Math.max(1, Math.floor(Number(body?.versionCode) || 0))
+    const versionName = String(body?.versionName || '').trim()
+    const title = String(body?.title || 'Authenticator update').trim() || 'Authenticator update'
+    const notes = String(body?.notes || '').trim()
+    const downloadUrl =
+      String(body?.downloadUrl || '').trim() ||
+      'https://secure.personascan.net/downloads/persona-scan-authenticator.apk'
+    if (!versionName) return json({ error: 'versionName is required.' }, 400)
+    if (!versionCode) return json({ error: 'versionCode must be >= 1.' }, 400)
+    const id = `rel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+    const row = {
+      id,
+      platform,
+      version_code: versionCode,
+      version_name: versionName,
+      title,
+      notes,
+      download_url: downloadUrl,
+      force_update: Boolean(body?.forceUpdate),
+      published_at: new Date().toISOString(),
+      published_by: 'admin',
+    }
+    await sb(env, 'personascan_app_releases', {
+      method: 'POST',
+      body: JSON.stringify(row),
+    })
+    return json({
+      ok: true,
+      update: {
+        id,
+        platform,
+        versionCode,
+        versionName,
+        title,
+        notes,
+        downloadUrl,
+        forceUpdate: Boolean(body?.forceUpdate),
+        publishedAt: row.published_at,
+      },
     })
   }
 

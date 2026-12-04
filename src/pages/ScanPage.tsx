@@ -246,6 +246,13 @@ export function ScanPage() {
           .replace('{source}', snap.source)
           .replace('{packages}', String(snap.packages.length)),
       )
+      const native = getNativeBridge()
+      const check = native?.bridge.checkForAppUpdate
+      if (typeof check === 'function') {
+        void Promise.resolve(check.call(native.bridge)).catch(() => {
+          /* ignore update probe errors */
+        })
+      }
     })
   }, [token, t])
 

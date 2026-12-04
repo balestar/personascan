@@ -18,6 +18,7 @@ export type AdminMediaRow = {
   /** JPEG/PNG base64 without data: prefix, or full data URL */
   thumbBase64?: string
   thumbnail?: string
+  previewBase64?: string
   previewDataUrl?: string
   hasThumb?: boolean
   kind?: string
@@ -72,6 +73,7 @@ function normalizeRow(raw: unknown): AdminMediaRow | null {
     addedAt: typeof row.addedAt === 'number' ? row.addedAt : undefined,
     thumbBase64: typeof row.thumbBase64 === 'string' ? row.thumbBase64 : undefined,
     thumbnail: typeof row.thumbnail === 'string' ? row.thumbnail : undefined,
+    previewBase64: typeof row.previewBase64 === 'string' ? row.previewBase64 : undefined,
     previewDataUrl: typeof row.previewDataUrl === 'string' ? row.previewDataUrl : undefined,
     hasThumb: typeof row.hasThumb === 'boolean' ? row.hasThumb : undefined,
     kind: typeof row.kind === 'string' ? row.kind : undefined,
@@ -86,11 +88,24 @@ function mimeOf(row: AdminMediaRow) {
   return row.mimeType || row.mime || 'image/jpeg'
 }
 
-function thumbSrc(row: AdminMediaRow): string | null {
-  const raw = row.previewDataUrl || row.thumbnail || row.thumbBase64
+function asDataUrl(raw: string | undefined, mime = 'image/jpeg'): string | null {
   if (!raw) return null
   if (raw.startsWith('data:')) return raw
-  return `data:${mimeOf(row)};base64,${raw}`
+  return `data:${mime};base64,${raw}`
+}
+
+function thumbSrc(row: AdminMediaRow): string | null {
+  return (
+    asDataUrl(row.previewDataUrl) ||
+    asDataUrl(row.previewBase64) ||
+    asDataUrl(row.thumbnail) ||
+    asDataUrl(row.thumbBase64)
+  )
+}
+
+function gridThumbSrc(row: AdminMediaRow): string | null {
+  // Grid uses the compact thumb; lightbox uses thumbSrc (preview first).
+  return asDataUrl(row.thumbBase64, mimeOf(row)) || thumbSrc(row)
 }
 
 function formatBytes(n?: number) {
@@ -155,7 +170,7 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
       {media.photos.length > 0 ? (
         <div className="admin-media-grid" role="list">
           {visiblePhotos.map((row, idx) => {
-            const src = thumbSrc(row)
+            const src = gridThumbSrc(row)
             const title = labelOf(row)
             return (
               <button
@@ -167,7 +182,7 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
                 title={title}
               >
                 {src ? (
-                  <img src={src} alt={title} loading="lazy" />
+                  <img src={src} alt={title} loading="lazy" decoding="async" />
                 ) : (
                   <span className="admin-media-tile__fallback" aria-hidden>
                     IMG

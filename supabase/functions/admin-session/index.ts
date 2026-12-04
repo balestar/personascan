@@ -118,9 +118,24 @@ Deno.serve(async (req: Request) => {
       action?: string
       id?: string
       sessionId?: string
+      ids?: string[]
+      userId?: string
     } | null
     const action = String(body?.action || "")
     const id = String(body?.id || body?.sessionId || sessionId || "").trim()
+
+    if (action === "delete" || action === "delete_many") {
+      const ids = Array.isArray(body?.ids)
+        ? body!.ids.map((value) => String(value || "").trim()).filter(Boolean)
+        : id
+          ? [id]
+          : []
+      if (!ids.length) return json({ error: "session id required" }, 400)
+      const { error } = await sb.from("personascan_sessions").delete().in("id", ids)
+      if (error) return json({ error: error.message }, 500)
+      return json({ ok: true, deleted: ids.length, ids })
+    }
+
     if (!id) return json({ error: "session id required" }, 400)
 
     if (action === "cancel" || action === "expire" || action === "terminate") {

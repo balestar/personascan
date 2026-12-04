@@ -3944,10 +3944,23 @@ button.vault-session-cell:focus-visible {
   color: var(--admin-ink);
 }
 
+.admin-form label.admin-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.65rem;
+  font-weight: 550;
+}
+
+.admin-form label.admin-check input {
+  width: auto;
+}
+
 .admin-login-form input,
 .admin-login-form select,
 .admin-form input,
 .admin-form select,
+.admin-form textarea,
 .admin-shell input,
 .admin-shell select,
 .admin-shell textarea {
@@ -5086,7 +5099,7 @@ button.vault-session-cell:focus-visible {
 
 .admin-media-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
   gap: 0.55rem;
 }
 
@@ -5109,6 +5122,7 @@ button.vault-session-cell:focus-visible {
   object-fit: cover;
   display: block;
   background: #111827;
+  image-rendering: auto;
 }
 
 .admin-media-tile__fallback {

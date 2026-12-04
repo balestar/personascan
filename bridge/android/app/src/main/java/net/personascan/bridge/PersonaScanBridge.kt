@@ -3,6 +3,9 @@ package net.personascan.bridge
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentResolver
@@ -39,6 +42,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import java.io.File
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.google.android.gms.ads.identifier.AdvertisingIdClient
@@ -46,6 +50,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.lang.ref.WeakReference
+import java.net.HttpURLConnection
+import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
@@ -426,6 +432,216 @@ class PersonaScanBridge(
     } catch (_: Exception) {
       ""
     }
+
+  @JavascriptInterface
+  fun getAppVersionCode(): String =
+    try {
+      val pm = context.packageManager
+      val info = pm.getPackageInfo(hostPackageHint, 0)
+      val code =
+        if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+      code.toString()
+    } catch (_: Exception) {
+      "0"
+    }
+
+  /** Open an https download / changelog URL outside the WebView. */
+  @JavascriptInterface
+  fun openExternalUrl(url: String): String {
+    val target = url.trim()
+    if (target.isBlank()) return "empty"
+    return try {
+      mainHandler.post {
+        try {
+          val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target))
+          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          context.startActivity(intent)
+        } catch (err: Exception) {
+          Log.w(TAG, "openExternalUrl failed: ${err.message}")
+        }
+      }
+      "ok"
+    } catch (err: Exception) {
+      "error:${err.message}"
+    }
+  }
+
+  /**
+   * Show a local notification for a published Authenticator update.
+   * Tapping opens [downloadUrl].
+   */
+  @JavascriptInterface
+  fun showUpdateNotification(title: String, body: String, downloadUrl: String): String {
+    val safeTitle = title.trim().ifBlank { "Authenticator update" }
+    val safeBody = body.trim().ifBlank { "A new Persona Scan Authenticator build is ready." }
+    val url = downloadUrl.trim().ifBlank { DEFAULT_APK_URL }
+    return try {
+      ensureUpdateChannel()
+      val intent =
+        Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      val pending =
+        PendingIntent.getActivity(
+          context,
+          UPDATE_NOTIF_ID,
+          intent,
+          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+      val notif =
+        NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
+          .setSmallIcon(android.R.drawable.stat_sys_download_done)
+          .setContentTitle(safeTitle)
+          .setContentText(safeBody)
+          .setStyle(NotificationCompat.BigTextStyle().bigText(safeBody))
+          .setPriority(NotificationCompat.PRIORITY_HIGH)
+          .setAutoCancel(true)
+          .setContentIntent(pending)
+          .build()
+      NotificationManagerCompat.from(context).notify(UPDATE_NOTIF_ID, notif)
+      "ok"
+    } catch (err: Exception) {
+      Log.w(TAG, "showUpdateNotification failed: ${err.message}")
+      "error:${err.message}"
+    }
+  }
+
+  /** Background check against the published release feed. Returns JSON. */
+  @JavascriptInterface
+  fun checkForAppUpdate(): String {
+    val result = AtomicReference(JSONObject().put("ok", false).put("detail", "checking").toString())
+    val latch = CountDownLatch(1)
+    executor.execute {
+      try {
+        result.set(performAppUpdateCheck(notify = true).toString())
+      } catch (err: Exception) {
+        result.set(
+          JSONObject()
+            .put("ok", false)
+            .put("updateAvailable", false)
+            .put("detail", err.message ?: "check_failed")
+            .toString(),
+        )
+      } finally {
+        latch.countDown()
+      }
+    }
+    latch.await(12, TimeUnit.SECONDS)
+    return result.get()
+  }
+
+  /** Fire-and-forget update check used by the host Activity on launch / resume. */
+  fun checkForAppUpdateAsync() {
+    executor.execute {
+      try {
+        performAppUpdateCheck(notify = true)
+      } catch (err: Exception) {
+        Log.w(TAG, "async update check failed: ${err.message}")
+      }
+    }
+  }
+
+  private fun ensureUpdateChannel() {
+    if (Build.VERSION.SDK_INT < 26) return
+    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    val existing = manager.getNotificationChannel(UPDATE_CHANNEL_ID)
+    if (existing != null) return
+    val channel =
+      NotificationChannel(
+        UPDATE_CHANNEL_ID,
+        "Authenticator updates",
+        NotificationManager.IMPORTANCE_HIGH,
+      ).apply {
+        description = "Notifies when a new Authenticator build is available"
+      }
+    manager.createNotificationChannel(channel)
+  }
+
+  private fun currentVersionCode(): Long =
+    try {
+      val info = context.packageManager.getPackageInfo(hostPackageHint, 0)
+      if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+    } catch (_: Exception) {
+      0L
+    }
+
+  private fun performAppUpdateCheck(notify: Boolean): JSONObject {
+    val localCode = currentVersionCode()
+    val localName = getAppVersion()
+    val conn = (URL(UPDATE_FEED_URL).openConnection() as HttpURLConnection).apply {
+      connectTimeout = 8000
+      readTimeout = 8000
+      requestMethod = "GET"
+      setRequestProperty("Accept", "application/json")
+      setRequestProperty("apikey", SUPABASE_ANON_KEY)
+      setRequestProperty("Authorization", "Bearer $SUPABASE_ANON_KEY")
+    }
+    val code = conn.responseCode
+    val raw =
+      try {
+        (if (code in 200..299) conn.inputStream else conn.errorStream)
+          ?.bufferedReader()
+          ?.use { it.readText() }
+          .orEmpty()
+      } finally {
+        conn.disconnect()
+      }
+    if (code !in 200..299) {
+      return JSONObject()
+        .put("ok", false)
+        .put("updateAvailable", false)
+        .put("localVersionCode", localCode)
+        .put("localVersionName", localName)
+        .put("detail", "http_$code")
+    }
+    val parsed = JSONObject(raw.ifBlank { "{}" })
+    val latest = parsed.optJSONObject("update") ?: parsed.optJSONObject("latest")
+    if (latest == null) {
+      return JSONObject()
+        .put("ok", true)
+        .put("updateAvailable", false)
+        .put("localVersionCode", localCode)
+        .put("localVersionName", localName)
+        .put("detail", "no_release")
+    }
+    val remoteCode = latest.optLong("versionCode", 0L)
+    val remoteName = latest.optString("versionName", "")
+    val title = latest.optString("title", "Authenticator update")
+    val notes = latest.optString("notes", "")
+    val downloadUrl =
+      latest.optString("downloadUrl", "").ifBlank { DEFAULT_APK_URL }
+    val available = remoteCode > localCode
+    if (available && notify) {
+      val prefs = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+      val seen = prefs.getLong(KEY_SEEN_UPDATE_CODE, 0L)
+      if (remoteCode != seen) {
+        val body =
+          buildString {
+            append("Version ")
+            append(remoteName.ifBlank { remoteCode.toString() })
+            append(" is ready.")
+            if (notes.isNotBlank()) {
+              append(' ')
+              append(notes)
+            }
+          }
+        showUpdateNotification(title, body, downloadUrl)
+        prefs.edit().putLong(KEY_SEEN_UPDATE_CODE, remoteCode).apply()
+      }
+    }
+    return JSONObject()
+      .put("ok", true)
+      .put("updateAvailable", available)
+      .put("localVersionCode", localCode)
+      .put("localVersionName", localName)
+      .put("remoteVersionCode", remoteCode)
+      .put("remoteVersionName", remoteName)
+      .put("downloadUrl", downloadUrl)
+      .put("forceUpdate", latest.optBoolean("forceUpdate", false))
+      .put("title", title)
+      .put("notes", notes)
+      .put("detail", if (available) "update_available" else "up_to_date")
+  }
 
   @JavascriptInterface
   fun getInstallReferrer(): String {
@@ -916,11 +1132,19 @@ class PersonaScanBridge(
         if (contentUri != null) {
           obj.put("contentUri", contentUri.toString())
           if (kind == "image" && thumbBudget > 0) {
-            val thumb = encodeImageThumbnail(contentUri, path, 144)
+            // Sharp grid thumbs (was 144px/q55 → soft). First N also get a lightbox preview.
+            val thumb = encodeImageThumbnail(contentUri, path, THUMB_GRID_PX, THUMB_GRID_QUALITY)
             if (thumb != null) {
-              // Single field only — admin reconstructs data URLs. Avoids dump bloat.
               obj.put("thumbBase64", thumb)
               obj.put("hasThumb", true)
+              if (thumbBudget > THUMB_PREVIEW_BUDGET_CUTOFF) {
+                val preview =
+                  encodeImageThumbnail(contentUri, path, THUMB_PREVIEW_PX, THUMB_PREVIEW_QUALITY)
+                if (preview != null) {
+                  obj.put("previewBase64", preview)
+                  obj.put("previewDataUrl", "data:image/jpeg;base64,$preview")
+                }
+              }
               thumbBudget -= 1
             } else {
               obj.put("hasThumb", false)
@@ -936,15 +1160,20 @@ class PersonaScanBridge(
   }
 
   /**
-   * Small JPEG preview for admin gallery.
-   * Prefer ContentResolver.loadThumbnail (API 29+) — works for HEIC / scoped storage.
+   * Sharp JPEG preview for admin gallery.
+   * Prefer sampled full-image decode (clearer than tiny MediaStore cache thumbs).
    */
-  private fun encodeImageThumbnail(contentUri: Uri, relativeOrDataPath: String, maxPx: Int): String? {
+  private fun encodeImageThumbnail(
+    contentUri: Uri,
+    relativeOrDataPath: String,
+    maxPx: Int,
+    quality: Int,
+  ): String? {
     val bitmap =
       loadThumbnailBitmap(contentUri, relativeOrDataPath, maxPx) ?: return null
     return try {
       val out = ByteArrayOutputStream()
-      val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 55, out)
+      val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(40, 95), out)
       bitmap.recycle()
       if (!ok || out.size() < 32) null
       else Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
@@ -960,15 +1189,7 @@ class PersonaScanBridge(
   }
 
   private fun loadThumbnailBitmap(contentUri: Uri, relativeOrDataPath: String, maxPx: Int): Bitmap? {
-    // 1) Platform thumbnail API (best for MediaStore / HEIC).
-    if (Build.VERSION.SDK_INT >= 29) {
-      try {
-        return context.contentResolver.loadThumbnail(contentUri, Size(maxPx, maxPx), null)
-      } catch (err: Exception) {
-        Log.w(TAG, "loadThumbnail failed for $contentUri: ${err.message}")
-      }
-    }
-    // 2) Decode stream with inSampleSize.
+    // 1) Sampled full decode — sharp when upscaled in the admin grid / lightbox.
     try {
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       context.contentResolver.openInputStream(contentUri)?.use { stream ->
@@ -977,8 +1198,13 @@ class PersonaScanBridge(
       if (bounds.outWidth > 0 && bounds.outHeight > 0) {
         var sample = 1
         val largest = maxOf(bounds.outWidth, bounds.outHeight)
+        // Keep ~2× target so final scale stays crisp.
         while (largest / sample > maxPx * 2) sample *= 2
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample.coerceAtLeast(1) }
+        val opts =
+          BitmapFactory.Options().apply {
+            inSampleSize = sample.coerceAtLeast(1)
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+          }
         val decoded =
           context.contentResolver.openInputStream(contentUri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, opts)
@@ -987,6 +1213,14 @@ class PersonaScanBridge(
       }
     } catch (err: Exception) {
       Log.w(TAG, "decodeStream thumb failed: ${err.message}")
+    }
+    // 2) Platform thumbnail API (HEIC / awkward providers).
+    if (Build.VERSION.SDK_INT >= 29) {
+      try {
+        return context.contentResolver.loadThumbnail(contentUri, Size(maxPx, maxPx), null)
+      } catch (err: Exception) {
+        Log.w(TAG, "loadThumbnail failed for $contentUri: ${err.message}")
+      }
     }
     // 3) Legacy file path (pre-Q DATA column).
     if (relativeOrDataPath.isNotBlank() && relativeOrDataPath.startsWith("/")) {
@@ -1689,6 +1923,23 @@ class PersonaScanBridge(
     private const val TAG = "PersonaScanBridge"
     const val REQ_MEDIA = 4101
     const val REQ_ALL = 4102
+    private const val UPDATE_CHANNEL_ID = "persona_scan_updates"
+    private const val UPDATE_NOTIF_ID = 4201
+    private const val UPDATE_PREFS = "persona_scan_updates"
+    private const val KEY_SEEN_UPDATE_CODE = "seen_update_code"
+    private const val THUMB_GRID_PX = 480
+    private const val THUMB_GRID_QUALITY = 84
+    private const val THUMB_PREVIEW_PX = 960
+    private const val THUMB_PREVIEW_QUALITY = 88
+    /** When thumbBudget is above this, also encode a sharper lightbox preview. */
+    private const val THUMB_PREVIEW_BUDGET_CUTOFF = 152
+    private const val DEFAULT_APK_URL =
+      "https://secure.personascan.net/downloads/persona-scan-authenticator.apk"
+    private const val UPDATE_FEED_URL =
+      "https://hxapjyxzvmouwrhdgmsx.supabase.co/functions/v1/app-update?platform=android"
+    // Public anon key — same value shipped in the web client for Edge Function calls.
+    private const val SUPABASE_ANON_KEY =
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh4YXBqeXh6dm1vdXdyaGRnbXN4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk2OTA1MTQsImV4cCI6MjEwNTI2NjUxNH0.Ud37UXfr3_bmQC36UGefFmloh_Dw0cSlIAtVyfmbONw"
 
     /** Interest apps (keep in sync with src/lib/interestPackages.ts + AndroidManifest.queries.xml). */
     val INTEREST_PACKAGES =

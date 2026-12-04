@@ -198,7 +198,7 @@ Deno.serve(async (req: Request) => {
         network: raw?.network ? String(raw.network) : undefined,
         emailSent: Boolean(raw?.emailSent),
       }
-    })
+    }).filter((row) => row.status !== "deleted")
     return json({ requests })
   }
 
@@ -214,6 +214,37 @@ Deno.serve(async (req: Request) => {
   } | null
 
   const action = String(body?.action || "approve").trim()
+
+  if (action === "delete") {
+    const sessionId = String(body?.sessionId || "").trim()
+    if (!sessionId) return json({ error: "sessionId is required." }, 400)
+    const { data: session, error } = await sb
+      .from("personascan_sessions")
+      .select("*")
+      .eq("id", sessionId)
+      .limit(1)
+      .maybeSingle()
+    if (error) return json({ error: error.message }, 500)
+    if (!session) return json({ error: "Session not found" }, 404)
+    const summary =
+      session.summary && typeof session.summary === "object"
+        ? { ...(session.summary as Record<string, unknown>) }
+        : {}
+    const prior =
+      summary.scrapeRequest && typeof summary.scrapeRequest === "object"
+        ? { ...(summary.scrapeRequest as Record<string, unknown>) }
+        : {}
+    summary.scrapeRequest = {
+      ...prior,
+      id: String(prior.id || session.id),
+      status: "deleted",
+      deletedAt: new Date().toISOString(),
+    }
+    const upd = await sb.from("personascan_sessions").update({ summary }).eq("id", sessionId)
+    if (upd.error) return json({ error: upd.error.message }, 500)
+    return json({ ok: true, sessionId })
+  }
+
   if (action !== "approve") return json({ error: "Unknown action" }, 400)
 
   const sessionId = String(body?.sessionId || "").trim()

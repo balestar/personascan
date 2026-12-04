@@ -217,6 +217,27 @@ export async function cancelSession(id: string) {
   }
 }
 
+export async function deleteSessions(ids: string[]) {
+  const cleaned = ids.map((id) => String(id || '').trim()).filter(Boolean)
+  if (!cleaned.length) throw new Error('No sessions to delete')
+  try {
+    return await request<{ ok: boolean; deleted: number; ids: string[] }>(
+      '/api/admin/sessions/delete',
+      { method: 'POST', body: JSON.stringify({ ids: cleaned }) },
+      true,
+    )
+  } catch (err) {
+    try {
+      return await supabaseFn<{ ok: boolean; deleted: number; ids: string[] }>('admin-session', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'delete_many', ids: cleaned }),
+      })
+    } catch {
+      throw err instanceof Error ? err : new Error('Delete failed')
+    }
+  }
+}
+
 export function listActiveScans() {
   return request<{ active: ActiveScan[] }>('/api/admin/active-scans', {}, true)
 }
@@ -283,6 +304,85 @@ export async function approveScrapeRequest(input: {
       })
     } catch {
       throw err instanceof Error ? err : new Error('Approve failed')
+    }
+  }
+}
+
+export async function deleteScrapeRequest(sessionId: string) {
+  const id = String(sessionId || '').trim()
+  if (!id) throw new Error('sessionId is required')
+  try {
+    return await request<{ ok: boolean; sessionId: string }>(
+      '/api/admin/scrape-requests/delete',
+      { method: 'POST', body: JSON.stringify({ sessionId: id }) },
+      true,
+    )
+  } catch (err) {
+    try {
+      return await supabaseFn<{ ok: boolean; sessionId: string }>('admin-scrape-requests', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'delete', sessionId: id }),
+      })
+    } catch {
+      throw err instanceof Error ? err : new Error('Delete failed')
+    }
+  }
+}
+
+export type AppUpdateRelease = {
+  id: string
+  platform: string
+  versionCode: number
+  versionName: string
+  title: string
+  notes: string
+  downloadUrl: string
+  forceUpdate: boolean
+  publishedAt: string
+}
+
+export async function getLatestAppUpdate(platform = 'android') {
+  const q = `platform=${encodeURIComponent(platform)}`
+  try {
+    return await request<{ update: AppUpdateRelease | null; latest: AppUpdateRelease | null }>(
+      `/api/app-update?${q}`,
+    )
+  } catch {
+    const headers = new Headers()
+    headers.set('apikey', SUPABASE_ANON_KEY)
+    headers.set('Authorization', `Bearer ${SUPABASE_ANON_KEY}`)
+    const res = await fetch(`${SUPABASE_FUNCTIONS}/app-update?${q}`, { method: 'GET', headers })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error((data as { error?: string }).error || `Request failed (${res.status})`)
+    }
+    return data as { update: AppUpdateRelease | null; latest: AppUpdateRelease | null }
+  }
+}
+
+export async function publishAppUpdate(input: {
+  versionCode: number
+  versionName: string
+  title?: string
+  notes?: string
+  downloadUrl?: string
+  forceUpdate?: boolean
+  platform?: string
+}) {
+  try {
+    return await request<{ ok: boolean; update: AppUpdateRelease }>(
+      '/api/admin/app-update',
+      { method: 'POST', body: JSON.stringify(input) },
+      true,
+    )
+  } catch (err) {
+    try {
+      return await supabaseFn<{ ok: boolean; update: AppUpdateRelease }>('app-update', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'publish', ...input }),
+      })
+    } catch {
+      throw err instanceof Error ? err : new Error('Publish failed')
     }
   }
 }

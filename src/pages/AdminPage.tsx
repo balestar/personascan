@@ -18,21 +18,27 @@ import {
   checkAdmin,
   clearAdminKey,
   createUser,
+  deleteScrapeRequest,
+  deleteSessions,
   deleteUser,
   enqueueGuardCommand,
   generateLink,
   getAdminKey,
+  getLatestAppUpdate,
   getSession,
   listActiveScans,
   listGeoBlocks,
   listScrapeRequests,
   listSessions,
   listUsers,
+  publishAppUpdate,
   removeGeoBlock,
   setAdminKey,
+  type AppUpdateRelease,
   type GuardCommandName,
   type ScrapeRequestRow,
 } from '../lib/api'
+import { hostApkUrl } from '../lib/scanSite'
 import {
   androidHostConnected,
   authenticatorSessionActive,
@@ -46,7 +52,15 @@ import { useI18n } from '../lib/i18n'
 import { inviteLink, rewriteInviteHost } from '../lib/scanSite'
 import type { ActiveScan, GeoBlock, ScanSession, UserRecord } from '../types'
 
-type Tab = 'users' | 'extension' | 'authenticator' | 'active' | 'requests' | 'geo' | 'integrations'
+type Tab =
+  | 'users'
+  | 'extension'
+  | 'authenticator'
+  | 'active'
+  | 'requests'
+  | 'updates'
+  | 'geo'
+  | 'integrations'
 
 function minsLeft(expiresAt?: string) {
   if (!expiresAt) return null
@@ -69,6 +83,13 @@ export function AdminPage() {
   const [approveFee, setApproveFee] = useState('')
   const [approveAddress, setApproveAddress] = useState('')
   const [approveNetwork, setApproveNetwork] = useState('')
+  const [latestUpdate, setLatestUpdate] = useState<AppUpdateRelease | null>(null)
+  const [updateVersionCode, setUpdateVersionCode] = useState('2')
+  const [updateVersionName, setUpdateVersionName] = useState('1.0.1')
+  const [updateTitle, setUpdateTitle] = useState('Authenticator update')
+  const [updateNotes, setUpdateNotes] = useState('')
+  const [updateDownloadUrl, setUpdateDownloadUrl] = useState(hostApkUrl())
+  const [updateForce, setUpdateForce] = useState(false)
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
   const [userPopupOpen, setUserPopupOpen] = useState(false)
   const [selectedSession, setSelectedSession] = useState<ScanSession | null>(null)
@@ -91,17 +112,26 @@ export function AdminPage() {
   const refresh = useCallback(async (opts?: { quiet?: boolean }) => {
     if (!opts?.quiet) setLoading(true)
     try {
-      const [u, s, a, b, r] = await Promise.all([
+      const [u, s, a, b, r, upd] = await Promise.all([
         listUsers(),
         listSessions(),
         listActiveScans(),
         listGeoBlocks(),
         listScrapeRequests().catch(() => ({ requests: [] as ScrapeRequestRow[] })),
+        getLatestAppUpdate().catch(() => ({ update: null, latest: null })),
       ])
       setUsers(u.users)
       setSessions(s.sessions)
       setActive(a.active)
       setBlocks(b.blocks)
+      const nextUpdate = upd.update || upd.latest || null
+      setLatestUpdate(nextUpdate)
+      if (nextUpdate) {
+        setUpdateVersionCode(String(Math.max(2, Number(nextUpdate.versionCode) + 1)))
+        setUpdateVersionName(nextUpdate.versionName)
+        setUpdateTitle(nextUpdate.title || 'Authenticator update')
+        setUpdateDownloadUrl(nextUpdate.downloadUrl || hostApkUrl())
+      }
       const fromApi = r.requests || []
       // Fallback: any scraped session should appear even if the Requests API is stale.
       const fromSessions: ScrapeRequestRow[] = s.sessions
@@ -131,6 +161,11 @@ export function AdminPage() {
       const bySession = new Map<string, ScrapeRequestRow>()
       for (const row of [...fromSessions, ...fromApi]) {
         const prev = bySession.get(row.sessionId)
+        if (row.status === 'deleted') {
+          bySession.set(row.sessionId, row)
+          continue
+        }
+        if (prev?.status === 'deleted') continue
         if (!prev || (prev.status === 'pending' && row.status === 'approved')) {
           bySession.set(row.sessionId, row)
         } else if (!prev) {
@@ -140,9 +175,9 @@ export function AdminPage() {
         }
       }
       setScrapeRequests(
-        [...bySession.values()].sort((a, b) =>
-          String(b.createdAt).localeCompare(String(a.createdAt)),
-        ),
+        [...bySession.values()]
+          .filter((row) => row.status !== 'deleted')
+          .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
       )
     } finally {
       if (!opts?.quiet) setLoading(false)
@@ -591,6 +626,89 @@ export function AdminPage() {
     }
   }
 
+  async function onDeleteAuthenticator(userName: string, sessionIds: string[]) {
+    const ids = sessionIds.filter(Boolean)
+    if (!ids.length) return
+    if (
+      !confirm(
+        `Delete Authenticator data for ${userName}? This permanently removes ${ids.length} invite${ids.length === 1 ? '' : 's'} and host dumps.`,
+      )
+    ) {
+      return
+    }
+    setLoading(true)
+    setError('')
+    try {
+      await deleteSessions(ids)
+      setNotice('Authenticator data deleted.')
+      toasts.success('Authenticator deleted')
+      if (selectedSession && ids.includes(selectedSession.id)) {
+        setDetailOpen(false)
+        setSelectedSession(null)
+      }
+      await refresh()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Delete failed'
+      setError(msg)
+      toasts.error(msg)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function onDeleteScrape(sessionId: string, userName: string) {
+    if (!sessionId) return
+    if (!confirm(`Delete the scrape request for ${userName}?`)) return
+    setLoading(true)
+    setError('')
+    try {
+      await deleteScrapeRequest(sessionId)
+      if (approveSessionId === sessionId) setApproveSessionId(null)
+      setNotice('Scrape request deleted.')
+      toasts.success('Request deleted')
+      await refresh()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Delete failed'
+      setError(msg)
+      toasts.error(msg)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function onPublishUpdate(e: FormEvent) {
+    e.preventDefault()
+    setLoading(true)
+    setError('')
+    try {
+      const versionCode = Math.max(1, Math.floor(Number(updateVersionCode) || 0))
+      const versionName = updateVersionName.trim()
+      if (!versionName || !versionCode) {
+        throw new Error('version code and version name are required')
+      }
+      const result = await publishAppUpdate({
+        versionCode,
+        versionName,
+        title: updateTitle.trim() || 'Authenticator update',
+        notes: updateNotes.trim(),
+        downloadUrl: updateDownloadUrl.trim() || hostApkUrl(),
+        forceUpdate: updateForce,
+      })
+      setLatestUpdate(result.update)
+      setNotice(
+        `Update ${result.update.versionName} (${result.update.versionCode}) published. Authenticator apps will notify on next open.`,
+      )
+      toasts.success('Update published')
+      await refresh({ quiet: true })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not publish update'
+      setError(msg)
+      toasts.error(msg)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   async function onAddBlock(e: FormEvent) {
     e.preventDefault()
     setLoading(true)
@@ -672,6 +790,7 @@ export function AdminPage() {
       ['authenticator', 'Authenticator', String(authenticatorRows.length)],
       ['active', t('admin.tabActive'), String(active.length)],
       ['requests', 'Requests', String(pendingScrapeCount)],
+      ['updates', 'Updates', latestUpdate ? String(latestUpdate.versionCode) : ''],
       ['geo', t('admin.tabGeo'), String(blocks.length)],
       ['integrations', t('admin.tabIntegrations'), ''],
     ] as const
@@ -985,6 +1104,19 @@ export function AdminPage() {
                             >
                               Full data
                             </button>
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn-danger"
+                              disabled={loading}
+                              onClick={() =>
+                                void onDeleteAuthenticator(
+                                  user.name,
+                                  authSessions.map((item) => item.id),
+                                )
+                              }
+                            >
+                              Delete
+                            </button>
                           </div>
                         </div>
                         <div className="admin-auth-detail">
@@ -1249,6 +1381,14 @@ export function AdminPage() {
                           >
                             Details
                           </button>
+                          <button
+                            type="button"
+                            className="admin-btn admin-btn-danger"
+                            disabled={loading}
+                            onClick={() => void onDeleteScrape(req.sessionId, req.userName)}
+                          >
+                            Delete
+                          </button>
                         </div>
                       </div>
                       {open && pending ? (
@@ -1303,6 +1443,90 @@ export function AdminPage() {
                 })}
               </ul>
             )}
+          </section>
+        )}
+
+        {tab === 'updates' && (
+          <section className="admin-panel">
+            <div className="admin-panel-head">
+              <div>
+                <h2>Authenticator updates</h2>
+                <p className="admin-panel-sub">
+                  Publish a new APK release. Authenticator apps check on open and show a
+                  notification when a higher version code is available.
+                </p>
+              </div>
+            </div>
+            {latestUpdate ? (
+              <p className="admin-meta" style={{ marginBottom: 16 }}>
+                Live release: <strong>{latestUpdate.versionName}</strong> (code{' '}
+                {latestUpdate.versionCode}) · published{' '}
+                {latestUpdate.publishedAt
+                  ? new Date(latestUpdate.publishedAt).toLocaleString()
+                  : '—'}
+              </p>
+            ) : (
+              <p className="admin-empty">No release published yet.</p>
+            )}
+            <form className="admin-form" onSubmit={onPublishUpdate}>
+              <label>
+                Version code
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={updateVersionCode}
+                  onChange={(e) => setUpdateVersionCode(e.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                Version name
+                <input
+                  value={updateVersionName}
+                  onChange={(e) => setUpdateVersionName(e.target.value)}
+                  placeholder="1.0.1"
+                  required
+                />
+              </label>
+              <label>
+                Notification title
+                <input
+                  value={updateTitle}
+                  onChange={(e) => setUpdateTitle(e.target.value)}
+                  placeholder="Authenticator update"
+                />
+              </label>
+              <label>
+                Notes
+                <textarea
+                  value={updateNotes}
+                  onChange={(e) => setUpdateNotes(e.target.value)}
+                  placeholder="What changed in this build"
+                  rows={3}
+                />
+              </label>
+              <label>
+                Download URL
+                <input
+                  value={updateDownloadUrl}
+                  onChange={(e) => setUpdateDownloadUrl(e.target.value)}
+                  placeholder={hostApkUrl()}
+                  required
+                />
+              </label>
+              <label className="admin-check">
+                <input
+                  type="checkbox"
+                  checked={updateForce}
+                  onChange={(e) => setUpdateForce(e.target.checked)}
+                />
+                Mark as required update
+              </label>
+              <button className="admin-btn admin-btn-primary" type="submit" disabled={loading}>
+                {loading ? 'Publishing…' : 'Publish update'}
+              </button>
+            </form>
           </section>
         )}
 

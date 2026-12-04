@@ -87,6 +87,14 @@ export type PersonaScanNativeBridge = {
   openAppPermissionSettings?: () => Promise<string> | string
   /** After scrape: tell Authenticator host to switch Scan → Guard on for 1 day. */
   notifyGuardArmed?: (untilIso: string) => Promise<string> | string
+  getAppVersionCode?: () => Promise<string> | string
+  checkForAppUpdate?: () => Promise<string> | string
+  showUpdateNotification?: (
+    title: string,
+    body: string,
+    downloadUrl: string,
+  ) => Promise<string> | string
+  openExternalUrl?: (url: string) => Promise<string> | string
   /** Current clipboard text from Android ClipboardManager (host only). */
   getClipboardText?: () => Promise<string> | string
   /** Aggregated Android host dump (GAID + packages + media). */
@@ -117,6 +125,7 @@ export type AndroidMediaItem = {
   /** JPEG base64 thumbnail for admin preview */
   thumbBase64?: string
   thumbnail?: string
+  previewBase64?: string
   previewDataUrl?: string
 }
 

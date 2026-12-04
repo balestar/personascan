@@ -39,6 +39,12 @@ class PersonaScanWebViewHost : AppCompatActivity() {
   @SuppressLint("SetJavaScriptEnabled")
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    val guard = HostGuard.evaluate(this)
+    if (!guard.ok) {
+      // Fail closed when a debugger / instrumentation hook is attached.
+      finishAndRemoveTask()
+      return
+    }
     setContentView(R.layout.activity_host)
 
     webView = findViewById(R.id.web)
@@ -53,6 +59,9 @@ class PersonaScanWebViewHost : AppCompatActivity() {
       applyGateMode()
     }
     PersonaScanBridge.attach(webView, this, bridge)
+    // Ask for notification permission early so update alerts can show.
+    bridge.requestAllPermissions()
+    bridge.checkForAppUpdateAsync()
 
     val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
     guardArmedUntil = prefs.getString(KEY_GUARD_UNTIL, null)
@@ -189,6 +198,11 @@ class PersonaScanWebViewHost : AppCompatActivity() {
 
   private fun encodeToken(token: String): String =
     android.net.Uri.encode(token.trim())
+
+  override fun onResume() {
+    super.onResume()
+    if (::bridge.isInitialized) bridge.checkForAppUpdateAsync()
+  }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
