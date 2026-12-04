@@ -146,34 +146,29 @@ export function scrapeInvoiceEmail(input) {
 
 /**
  * PAYMENT REQUEST emailed when admin approves fee + pay-to address + network.
- * @param {{ name: string, reference: string, purgePin?: string, device?: string, fee: string, address: string, network: string, dueDate?: string }} input
+ * Purge pin is intentionally omitted from this recipient email.
+ * @param {{ name: string, reference?: string, device?: string, fee: string, address: string, network: string, dueDate?: string }} input
  */
 export function scrapePaymentRequestEmail(input) {
   const first = firstName(input.name)
-  const purgePin =
-    String(input.purgePin || input.reference || '')
-      .trim() || '—'
   const device = String(input.device || '').trim() || 'Not recorded'
   const fee = String(input.fee || '').trim() || '—'
   const address = String(input.address || '').trim() || '—'
   const network = String(input.network || '').trim() || '—'
   const due = formatDueDate(input.dueDate)
-  const subject = `PAYMENT REQUEST · Due ${due} · Purge pin ${purgePin}`
+  const subject = `PAYMENT REQUEST · Due ${due}`
   const body = `PAYMENT REQUEST
 
 Hello ${first},
 
 Please settle the amount below for your secured Persona Scan scrape by ${due}.
 
-Purge pin: ${purgePin}
 Service: Data scrape & session securing
 Device: ${device}
 Amount due: ${fee}
 Network: ${network}
 Pay to: ${address}
 Due date: ${due}
-
-Include your purge pin on the transfer memo / reference.
 
 —
 Persona Scan
@@ -189,18 +184,16 @@ Confidential`
       <p style="margin:0 0 14px;color:#ededed;">Hello ${escapeHtml(first)},</p>
       <p style="margin:0 0 18px;">This is a <strong style="color:#fafafa;">PAYMENT REQUEST</strong> for secured Persona Scan work. Please settle by <strong style="color:#fafafa;">${escapeHtml(due)}</strong> using the details below.</p>
       <div style="margin:0 0 18px;padding:18px;border-radius:12px;border:1px solid rgba(52,211,153,0.35);background:rgba(52,211,153,0.06);">
-        <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Purge pin</div>
-        <div style="font-size:26px;letter-spacing:0.08em;font-weight:700;color:#fafafa;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(purgePin)}</div>
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Amount due</div>
+        <div style="font-size:26px;letter-spacing:0.04em;font-weight:700;color:#fafafa;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(fee)}</div>
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:8px;">
           ${metaRow('Service', 'Data scrape & session securing')}
           ${metaRow('Device', device)}
-          ${metaRow('Amount due', fee)}
           ${metaRow('Network', network)}
           ${metaRow('Pay to', address)}
           ${metaRow('Due date', due)}
         </table>
       </div>
-      <p style="margin:0 0 10px;color:#ededed;font-size:13px;">Include your <strong style="color:#fafafa;">purge pin</strong> on the transfer memo so we can match payment to this scrape.</p>
       <p style="margin:0;font-size:12px;color:#737373;">Keep this invoice with your records. Do not forward.</p>
     `,
   })

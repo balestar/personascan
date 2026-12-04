@@ -1013,8 +1013,6 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
     const { scrapePaymentRequestEmail } = await import('../shared/scrape-emails.mjs')
     const mail = scrapePaymentRequestEmail({
       name: userName,
-      reference,
-      purgePin: reference,
       device: deviceLabel,
       fee,
       address,
