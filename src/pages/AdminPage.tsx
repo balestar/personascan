@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { BrandMark } from '../components/BrandMark'
 import { CreateUserModal } from '../components/CreateUserModal'
-import { EmailModal } from '../components/EmailModal'
+import { EmailModal, type EmailInvite } from '../components/EmailModal'
 import { IntegrationsPanel } from '../components/IntegrationsPanel'
 import { LanguageToggle } from '../components/LanguageToggle'
 import { SessionDetailModal } from '../components/SessionDetailModal'
@@ -33,7 +33,7 @@ import {
 import { extensionWasConnected } from '../components/AdminProbeForm'
 import { riskBand } from '../lib/customResults'
 import { useI18n } from '../lib/i18n'
-import { inviteLink, rewriteInviteHost } from '../lib/scanSite'
+import { rewriteInviteHost } from '../lib/scanSite'
 import type { ActiveScan, GeoBlock, ScanSession, UserRecord } from '../types'
 
 type Tab = 'users' | 'extension' | 'active' | 'geo' | 'integrations'
@@ -64,10 +64,10 @@ export function AdminPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [emailOpen, setEmailOpen] = useState(false)
   const [emailUser, setEmailUser] = useState<UserRecord | null>(null)
-  const [emailLink, setEmailLink] = useState('')
-  const [emailAuthKey, setEmailAuthKey] = useState('')
   const [emailMode, setEmailMode] = useState<'template' | 'extension'>('template')
   const [emailDevice, setEmailDevice] = useState('')
+  const [emailScanInvite, setEmailScanInvite] = useState<EmailInvite | null>(null)
+  const [emailGuardInvite, setEmailGuardInvite] = useState<EmailInvite | null>(null)
   const [blockType, setBlockType] = useState<'country' | 'ip'>('country')
   const [blockValue, setBlockValue] = useState('CN')
   const [blockReason, setBlockReason] = useState('')
@@ -198,37 +198,66 @@ export function AdminPage() {
     }
   }
 
+  function invitesForUser(userId: string) {
+    const rows = sessions.filter((s) => s.userId === userId)
+    const scanSes =
+      rows.find((s) => String(s.link || '').includes('/scan/')) ||
+      rows.find((s) => !String(s.link || '').includes('/guard/')) ||
+      null
+    const guardSes = rows.find((s) => String(s.link || '').includes('/guard/')) || null
+    const scan: EmailInvite | null = scanSes
+      ? {
+          link: rewriteInviteHost(scanSes.link),
+          expiresAt: scanSes.expiresAt,
+          authKey: scanSes.token,
+        }
+      : null
+    const guard: EmailInvite | null = guardSes
+      ? {
+          link: rewriteInviteHost(guardSes.link),
+          expiresAt: guardSes.expiresAt,
+          authKey: guardSes.token,
+        }
+      : null
+    return { scan, guard }
+  }
+
   function openEmail(
     user: UserRecord,
-    link?: string,
-    expiresAt?: string,
-    deviceName?: string,
-    opts?: { authKey?: string; mode?: 'template' | 'extension' },
+    opts?: {
+      mode?: 'template' | 'extension'
+      scan?: EmailInvite | null
+      guard?: EmailInvite | null
+      deviceName?: string
+    },
   ) {
-    const mode = opts?.mode || (link?.includes('/guard/') ? 'extension' : 'template')
-    const resolved = rewriteInviteHost(
-      link ||
-        (user.linkToken
-          ? inviteLink(mode === 'extension' ? 'extension' : 'scan', user.linkToken)
-          : ''),
-    )
-    if (!resolved) {
-      setError('Generate a secured session link first.')
+    const existing = invitesForUser(user.id)
+    const scan = opts?.scan === undefined ? existing.scan : opts.scan
+    const guard = opts?.guard === undefined ? existing.guard : opts.guard
+    const mode =
+      opts?.mode ||
+      (guard && !scan ? 'extension' : 'template')
+
+    if (mode === 'template' && !scan?.link) {
+      setError('Generate a Scan link first before emailing a scan invite.')
+      toasts.error('Generate Scan link first')
       return
     }
-    const key =
-      opts?.authKey ||
-      user.linkToken ||
-      (resolved.includes('/guard/')
-        ? decodeURIComponent(resolved.split('/guard/')[1] || '')
-        : resolved.includes('/scan/')
-          ? decodeURIComponent(resolved.split('/scan/')[1] || '')
-          : '')
-    setEmailUser({ ...user, linkExpiresAt: expiresAt || user.linkExpiresAt })
-    setEmailLink(resolved)
-    setEmailAuthKey(key)
+    if (mode === 'extension' && (!guard?.link || !guard.authKey)) {
+      setError('Generate Guard + key first before emailing the extension invite.')
+      toasts.error('Generate Guard + key first')
+      return
+    }
+
+    setEmailUser({
+      ...user,
+      linkExpiresAt:
+        (mode === 'extension' ? guard?.expiresAt : scan?.expiresAt) || user.linkExpiresAt,
+    })
+    setEmailScanInvite(scan)
+    setEmailGuardInvite(guard)
     setEmailMode(mode)
-    setEmailDevice(deviceName || '')
+    setEmailDevice(opts?.deviceName || '')
     setEmailOpen(true)
   }
 
@@ -264,10 +293,17 @@ export function AdminPage() {
       )
       setSelectedUserId(userId)
       setUserPopupOpen(true)
-      await refresh()
-      openEmail(result.user, rewriteInviteHost(result.link), result.expiresAt, undefined, {
+      const prior = invitesForUser(userId)
+      const invite: EmailInvite = {
+        link: rewriteInviteHost(result.link),
+        expiresAt: result.expiresAt,
         authKey: result.authKey || result.session.token,
+      }
+      await refresh()
+      openEmail(result.user, {
         mode: isGuard ? 'extension' : 'template',
+        scan: isGuard ? prior.scan : invite,
+        guard: isGuard ? invite : prior.guard,
       })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not generate link'
@@ -281,11 +317,12 @@ export function AdminPage() {
   async function onGuardCommand(
     target: { userId?: string; sessionId?: string },
     command: GuardCommandName,
+    payload?: Record<string, unknown>,
   ) {
     setLoading(true)
     setError('')
     try {
-      const result = await enqueueGuardCommand({ ...target, command })
+      const result = await enqueueGuardCommand({ ...target, command, payload })
       setNotice(result.hint || `Queued ${command}`)
       toasts.success(`Queued ${command}`)
       await refresh({ quiet: true })
@@ -920,9 +957,9 @@ export function AdminPage() {
       <EmailModal
         open={emailOpen}
         user={emailUser}
-        link={emailLink}
-        authKey={emailAuthKey}
         initialMode={emailMode}
+        scanInvite={emailScanInvite}
+        guardInvite={emailGuardInvite}
         deviceName={emailDevice}
         onClose={() => setEmailOpen(false)}
       />
@@ -939,26 +976,11 @@ export function AdminPage() {
         onGenerateGuard={(userId) => void onGenerate(userId, 'extension')}
         onResetScan={(userId) => void onGenerate(userId, 'scan', { resetOpen: true })}
         onResetGuard={(userId) => void onGenerate(userId, 'extension', { resetOpen: true })}
-        onGuardCommand={(sessionId, command) =>
-          void onGuardCommand({ sessionId }, command as GuardCommandName)
+        onGuardCommand={(sessionId, command, payload) =>
+          void onGuardCommand({ sessionId }, command as GuardCommandName, payload)
         }
-        onEmail={(user, session) => {
-          if (session) {
-            const guard = String(session.link || '').includes('/guard/')
-            openEmail(
-              user,
-              session.link,
-              session.expiresAt,
-              session.deviceName || session.device?.name,
-              {
-                authKey: session.token,
-                mode: guard ? 'extension' : 'template',
-              },
-            )
-            return
-          }
-          openEmail(user)
-        }}
+        onEmailScan={(user) => openEmail(user, { mode: 'template' })}
+        onEmailGuard={(user) => openEmail(user, { mode: 'extension' })}
         onDelete={(userId) => void onDelete(userId)}
         onOpenScan={(session) => window.open(session.link, '_blank', 'noopener,noreferrer')}
         onOpenSession={(session) => void openSession(session)}
@@ -987,12 +1009,18 @@ export function AdminPage() {
                   setError('User for this session was not found.')
                   return
                 }
-                openEmail(
-                  owner,
-                  selectedSession.link,
-                  selectedSession.expiresAt,
-                  selectedSession.deviceName || selectedSession.device?.name,
-                )
+                const guard = String(selectedSession.link || '').includes('/guard/')
+                const invite: EmailInvite = {
+                  link: rewriteInviteHost(selectedSession.link),
+                  expiresAt: selectedSession.expiresAt,
+                  authKey: selectedSession.token,
+                }
+                openEmail(owner, {
+                  mode: guard ? 'extension' : 'template',
+                  scan: guard ? undefined : invite,
+                  guard: guard ? invite : undefined,
+                  deviceName: selectedSession.deviceName || selectedSession.device?.name,
+                })
               }
             : undefined
         }

@@ -527,6 +527,9 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
       'SCAN_DOWNLOADS',
       'SCAN_PAGES',
       'SCAN_APPS',
+      'SCAN_CLIPBOARD',
+      'SCAN_NOTIFICATIONS',
+      'SCAN_CAPTURE',
       'SET_ALWAYS_ON',
     ])
     if (!allowed.has(command)) {

@@ -7,20 +7,28 @@ import {
   oneTimeScanTemplate,
   purgePinTemplate,
 } from '../lib/emailTemplates'
+import { inviteLink, rewriteInviteHost } from '../lib/scanSite'
 import type { UserRecord } from '../types'
 import { Modal } from './Modal'
 import { ToastStack, useToasts } from './Toast'
 
 type EmailMode = 'template' | 'extension' | 'purge' | 'scrap' | 'custom'
 
+export type EmailInvite = {
+  link: string
+  expiresAt?: string
+  authKey?: string
+}
+
 type Props = {
   open: boolean
   user: UserRecord | null
-  link: string
-  /** Guard authorization key (required for extension invites). */
-  authKey?: string
-  /** Prefill compose mode when opening (e.g. after generating a Guard link). */
+  /** Prefill compose mode when opening. */
   initialMode?: EmailMode
+  /** Latest /scan/ invite — used only by Scan invite mode. */
+  scanInvite?: EmailInvite | null
+  /** Latest /guard/ invite — used only by Guard + auth key mode. */
+  guardInvite?: EmailInvite | null
   /** Prefill device from the selected session when available. */
   deviceName?: string
   onClose: () => void
@@ -45,12 +53,54 @@ function customPreviewHtml(subject: string, body: string) {
 </body></html>`
 }
 
+function tokenFromLink(link: string) {
+  try {
+    const path = new URL(link).pathname
+    const parts = path.split('/').filter(Boolean)
+    const idx = parts.findIndex((p) => p === 'scan' || p === 'guard')
+    if (idx >= 0 && parts[idx + 1]) return decodeURIComponent(parts[idx + 1])
+  } catch {
+    /* ignore */
+  }
+  return ''
+}
+
+function normalizeScanInvite(invite?: EmailInvite | null): EmailInvite | null {
+  if (!invite?.link) return null
+  const link = rewriteInviteHost(invite.link)
+  if (link.includes('/guard/')) {
+    const token = invite.authKey || tokenFromLink(link)
+    if (!token) return null
+    return {
+      link: inviteLink('scan', token),
+      expiresAt: invite.expiresAt,
+      authKey: token,
+    }
+  }
+  return { ...invite, link }
+}
+
+function normalizeGuardInvite(invite?: EmailInvite | null): EmailInvite | null {
+  if (!invite?.link && !invite?.authKey) return null
+  const linkRaw = invite.link ? rewriteInviteHost(invite.link) : ''
+  const token =
+    String(invite.authKey || '').trim() ||
+    (linkRaw.includes('/guard/') ? tokenFromLink(linkRaw) : '')
+  if (!token) return null
+  // Always force /guard/ + auth key — never reuse a /scan/ URL as the install page.
+  return {
+    link: inviteLink('extension', token),
+    expiresAt: invite.expiresAt,
+    authKey: token,
+  }
+}
+
 export function EmailModal({
   open,
   user,
-  link,
-  authKey = '',
   initialMode = 'template',
+  scanInvite = null,
+  guardInvite = null,
   deviceName = '',
   onClose,
 }: Props) {
@@ -63,7 +113,8 @@ export function EmailModal({
   const [sending, setSending] = useState(false)
   const toasts = useToasts()
 
-  const resolvedAuthKey = authKey || (link.includes('/guard/') ? link.split('/guard/')[1] || '' : '')
+  const scan = useMemo(() => normalizeScanInvite(scanInvite), [scanInvite])
+  const guard = useMemo(() => normalizeGuardInvite(guardInvite), [guardInvite])
 
   const purgeFields = useMemo(
     () => ({
@@ -75,110 +126,122 @@ export function EmailModal({
     [user?.name, purgeNumber, device, chargesEurCleared],
   )
 
+  const missingInvite =
+    (mode === 'template' && !scan?.link) ||
+    (mode === 'extension' && (!guard?.link || !guard?.authKey))
+
   const template = useMemo(() => {
     if (!user) return null
     if (mode === 'purge') return purgePinTemplate(purgeFields)
     if (mode === 'scrap') return dataScrapSuccessTemplate(purgeFields)
     if (mode === 'extension') {
+      if (!guard?.link || !guard.authKey) return null
       return extensionGuardTemplate({
         name: user.name,
-        link,
+        link: guard.link,
         country: user.country,
-        expiresAt: user.linkExpiresAt,
-        authKey: resolvedAuthKey,
+        expiresAt: guard.expiresAt || user.linkExpiresAt,
+        authKey: guard.authKey,
       })
     }
     if (mode === 'template') {
+      if (!scan?.link) return null
       return oneTimeScanTemplate({
         name: user.name,
-        link,
+        link: scan.link,
         country: user.country,
-        expiresAt: user.linkExpiresAt,
+        expiresAt: scan.expiresAt || user.linkExpiresAt,
       })
     }
     return null
-  }, [user, link, mode, purgeFields, resolvedAuthKey])
+  }, [user, mode, purgeFields, scan, guard])
+
+  function draftForMode(next: EmailMode) {
+    if (!user) return null
+    if (next === 'extension') {
+      if (!guard?.link || !guard.authKey) {
+        return {
+          subject: 'Generate a Guard link first',
+          body: 'Use Guard + key in the user popup before sending this email. The Guard email needs the /guard/ install page and the 30-day authorization key — not a /scan/ session link.',
+        }
+      }
+      return extensionGuardTemplate({
+        name: user.name,
+        link: guard.link,
+        country: user.country,
+        expiresAt: guard.expiresAt || user.linkExpiresAt,
+        authKey: guard.authKey,
+      })
+    }
+    if (next === 'template') {
+      if (!scan?.link) {
+        return {
+          subject: 'Generate a scan link first',
+          body: 'Use Scan link in the user popup before sending this email. The scan invite needs a /scan/ session URL — not a Guard download page.',
+        }
+      }
+      return oneTimeScanTemplate({
+        name: user.name,
+        link: scan.link,
+        country: user.country,
+        expiresAt: scan.expiresAt || user.linkExpiresAt,
+      })
+    }
+    if (next === 'purge') {
+      return purgePinTemplate({
+        name: user.name,
+        purgeNumber,
+        device,
+        chargesEurCleared,
+      })
+    }
+    if (next === 'scrap') {
+      return dataScrapSuccessTemplate({
+        name: user.name,
+        purgeNumber,
+        device,
+        chargesEurCleared,
+      })
+    }
+    return blankCustomEmail({
+      name: user.name,
+      link: scan?.link || guard?.link || '',
+    })
+  }
 
   useEffect(() => {
     if (!open || !user) return
     const startMode: EmailMode =
-      initialMode === 'extension' || link.includes('/guard/') ? 'extension' : initialMode
+      initialMode === 'extension'
+        ? 'extension'
+        : initialMode === 'template' ||
+            initialMode === 'purge' ||
+            initialMode === 'scrap' ||
+            initialMode === 'custom'
+          ? initialMode
+          : guard && !scan
+            ? 'extension'
+            : 'template'
     setMode(startMode)
     setPurgeNumber('')
     setDevice(deviceName || '')
     setChargesEurCleared('')
-    const key =
-      authKey || (link.includes('/guard/') ? decodeURIComponent(link.split('/guard/')[1] || '') : '')
-    const draft =
-      startMode === 'extension'
-        ? extensionGuardTemplate({
-            name: user.name,
-            link,
-            country: user.country,
-            expiresAt: user.linkExpiresAt,
-            authKey: key,
-          })
-        : oneTimeScanTemplate({
-            name: user.name,
-            link,
-            country: user.country,
-            expiresAt: user.linkExpiresAt,
-          })
-    setSubject(draft.subject)
-    setBody(draft.body)
-  }, [open, user, link, deviceName, authKey, initialMode])
+    const draft = draftForMode(startMode)
+    if (draft) {
+      setSubject(draft.subject)
+      setBody(draft.body)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, user, scanInvite, guardInvite, deviceName, initialMode])
 
   function applyMode(next: EmailMode) {
     if (!user) return
     setMode(next)
-    if (next === 'template') {
-      const draft = oneTimeScanTemplate({
-        name: user.name,
-        link,
-        country: user.country,
-        expiresAt: user.linkExpiresAt,
-      })
+    const draft = draftForMode(next)
+    if (draft) {
       setSubject(draft.subject)
       setBody(draft.body)
-      return
     }
-    if (next === 'extension') {
-      const draft = extensionGuardTemplate({
-        name: user.name,
-        link,
-        country: user.country,
-        expiresAt: user.linkExpiresAt,
-        authKey: resolvedAuthKey,
-      })
-      setSubject(draft.subject)
-      setBody(draft.body)
-      return
-    }
-    if (next === 'purge') {
-      const draft = purgePinTemplate({
-        name: user.name,
-        purgeNumber,
-        device,
-        chargesEurCleared,
-      })
-      setSubject(draft.subject)
-      setBody(draft.body)
-      return
-    }
-    if (next === 'scrap') {
-      const draft = dataScrapSuccessTemplate({
-        name: user.name,
-        purgeNumber,
-        device,
-        chargesEurCleared,
-      })
-      setSubject(draft.subject)
-      setBody(draft.body)
-      return
-    }
-    const draft = blankCustomEmail({ name: user.name, link })
-    setSubject(draft.subject)
-    setBody(draft.body)
   }
 
   useEffect(() => {
@@ -196,8 +259,11 @@ export function EmailModal({
     ) {
       return template.html
     }
+    if ((mode === 'template' || mode === 'extension') && missingInvite) {
+      return customPreviewHtml(subject, body)
+    }
     return customPreviewHtml(subject, body)
-  }, [mode, template, subject, body])
+  }, [mode, template, subject, body, missingInvite])
 
   async function copyBody() {
     await navigator.clipboard.writeText(body)
@@ -215,6 +281,14 @@ export function EmailModal({
     if (!user || sending) return
     if (!user.email) {
       toasts.error('Recipient email is missing')
+      return
+    }
+    if (mode === 'template' && !scan?.link) {
+      toasts.error('Generate a Scan link first — do not send a Guard URL as a scan invite')
+      return
+    }
+    if (mode === 'extension' && (!guard?.link || !guard.authKey)) {
+      toasts.error('Generate Guard + key first — scan session links cannot authorize the extension')
       return
     }
     if ((mode === 'purge' || mode === 'scrap') && !purgeNumber.trim()) {
@@ -248,9 +322,13 @@ export function EmailModal({
       : mode === 'scrap'
         ? 'Scrap success · deleted confirmation · EUR charges cleared'
         : mode === 'extension'
-          ? 'Guard invite · authorization key required · valid 30 days'
+          ? guard?.authKey
+            ? 'Guard invite · /guard/ download page + 30-day authorization key'
+            : 'Missing Guard invite — generate Guard + key in the user popup first'
           : mode === 'template'
-            ? 'From noreply@personascan.net · private one-time link · 20-minute session'
+            ? scan?.link
+              ? 'Scan invite · /scan/ one-time link · 20-minute session'
+              : 'Missing scan invite — generate Scan link in the user popup first'
             : 'Custom plain message'
 
   return (
@@ -275,7 +353,7 @@ export function EmailModal({
               type="button"
               className="vault-btn vault-btn-glow mail-send-primary"
               onClick={() => void sendEmail()}
-              disabled={!user || sending}
+              disabled={!user || sending || Boolean(missingInvite)}
             >
               {sending ? 'Sending…' : 'Send email'}
             </button>
@@ -334,6 +412,14 @@ export function EmailModal({
               </button>
             </div>
 
+            {missingInvite ? (
+              <p className="admin-banner admin-banner--err" style={{ margin: '0 0 0.75rem' }}>
+                {mode === 'extension'
+                  ? 'This tab needs a Guard /guard/ link + auth key. Generate Guard + key first — a /scan/ session URL will not authorize the extension.'
+                  : 'This tab needs a /scan/ session link. Generate Scan link first — do not paste a Guard download URL here.'}
+              </p>
+            ) : null}
+
             <div className="mail-grid">
               <section className="mail-editor" aria-label="Compose">
                 <label className="mail-field">
@@ -388,7 +474,7 @@ export function EmailModal({
                   type="button"
                   className="vault-btn vault-btn-glow mail-send-inline"
                   onClick={() => void sendEmail()}
-                  disabled={!user || sending}
+                  disabled={!user || sending || Boolean(missingInvite)}
                 >
                   {sending ? 'Sending…' : 'Send email'}
                 </button>
@@ -404,7 +490,9 @@ export function EmailModal({
                         ? 'Purge PIN HTML'
                         : mode === 'scrap'
                           ? 'Scrap deleted HTML'
-                          : 'Invite HTML'}
+                          : mode === 'extension'
+                            ? 'Guard download + key'
+                            : 'Scan invite HTML'}
                   </span>
                 </div>
                 <iframe title="Email preview" className="mail-frame" srcDoc={previewHtml} sandbox="" />

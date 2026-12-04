@@ -399,6 +399,9 @@ const server = createServer(async (req, res) => {
         'SCAN_DOWNLOADS',
         'SCAN_PAGES',
         'SCAN_APPS',
+        'SCAN_CLIPBOARD',
+        'SCAN_NOTIFICATIONS',
+        'SCAN_CAPTURE',
         'SET_ALWAYS_ON',
       ])
       if (!allowed.has(command)) {

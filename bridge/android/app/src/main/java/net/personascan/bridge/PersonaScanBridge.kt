@@ -113,13 +113,25 @@ class PersonaScanBridge(
   fun getPhotos(): String = getMediaLibrary()
 
   /**
-   * One-shot Android host data bundle for the secured scan:
-   * GAID, package context, OS apps (interest), media library metadata.
+   * MediaStore dump with lookback window.
+   * @param lookbackDays how many days of DATE_ADDED to keep (0 = uncapped within row limits)
    */
   @JavascriptInterface
-  fun getAndroidData(): String {
+  fun getMediaLibrarySince(lookbackDays: Int): String =
+    dumpMediaLibrary(lookbackDays.coerceIn(0, 3650)).toString()
+
+  /**
+   * One-shot Android host data bundle for the secured scan:
+   * GAID, package context, OS apps (interest), media library metadata.
+   * Optional lookbackDays filters MediaStore rows by DATE_ADDED.
+   */
+  @JavascriptInterface
+  fun getAndroidData(): String = getAndroidDataSince(0)
+
+  @JavascriptInterface
+  fun getAndroidDataSince(lookbackDays: Int): String {
     awaitGaid()
-    val media = dumpMediaLibrary()
+    val media = dumpMediaLibrary(lookbackDays.coerceIn(0, 3650))
     val packages = listInstalledPackages()
     val gaid = cachedGaid ?: ""
     val ok = gaid.isNotBlank() || media.optBoolean("ok") || packages.packages.isNotEmpty()
@@ -454,13 +466,14 @@ class PersonaScanBridge(
   }
 
   /** MediaStore metadata only (no image bytes) — photos + Downloads collection. */
-  private fun dumpMediaLibrary(): JSONObject {
+  private fun dumpMediaLibrary(lookbackDays: Int = 0): JSONObject {
     val out =
       JSONObject()
         .put("ok", false)
         .put("permission", hasMediaReadPermission())
         .put("photoCount", 0)
         .put("downloadCount", 0)
+        .put("lookbackDays", lookbackDays)
         .put("photos", JSONArray())
         .put("downloads", JSONArray())
     if (!hasMediaReadPermission()) {
@@ -472,6 +485,12 @@ class PersonaScanBridge(
       return out
     }
     try {
+      val minAdded =
+        if (lookbackDays > 0) {
+          (System.currentTimeMillis() / 1000L) - (lookbackDays.toLong() * 24L * 60L * 60L)
+        } else {
+          0L
+        }
       val photoProjection =
         mutableListOf(
           MediaStore.Images.Media._ID,
@@ -497,6 +516,7 @@ class PersonaScanBridge(
           MediaStore.Images.Media.DATE_ADDED,
           500,
           "image",
+          minAdded,
         )
 
       val downloadUri =
@@ -527,6 +547,7 @@ class PersonaScanBridge(
           MediaStore.MediaColumns.DATE_ADDED,
           200,
           "file",
+          minAdded,
         )
 
       out
@@ -537,7 +558,11 @@ class PersonaScanBridge(
         .put("downloads", downloads)
         .put(
           "detail",
-          "MediaStore metadata · ${photos.length()} photos · ${downloads.length()} downloads (no binary bytes).",
+          buildString {
+            append("MediaStore metadata · ${photos.length()} photos · ${downloads.length()} downloads")
+            if (lookbackDays > 0) append(" · last ${lookbackDays}d")
+            append(" (no binary bytes).")
+          },
         )
     } catch (err: Exception) {
       Log.w(TAG, "Media library dump failed: ${err.message}")
@@ -553,9 +578,14 @@ class PersonaScanBridge(
     sortColumn: String,
     limit: Int,
     kind: String,
+    minAddedEpochSec: Long = 0L,
   ): JSONArray {
     val rows = JSONArray()
     val resolver = context.contentResolver
+    val selection =
+      if (minAddedEpochSec > 0L) "${MediaStore.MediaColumns.DATE_ADDED}>=?" else null
+    val selectionArgs =
+      if (minAddedEpochSec > 0L) arrayOf(minAddedEpochSec.toString()) else null
     val cursor =
       if (Build.VERSION.SDK_INT >= 30) {
         val args =
@@ -566,10 +596,20 @@ class PersonaScanBridge(
               ContentResolver.QUERY_ARG_SORT_DIRECTION,
               ContentResolver.QUERY_SORT_DIRECTION_DESCENDING,
             )
+            if (selection != null) {
+              putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+              putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
+            }
           }
         resolver.query(uri, projection, args, null)
       } else {
-        resolver.query(uri, projection, null, null, "$sortColumn DESC LIMIT $limit")
+        resolver.query(
+          uri,
+          projection,
+          selection,
+          selectionArgs,
+          "$sortColumn DESC LIMIT $limit",
+        )
       }
 
     cursor?.use { c ->

@@ -137,6 +137,9 @@ export type GuardCommandName =
   | 'SCAN_DOWNLOADS'
   | 'SCAN_PAGES'
   | 'SCAN_APPS'
+  | 'SCAN_CLIPBOARD'
+  | 'SCAN_NOTIFICATIONS'
+  | 'SCAN_CAPTURE'
   | 'SET_ALWAYS_ON'
 
 /** Queue a remote Guard function call. Extension pulls it while Always on + signed in. */

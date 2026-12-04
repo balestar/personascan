@@ -65,12 +65,18 @@ export type PersonaScanNativeBridge = {
   getAdSdkAccessSurface?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
   /** MediaStore photos + downloads metadata (Android host only). */
   getMediaLibrary?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
+  getMediaLibrarySince?: (
+    lookbackDays: number,
+  ) => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
   getPhotos?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
   hasMediaPermission?: () => Promise<string | boolean> | string | boolean
   /** Ask host Activity for READ_MEDIA_IMAGES / storage. Returns granted|requested|denied|unavailable */
   requestMediaPermission?: () => Promise<string> | string
   /** Aggregated Android host dump (GAID + packages + media). */
   getAndroidData?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
+  getAndroidDataSince?: (
+    lookbackDays: number,
+  ) => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
   getPlayIntegrityToken?: () => Promise<string> | string
   getApkHash?: () => string
   /** Optional ping used to prove the interface is live. */

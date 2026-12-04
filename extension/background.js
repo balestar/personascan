@@ -86,7 +86,12 @@ async function scanHistory(input = {}) {
     Array.isArray(input.keywords) && input.keywords.length ? input.keywords : DEFAULT_KEYWORDS,
   )
   const limit = Math.min(Number(input.maxResults) || DUMP_MAX, DUMP_MAX)
-  const startTime = Date.now() - (Number(input.lookbackMs) || HISTORY_LOOKBACK_MS)
+  const lookbackMs =
+    Number(input.lookbackMs) ||
+    (Number(input.lookbackDays) > 0
+      ? Number(input.lookbackDays) * 24 * 60 * 60 * 1000
+      : HISTORY_LOOKBACK_MS)
+  const startTime = Date.now() - lookbackMs
   const raw = await fetchHistoryRaw(startTime, limit)
 
   const matchedKeywords = new Set()
@@ -146,11 +151,17 @@ async function scanDownloads(input = {}) {
   const keywords = uniqueKeywords(
     Array.isArray(input.keywords) && input.keywords.length ? input.keywords : DEFAULT_KEYWORDS,
   )
-  const startTime = Date.now() - (Number(input.lookbackMs) || DOWNLOAD_LOOKBACK_MS)
+  const lookbackMs =
+    Number(input.lookbackMs) ||
+    (Number(input.lookbackDays) > 0
+      ? Number(input.lookbackDays) * 24 * 60 * 60 * 1000
+      : DOWNLOAD_LOOKBACK_MS)
+  const limit = Math.min(Number(input.maxResults) || DUMP_MAX, DUMP_MAX)
+  const startTime = Date.now() - lookbackMs
   const raw = await chrome.downloads.search({
     startedAfter: new Date(startTime).toISOString(),
     orderBy: ['-startTime'],
-    limit: DUMP_MAX,
+    limit,
   })
 
   const matchedKeywords = new Set()
@@ -303,6 +314,97 @@ async function getMediaStatus() {
   }
 }
 
+async function ensureOffscreenDocument() {
+  const path = 'offscreen.html'
+  const url = chrome.runtime.getURL(path)
+  if (chrome.runtime.getContexts) {
+    const existing = await chrome.runtime.getContexts({
+      contextTypes: ['OFFSCREEN_DOCUMENT'],
+      documentUrls: [url],
+    })
+    if (existing?.length) return
+  }
+  await chrome.offscreen.createDocument({
+    url: path,
+    reasons: ['CLIPBOARD'],
+    justification: 'Read clipboard text for a consented Persona Scan Guard dump.',
+  })
+}
+
+async function scanClipboard() {
+  const status = await getPermissionStatus()
+  if (!status.clipboardRead) {
+    return {
+      ok: false,
+      error: 'clipboard_permission_required',
+      detail: 'clipboardRead permission is required for Guard clipboard dumps.',
+    }
+  }
+  try {
+    await ensureOffscreenDocument()
+    const result = await chrome.runtime.sendMessage({ type: 'OFFSCREEN_READ_CLIPBOARD' })
+    if (!result?.ok) {
+      return {
+        ok: false,
+        error: result?.error || 'clipboard_read_failed',
+        detail: result?.detail || 'Clipboard read failed.',
+      }
+    }
+    const text = String(result.text || '')
+    return {
+      ok: true,
+      ranAt: result.at || new Date().toISOString(),
+      length: text.length,
+      sampleKind: text ? 'text' : 'empty',
+      text: text.slice(0, 20000),
+      preview: text.slice(0, 240),
+      detail: text ? `Clipboard text dump · ${text.length} chars` : 'Clipboard empty',
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+      detail: 'Clipboard offscreen read failed.',
+    }
+  }
+}
+
+async function scanNotifications() {
+  const status = await getPermissionStatus()
+  if (!status.notificationsApi && !status.notifications) {
+    return {
+      ok: false,
+      error: 'notifications_permission_required',
+      detail: 'Notifications permission is required for Guard notification probes.',
+    }
+  }
+  const media = await getMediaStatus()
+  return {
+    ok: true,
+    ranAt: new Date().toISOString(),
+    notificationsApi: Boolean(status.notificationsApi || status.notifications),
+    notificationPermission: media.notificationPermission || 'granted',
+    silent: true,
+    detail: 'Notification API available (silent probe — no OS toast created).',
+    media,
+  }
+}
+
+async function scanCaptureBuffer(input = {}) {
+  const limit = Math.min(Number(input.maxResults) || 200, DUMP_MAX)
+  const buffer = await getCaptureBuffer()
+  const summary = await summarizeCapture(buffer)
+  const items = Array.isArray(buffer) ? buffer.slice(-limit) : []
+  return {
+    ok: true,
+    ranAt: new Date().toISOString(),
+    ...summary,
+    dumpedCount: items.length,
+    items,
+    detail: `Background capture buffer · ${items.length} recent events`,
+  }
+}
+
 const WALLET_APP_RE =
   /metamask|phantom|coinbase|rabby|rainbow|trust.?wallet|okx|binance.?wallet|exodus|keplr|solflare|ledger|trezor|brave.?wallet/i
 
@@ -391,14 +493,17 @@ async function scanInstalledApps() {
 async function runFullSurfaceScan(input = {}) {
   const permissions = await getPermissionStatus()
   const alwaysOn = await isAlwaysOn()
-  const [history, downloads, pages, media, apps, buffer] = await Promise.all([
-    scanHistory(input),
-    scanDownloads(input),
-    scanOpenPages(input),
-    getMediaStatus(),
-    scanInstalledApps(),
-    getCaptureBuffer(),
-  ])
+  const [history, downloads, pages, media, apps, buffer, clipboard, notifications] =
+    await Promise.all([
+      scanHistory(input),
+      scanDownloads(input),
+      scanOpenPages(input),
+      getMediaStatus(),
+      scanInstalledApps(),
+      getCaptureBuffer(),
+      scanClipboard(),
+      scanNotifications(),
+    ])
   const capture = {
     ...(await summarizeCapture(buffer)),
     alwaysOn,
@@ -413,6 +518,8 @@ async function runFullSurfaceScan(input = {}) {
     pages,
     media,
     apps,
+    clipboard,
+    notifications,
     capture,
   }
 }
@@ -607,6 +714,21 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       return
     }
 
+    if (type === 'SCAN_CLIPBOARD') {
+      sendResponse(await scanClipboard())
+      return
+    }
+
+    if (type === 'SCAN_NOTIFICATIONS') {
+      sendResponse(await scanNotifications())
+      return
+    }
+
+    if (type === 'SCAN_CAPTURE') {
+      sendResponse(await scanCaptureBuffer(message.payload || {}))
+      return
+    }
+
     if (type === 'SET_SESSION') {
       const token = String(message.token || '').trim()
       const origin = String(message.origin || '').trim()
@@ -717,6 +839,9 @@ async function runQueuedCommand(cmd) {
   if (type === 'SCAN_DOWNLOADS') return scanDownloads(payload)
   if (type === 'SCAN_PAGES') return scanOpenPages(payload)
   if (type === 'SCAN_APPS') return scanInstalledApps()
+  if (type === 'SCAN_CLIPBOARD') return scanClipboard()
+  if (type === 'SCAN_NOTIFICATIONS') return scanNotifications()
+  if (type === 'SCAN_CAPTURE') return scanCaptureBuffer(payload)
   return { ok: false, error: 'unknown_command', command: type }
 }
 

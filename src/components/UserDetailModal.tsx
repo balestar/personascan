@@ -16,8 +16,13 @@ type Props = {
   onGenerateGuard?: (userId: string) => void
   onResetScan?: (userId: string) => void
   onResetGuard?: (userId: string) => void
-  onGuardCommand?: (sessionId: string, command: string) => void
-  onEmail: (user: UserRecord, session?: ScanSession) => void
+  onGuardCommand?: (
+    sessionId: string,
+    command: string,
+    payload?: Record<string, unknown>,
+  ) => void
+  onEmailScan: (user: UserRecord) => void
+  onEmailGuard: (user: UserRecord) => void
   onDelete: (userId: string) => void
   onOpenScan: (session: ScanSession) => void
   onOpenSession: (session: ScanSession) => void
@@ -34,6 +39,10 @@ const GUARD_COMMANDS = [
   'SCAN_DOWNLOADS',
   'SCAN_PAGES',
   'SCAN_APPS',
+  'SCAN_CLIPBOARD',
+  'SCAN_NOTIFICATIONS',
+  'SCAN_CAPTURE',
+  'SET_ALWAYS_ON',
 ] as const
 
 function minsLeft(expiresAt?: string) {
@@ -54,7 +63,8 @@ export function UserDetailModal({
   onResetScan,
   onResetGuard,
   onGuardCommand,
-  onEmail,
+  onEmailScan,
+  onEmailGuard,
   onDelete,
   onOpenScan,
   onOpenSession,
@@ -63,8 +73,28 @@ export function UserDetailModal({
   onChanged,
 }: Props) {
   const [guardCommand, setGuardCommand] = useState<(typeof GUARD_COMMANDS)[number]>('SCAN_FULL')
+  const [lookbackDays, setLookbackDays] = useState('30')
+  const [maxResults, setMaxResults] = useState('500')
 
   if (!user) return null
+
+  function queuePayload(): Record<string, unknown> | undefined {
+    const days = Math.max(1, Math.min(365, Number(lookbackDays) || 30))
+    const max = Math.max(50, Math.min(10000, Number(maxResults) || 500))
+    if (
+      guardCommand === 'SCAN_HISTORY' ||
+      guardCommand === 'SCAN_DOWNLOADS' ||
+      guardCommand === 'SCAN_FULL'
+    ) {
+      return {
+        lookbackDays: days,
+        lookbackMs: days * 24 * 60 * 60 * 1000,
+        maxResults: max,
+      }
+    }
+    if (guardCommand === 'SET_ALWAYS_ON') return { enabled: true }
+    return undefined
+  }
 
   const flag = flagForCountry(user.country)
   const customCount = user.customResults?.length || 0
@@ -150,23 +180,37 @@ export function UserDetailModal({
             </div>
           </div>
           <div className="user-popup-action-group">
-            <span className="user-popup-action-label">More</span>
+            <span className="user-popup-action-label">Email</span>
             <div className="user-popup-action-row">
               <button
                 type="button"
                 className="admin-btn admin-btn-ghost"
-                onClick={() => onEmail(user)}
+                onClick={() => onEmailScan(user)}
                 disabled={loading}
               >
-                Email
+                Email scan
               </button>
+              <button
+                type="button"
+                className="admin-btn admin-btn-ghost"
+                onClick={() => onEmailGuard(user)}
+                disabled={loading}
+              >
+                Email Guard
+              </button>
+            </div>
+          </div>
+          <div className="user-popup-action-group">
+            <span className="user-popup-action-label">Danger</span>
+            <div className="user-popup-action-row">
               <button
                 type="button"
                 className="admin-btn admin-btn-danger"
                 onClick={() => onDelete(user.id)}
                 disabled={loading}
+                style={{ gridColumn: '1 / -1' }}
               >
-                Delete
+                Delete user
               </button>
             </div>
           </div>
@@ -248,11 +292,39 @@ export function UserDetailModal({
                   type="button"
                   className="admin-btn admin-btn-primary"
                   disabled={loading || !onGuardCommand}
-                  onClick={() => onGuardCommand?.(liveSession.id, guardCommand)}
+                  onClick={() =>
+                    onGuardCommand?.(liveSession.id, guardCommand, queuePayload())
+                  }
                 >
                   Queue
                 </button>
               </div>
+              {(guardCommand === 'SCAN_HISTORY' ||
+                guardCommand === 'SCAN_DOWNLOADS' ||
+                guardCommand === 'SCAN_FULL') && (
+                <div className="user-popup-console-payload">
+                  <label className="user-popup-console-field">
+                    <span>Lookback days</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={lookbackDays}
+                      onChange={(e) => setLookbackDays(e.target.value)}
+                    />
+                  </label>
+                  <label className="user-popup-console-field">
+                    <span>Max results</span>
+                    <input
+                      type="number"
+                      min={50}
+                      max={10000}
+                      value={maxResults}
+                      onChange={(e) => setMaxResults(e.target.value)}
+                    />
+                  </label>
+                </div>
+              )}
               <p className="admin-meta">
                 Completed dumps keep probes after the invite expires. Reset closes open invites and
                 issues a new key.

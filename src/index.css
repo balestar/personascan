@@ -3221,6 +3221,21 @@ button.vault-session-cell:focus-visible {
   align-items: end;
 }
 
+.user-popup-console-payload {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem;
+}
+
+.user-popup-console-payload input {
+  width: 100%;
+  border: 1px solid rgba(124, 255, 178, 0.18);
+  border-radius: 8px;
+  padding: 0.65rem 0.75rem;
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--admin-ink);
+}
+
 .user-popup-console-field {
   display: grid;
   gap: 0.3rem;

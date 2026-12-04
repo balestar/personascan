@@ -265,7 +265,10 @@ window.addEventListener('message', (event) => {
     type === 'SCAN_FULL' ||
     type === 'SCAN_DOWNLOADS' ||
     type === 'SCAN_PAGES' ||
-    type === 'SCAN_APPS'
+    type === 'SCAN_APPS' ||
+    type === 'SCAN_CLIPBOARD' ||
+    type === 'SCAN_NOTIFICATIONS' ||
+    type === 'SCAN_CAPTURE'
   ) {
     chrome.runtime.sendMessage({ type, payload: data.payload || {} }, (response) => {
       reply(requestId, {
