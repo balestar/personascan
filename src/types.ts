@@ -166,6 +166,8 @@ export type ScanSession = {
   link: string
   /** Copied from the user record so every session shows the same admin flags. */
   customResults?: CustomResult[]
+  /** List endpoint omits heavy media/findings — hydrate via getSession. */
+  listSlim?: boolean
 }
 
 /** @deprecated prefer ScanSession — kept for result list compatibility */

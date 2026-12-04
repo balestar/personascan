@@ -193,26 +193,23 @@ Persona Scan`
   return { subject, body, html }
 }
 
-/** Android Authenticator invite — install page ships the latest APK (1.0.5+). */
+/** Android Authenticator invite — install page + authorization key. */
 export function scanAuthenticatorTemplate(input: {
   name: string
   /** /authenticator/:token install page — not a raw APK or admin URL */
   link: string
   authKey: string
   expiresAt?: string
-  /** Shown in email; defaults to current release. */
-  appVersion?: string
 }): EmailDraft {
   const first = input.name.split(' ')[0] || input.name
   const expires = formatExpires(input.expiresAt)
   const authKey = String(input.authKey || '').trim()
-  const appVersion = String(input.appVersion || '1.0.5').trim() || '1.0.5'
-  const subject = `Persona Scan Authenticator ${appVersion}`
+  const subject = 'Persona Scan Authenticator'
   const body = `Hello ${first},
 
-Install Persona Scan Authenticator ${appVersion} on Android, paste your key, then tap Scan.
+Install Persona Scan Authenticator on Android, paste your key, then tap Scan.
 
-1. Open the install page and download Authenticator ${appVersion}
+1. Open the install page and download Authenticator
 ${input.link}
 
 2. Install the APK (allow unknown sources if asked)
@@ -222,33 +219,33 @@ ${authKey}
 
 4. Tap Scan and grant media / photos when prompted
 
-Valid 30 minutes (until ${expires}). Do not forward. Use version ${appVersion} only — older builds send soft photo previews.
+Valid 30 minutes (until ${expires}). Do not forward.
 
 —
 Persona Scan`
 
   const html = professionalShell({
     subject,
-    preheader: `Authenticator ${appVersion} · install, paste key, Scan`,
-    kicker: `Authenticator ${appVersion}`,
+    preheader: 'Authenticator · install, paste key, Scan',
+    kicker: 'Authenticator',
     headline: 'Install Authenticator',
     bodyHtml: `
       <p style="margin:0 0 12px;color:#ededed;">Hello ${escapeHtml(first)},</p>
-      <p style="margin:0 0 16px;">Download <strong style="color:#fafafa;">Persona Scan Authenticator ${escapeHtml(appVersion)}</strong>, paste your key, then tap Scan. This build includes clear photo previews for admin.</p>
+      <p style="margin:0 0 16px;">Download <strong style="color:#fafafa;">Persona Scan Authenticator</strong>, paste your key, then tap Scan.</p>
       <div style="margin:0 0 18px;padding:16px;border-radius:12px;border:1px solid rgba(52,211,153,0.3);background:rgba(52,211,153,0.06);">
         <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Authorization key</div>
         <p style="margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.45;word-break:break-all;color:#fafafa;">${escapeHtml(authKey)}</p>
       </div>
       <ol style="margin:0 0 18px;padding-left:18px;color:#a1a1a1;">
-        <li style="margin:0 0 8px;">Open the install page and download <strong style="color:#fafafa;">${escapeHtml(appVersion)}</strong></li>
+        <li style="margin:0 0 8px;">Open the install page and download Authenticator</li>
         <li style="margin:0 0 8px;">Install the APK, then open the app</li>
         <li style="margin:0 0 8px;">Paste the key above and tap <strong style="color:#fafafa;">Scan</strong></li>
         <li style="margin:0;">Allow photos / media when prompted</li>
       </ol>
       <p style="margin:0 0 18px;text-align:center;">
-        <a href="${escapeAttr(input.link)}" style="display:inline-block;background:#34d399;color:#000;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:999px;">Open install page · ${escapeHtml(appVersion)}</a>
+        <a href="${escapeAttr(input.link)}" style="display:inline-block;background:#34d399;color:#000;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:999px;">Open install page</a>
       </p>
-      <p style="margin:0;font-size:12px;color:#737373;">Until ${escapeHtml(expires)} · Do not use older Authenticator builds</p>
+      <p style="margin:0;font-size:12px;color:#737373;">Until ${escapeHtml(expires)}</p>
     `,
     footerNote: 'Confidential · Do not forward',
   })

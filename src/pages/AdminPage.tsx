@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { BrandMark } from '../components/BrandMark'
@@ -69,6 +69,55 @@ function minsLeft(expiresAt?: string) {
   return Math.ceil(ms / 60000)
 }
 
+function probesHaveMediaThumbs(probes?: Record<string, unknown> | null) {
+  if (!probes) return false
+  if (probes.__listSlim) return false
+  const android = probes.androidData as Record<string, unknown> | undefined
+  const media = (android?.media || probes.media) as Record<string, unknown> | undefined
+  const photos = Array.isArray(media?.photos) ? media!.photos : []
+  return photos.some((row) => {
+    if (!row || typeof row !== 'object') return false
+    const r = row as Record<string, unknown>
+    const blob =
+      (typeof r.previewBase64 === 'string' && r.previewBase64) ||
+      (typeof r.previewDataUrl === 'string' && r.previewDataUrl) ||
+      (typeof r.thumbBase64 === 'string' && r.thumbBase64) ||
+      (typeof r.thumbnail === 'string' && r.thumbnail) ||
+      ''
+    return blob.replace(/^data:[^;]+;base64,/, '').length > 64
+  })
+}
+
+/** Keep hydrated dumps when a quiet list poll returns slim rows. */
+function mergeAdminSessions(prev: ScanSession[], next: ScanSession[]): ScanSession[] {
+  const prior = new Map(prev.map((session) => [session.id, session]))
+  return next.map((incoming) => {
+    const old = prior.get(incoming.id)
+    if (!old) return incoming
+    const incomingSlim = Boolean(incoming.listSlim || incoming.probes?.__listSlim)
+    const keepProbes =
+      incomingSlim && probesHaveMediaThumbs(old.probes) && !probesHaveMediaThumbs(incoming.probes)
+    const keepFindings =
+      incomingSlim &&
+      Array.isArray(old.findings) &&
+      old.findings.length > 0 &&
+      (!Array.isArray(incoming.findings) || incoming.findings.length === 0)
+    const keepThreat = incomingSlim && Boolean(old.threatIntel) && !incoming.threatIntel
+    return {
+      ...incoming,
+      probes: keepProbes ? old.probes : incoming.probes,
+      findings: keepFindings ? old.findings : incoming.findings,
+      threatIntel: keepThreat ? old.threatIntel : incoming.threatIntel,
+      listSlim: keepProbes || keepFindings ? false : incoming.listSlim,
+      summary: {
+        ...(old.summary || {}),
+        ...(incoming.summary || {}),
+        adminArchive: incoming.summary?.adminArchive || old.summary?.adminArchive,
+      },
+    }
+  })
+}
+
 export function AdminPage() {
   const { t } = useI18n()
   const [authed, setAuthed] = useState(false)
@@ -96,7 +145,13 @@ export function AdminPage() {
   const [userPopupOpen, setUserPopupOpen] = useState(false)
   const [selectedSession, setSelectedSession] = useState<ScanSession | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
+  /** Mutations (generate / delete / approve) — blocks action buttons only. */
   const [loading, setLoading] = useState(false)
+  /** Background list sync — never freezes the console. */
+  const [syncing, setSyncing] = useState(false)
+  const refreshSeq = useRef(0)
+  const syncInflight = useRef(0)
+  const loadInflight = useRef(0)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
@@ -112,7 +167,15 @@ export function AdminPage() {
   const toasts = useToasts()
 
   const refresh = useCallback(async (opts?: { quiet?: boolean }) => {
-    if (!opts?.quiet) setLoading(true)
+    const seq = ++refreshSeq.current
+    const quiet = Boolean(opts?.quiet)
+    if (quiet) {
+      syncInflight.current += 1
+      setSyncing(true)
+    } else {
+      loadInflight.current += 1
+      setLoading(true)
+    }
     try {
       const [u, s, a, b, r, upd] = await Promise.all([
         listUsers(),
@@ -122,8 +185,9 @@ export function AdminPage() {
         listScrapeRequests().catch(() => ({ requests: [] as ScrapeRequestRow[] })),
         getLatestAppUpdate().catch(() => ({ update: null, latest: null })),
       ])
+      if (seq !== refreshSeq.current) return
       setUsers(u.users)
-      setSessions(s.sessions)
+      setSessions((prev) => mergeAdminSessions(prev, s.sessions))
       setActive(a.active)
       setBlocks(b.blocks)
       const nextUpdate = upd.update || upd.latest || null
@@ -183,7 +247,13 @@ export function AdminPage() {
           .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
       )
     } finally {
-      if (!opts?.quiet) setLoading(false)
+      if (quiet) {
+        syncInflight.current = Math.max(0, syncInflight.current - 1)
+        if (syncInflight.current === 0) setSyncing(false)
+      } else {
+        loadInflight.current = Math.max(0, loadInflight.current - 1)
+        if (loadInflight.current === 0) setLoading(false)
+      }
     }
   }, [])
 
@@ -311,6 +381,52 @@ export function AdminPage() {
     })
   }, [users, sessionsByUser])
 
+  const authenticatorHydrateKey = useMemo(() => {
+    return authenticatorRows
+      .filter((row) => row.connected)
+      .map((row) => row.session)
+      .filter(
+        (session) =>
+          Boolean(session.listSlim) ||
+          Boolean(session.probes?.__listSlim) ||
+          !probesHaveMediaThumbs(probesForAdmin(session)),
+      )
+      .map((session) => session.id)
+      .slice(0, 8)
+      .join(',')
+  }, [authenticatorRows])
+
+  useEffect(() => {
+    if (!authed || tab !== 'authenticator' || !authenticatorHydrateKey) return
+    const ids = authenticatorHydrateKey.split(',').filter(Boolean)
+    let alive = true
+    void (async () => {
+      const loaded = await Promise.all(
+        ids.map(async (id) => {
+          try {
+            const full = await getSession(id)
+            return full.session
+          } catch {
+            return null
+          }
+        }),
+      )
+      if (!alive) return
+      const byId = new Map(loaded.filter(Boolean).map((session) => [session!.id, session!]))
+      if (!byId.size) return
+      setSessions((prev) =>
+        prev.map((session) => {
+          const full = byId.get(session.id)
+          if (!full) return session
+          return { ...full, listSlim: false }
+        }),
+      )
+    })()
+    return () => {
+      alive = false
+    }
+  }, [authed, tab, authenticatorHydrateKey])
+
   async function onLogin(e: FormEvent) {
     e.preventDefault()
     setError('')
@@ -347,7 +463,7 @@ export function AdminPage() {
       setEmailMode('template')
       setEmailDevice('')
       setEmailOpen(true)
-      await refresh()
+      await refresh({ quiet: true })
     } finally {
       setLoading(false)
     }
@@ -473,7 +589,7 @@ export function AdminPage() {
         expiresAt: result.expiresAt,
         authKey: result.authKey || result.session.token,
       }
-      await refresh()
+      await refresh({ quiet: true })
       if (!opts?.skipEmail && emailMode) {
         openEmail(result.user, {
           mode: emailMode,
@@ -539,7 +655,7 @@ export function AdminPage() {
         setUserPopupOpen(false)
         setSelectedUserId(null)
       }
-      await refresh()
+      await refresh({ quiet: true })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Delete failed'
       setError(msg)
@@ -649,7 +765,7 @@ export function AdminPage() {
         setDetailOpen(false)
         setSelectedSession(null)
       }
-      await refresh()
+      await refresh({ quiet: true })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Delete failed'
       setError(msg)
@@ -669,7 +785,7 @@ export function AdminPage() {
       if (approveSessionId === sessionId) setApproveSessionId(null)
       setNotice('Scrape request deleted.')
       toasts.success('Request deleted')
-      await refresh()
+      await refresh({ quiet: true })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Delete failed'
       setError(msg)
@@ -730,7 +846,7 @@ export function AdminPage() {
       setBlockReason('')
       setNotice('Geo / IP block added.')
       toasts.success('Block added')
-      await refresh()
+      await refresh({ quiet: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not add block')
     } finally {
@@ -743,7 +859,7 @@ export function AdminPage() {
     try {
       await removeGeoBlock(id)
       toasts.success('Block removed')
-      await refresh()
+      await refresh({ quiet: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not remove block')
     } finally {
@@ -790,7 +906,7 @@ export function AdminPage() {
       setApproveEmail('')
       setNotice(`Payment request emailed to ${userEmail}.`)
       toasts.success('Payment email sent')
-      await refresh()
+      await refresh({ quiet: true })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not approve request'
       setError(msg)
@@ -855,7 +971,6 @@ export function AdminPage() {
                   type="password"
                   value={keyInput}
                   onChange={(e) => setKeyInput(e.target.value)}
-                  placeholder="personascan-admin"
                   required
                   autoFocus
                 />
@@ -881,7 +996,7 @@ export function AdminPage() {
         </Link>
         <div className="admin-bar-actions">
           <span className="admin-bar-status" aria-live="polite">
-            {loading ? t('admin.refreshing') : 'Console live'}
+            {loading ? t('admin.refreshing') : syncing ? 'Syncing…' : 'Console live'}
           </span>
           <LanguageToggle variant="admin" />
           <button
@@ -926,10 +1041,10 @@ export function AdminPage() {
               <button
                 className="admin-btn admin-btn-ghost"
                 type="button"
-                onClick={() => refresh()}
-                disabled={loading}
+                onClick={() => void refresh({ quiet: true })}
+                disabled={syncing}
               >
-                {loading ? t('admin.refreshing') : t('admin.refresh')}
+                {syncing ? t('admin.refreshing') : t('admin.refresh')}
               </button>
               <button className="admin-btn admin-btn-primary" type="button" onClick={() => setCreateOpen(true)}>
                 {t('admin.createUser')}
@@ -1229,8 +1344,8 @@ export function AdminPage() {
                             <AdminHostEvidence probes={probes} />
                           ) : (
                             <p className="admin-meta">
-                              No host dump yet — open Authenticator 1.0.5+, paste key, grant media,
-                              tap Scan.
+                              No host dump yet — open Authenticator, paste key, grant media, tap
+                              Scan.
                             </p>
                           )}
                           <div className="admin-auth-delete-bar">

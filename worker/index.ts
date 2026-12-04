@@ -246,7 +246,7 @@ async function sessionForRecipient(env: Env, session: Json) {
   }
 }
 
-async function attachCustomResults(env: Env, sessions: Json[]) {
+async function attachCustomResults(env: Env, sessions: Json[], opts?: { list?: boolean }) {
   const ids = [...new Set(sessions.map((s) => String(s.user_id || '')).filter(Boolean))]
   const customByUser: Record<string, unknown[]> = {}
   if (ids.length) {
@@ -256,8 +256,9 @@ async function attachCustomResults(env: Env, sessions: Json[]) {
     })) as Json[]
     for (const u of rows) customByUser[String(u.id)] = parseCustomResults(u.custom_results)
   }
+  const map = opts?.list ? mapSessionList : mapSession
   return sessions.map((s) => ({
-    ...mapSession(s),
+    ...map(s),
     customResults: customByUser[String(s.user_id)] || [],
   }))
 }
@@ -318,6 +319,71 @@ function mapSession(row: Json) {
     summary: adminSummary,
     dumpedAt: row.dumped_at || summary?.dumpedAt,
     link: row.link,
+  }
+}
+
+/** Drop MediaStore JPEG payloads from list responses — admin hydrates via GET /sessions/:id. */
+function slimMediaRows(rows: unknown): unknown[] {
+  if (!Array.isArray(rows)) return []
+  return rows.map((raw) => {
+    if (!raw || typeof raw !== 'object') return raw
+    const row = { ...(raw as Json) }
+    const hadThumb = Boolean(
+      (typeof row.thumbBase64 === 'string' && row.thumbBase64.length > 64) ||
+        (typeof row.previewBase64 === 'string' && row.previewBase64.length > 64) ||
+        (typeof row.previewDataUrl === 'string' && row.previewDataUrl.length > 64) ||
+        (typeof row.thumbnail === 'string' && row.thumbnail.length > 64) ||
+        row.hasThumb === true,
+    )
+    delete row.thumbBase64
+    delete row.thumbnail
+    delete row.previewBase64
+    delete row.previewDataUrl
+    if (hadThumb) row.hasThumb = true
+    return row
+  })
+}
+
+function slimProbesForList(probes: unknown): Json | null {
+  if (!probes || typeof probes !== 'object') return probes ? (probes as Json) : null
+  const out = { ...(probes as Json), __listSlim: true }
+  const android = out.androidData && typeof out.androidData === 'object' ? { ...(out.androidData as Json) } : null
+  if (android) {
+    const media = android.media && typeof android.media === 'object' ? { ...(android.media as Json) } : null
+    if (media) {
+      media.photos = slimMediaRows(media.photos)
+      media.downloads = slimMediaRows(media.downloads)
+      android.media = media
+    }
+    out.androidData = android
+  }
+  const media = out.media && typeof out.media === 'object' ? { ...(out.media as Json) } : null
+  if (media) {
+    media.photos = slimMediaRows(media.photos)
+    media.downloads = slimMediaRows(media.downloads)
+    out.media = media
+  }
+  return out
+}
+
+/** List payload: no findings blobs, no adminArchive, no photo base64. */
+function mapSessionList(row: Json) {
+  const full = mapSession(row)
+  const summary =
+    full.summary && typeof full.summary === 'object' ? { ...(full.summary as Json) } : undefined
+  if (summary && 'adminArchive' in summary) {
+    summary.hasAdminArchive = true
+    delete summary.adminArchive
+  }
+  const findingsCount = Array.isArray(full.findings) ? full.findings.length : 0
+  if (summary && findingsCount && summary.total == null) summary.total = findingsCount
+  return {
+    ...full,
+    findings: [],
+    probes: slimProbesForList(full.probes),
+    threatIntel: null,
+    summary,
+    listSlim: true,
   }
 }
 
@@ -911,12 +977,26 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
   if (path === '/api/admin/sessions' && method === 'GET') {
     if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
     const userId = url.searchParams.get('userId')
+    // Soft-close expired invites in one PATCH — avoid N+1 writes that stall admin sync.
+    const nowIso = new Date().toISOString()
+    const expireQ = userId
+      ? `?user_id=eq.${encodeURIComponent(userId)}&status=in.(pending,active)&expires_at=lt.${encodeURIComponent(nowIso)}`
+      : `?status=in.(pending,active)&expires_at=lt.${encodeURIComponent(nowIso)}`
+    await sb(env, 'personascan_sessions', {
+      method: 'PATCH',
+      query: expireQ,
+      body: JSON.stringify({ status: 'expired' }),
+    }).catch(() => null)
     const q = userId
       ? `?user_id=eq.${encodeURIComponent(userId)}&order=created_at.desc`
       : '?order=created_at.desc'
     const rows = (await sb(env, 'personascan_sessions', { method: 'GET', query: q })) as Json[]
-    const sessions = await Promise.all(rows.map((s) => closeIfExpired(env, s)))
-    return json({ sessions: await attachCustomResults(env, sessions) })
+    const sessions = rows.map((s) =>
+      isPastExpiry(s) && s.status !== 'blocked' && s.status !== 'expired'
+        ? { ...s, status: 'expired' }
+        : s,
+    )
+    return json({ sessions: await attachCustomResults(env, sessions, { list: true }) })
   }
 
   const sessionMatch = path.match(/^\/api\/admin\/sessions\/([^/]+)$/)
