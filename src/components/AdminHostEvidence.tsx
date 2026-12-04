@@ -11,9 +11,24 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 type FunctionCall = {
   name: string
+  label: string
   ok: boolean
+  skipped: boolean
   detail: string
   evidence: string
+}
+
+const FN_LABELS: Record<string, string> = {
+  getMediaLibrary: 'Media library',
+  getMicrophoneSample: 'Microphone',
+  getCameraSnapshot: 'Camera',
+  getInstalledPackages: 'Packages',
+  getOsApps: 'OS apps',
+  getAdvertisingId: 'GAID',
+  getGaidInfo: 'GAID',
+  getPermissionStatus: 'Permissions',
+  getNotifications: 'Notifications',
+  getSms: 'Messages',
 }
 
 type OsApp = {
@@ -68,18 +83,32 @@ export function AdminHostEvidence({ probes, compact = false }: Props) {
 
   const calls = useMemo(() => {
     const raw = Array.isArray(android?.functionCalls) ? android!.functionCalls : []
-    return raw
-      .map((row) => {
-        const r = asRecord(row)
-        if (!r) return null
-        return {
-          name: String(r.name || ''),
-          ok: Boolean(r.ok),
-          detail: String(r.detail || ''),
-          evidence: String(r.evidence || ''),
-        } satisfies FunctionCall
+    const seen = new Set<string>()
+    const next: FunctionCall[] = []
+    for (const row of raw) {
+      const r = asRecord(row)
+      if (!r) continue
+      const name = String(r.name || '').trim()
+      if (!name || seen.has(name)) continue
+      // Prefer getAdvertisingId over duplicate getGaidInfo.
+      if (name === 'getGaidInfo' && raw.some((x) => asRecord(x)?.name === 'getAdvertisingId')) {
+        continue
+      }
+      seen.add(name)
+      const evidence = String(r.evidence || '')
+      const skipped =
+        evidence === 'skipped' ||
+        /not collected|play protect|not used/i.test(String(r.detail || ''))
+      next.push({
+        name,
+        label: FN_LABELS[name] || name.replace(/^get/, '').replace(/([A-Z])/g, ' $1').trim(),
+        ok: Boolean(r.ok),
+        skipped,
+        detail: String(r.detail || ''),
+        evidence,
       })
-      .filter((c): c is FunctionCall => Boolean(c?.name))
+    }
+    return next
   }, [android])
 
   const camera = asRecord(android?.camera)
@@ -152,17 +181,18 @@ export function AdminHostEvidence({ probes, compact = false }: Props) {
     <div className={`admin-host-evidence${compact ? ' is-compact' : ''}`}>
       {calls.length > 0 ? (
         <div className="admin-fn-calls" aria-label="Host function calls">
-          <strong>Function calls</strong>
+          <strong>Host functions</strong>
           <div className="admin-fn-calls__row">
             {calls.map((call) => (
               <span
                 key={call.name}
-                className={`admin-fn-chip${call.ok ? ' is-ok' : ' is-bad'}`}
-                title={call.detail}
+                className={`admin-fn-chip${
+                  call.skipped ? ' is-skip' : call.ok ? ' is-ok' : ' is-bad'
+                }`}
+                title={call.detail || call.name}
               >
-                <em>{call.ok ? 'OK' : 'NO'}</em>
-                {call.name}
-                {call.evidence ? <small>{call.evidence}</small> : null}
+                <em>{call.skipped ? 'SKIP' : call.ok ? 'OK' : 'NO'}</em>
+                <span>{call.label}</span>
               </span>
             ))}
           </div>

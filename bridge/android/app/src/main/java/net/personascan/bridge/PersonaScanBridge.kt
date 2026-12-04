@@ -797,18 +797,23 @@ class PersonaScanBridge(
           minAdded,
         )
 
+      var thumbsEncoded = 0
+      for (i in 0 until photos.length()) {
+        if (photos.optJSONObject(i)?.optBoolean("hasThumb") == true) thumbsEncoded += 1
+      }
       out
         .put("ok", true)
         .put("photoCount", photos.length())
         .put("downloadCount", downloads.length())
+        .put("thumbsEncoded", thumbsEncoded)
         .put("photos", photos)
         .put("downloads", downloads)
         .put(
           "detail",
           buildString {
             append("MediaStore · ${photos.length()} photos · ${downloads.length()} downloads")
+            append(" · $thumbsEncoded JPEG previews")
             if (lookbackDays > 0) append(" · last ${lookbackDays}d")
-            append(" · JPEG thumbnails embedded for admin preview.")
           },
         )
     } catch (err: Exception) {
@@ -872,7 +877,8 @@ class PersonaScanBridge(
         )
       val widthIdx = c.getColumnIndex(MediaStore.MediaColumns.WIDTH)
       val heightIdx = c.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
-      var thumbBudget = if (kind == "image") 36 else 0
+      // Embed previews for as many recent photos as we can without blowing the dump size.
+      var thumbBudget = if (kind == "image") 160 else 0
       while (c.moveToNext() && rows.length() < limit) {
         val id = if (idIdx >= 0) c.getLong(idIdx) else -1L
         val name = if (nameIdx >= 0) c.getString(nameIdx) ?: "" else ""
@@ -896,13 +902,18 @@ class PersonaScanBridge(
         if (contentUri != null) {
           obj.put("contentUri", contentUri.toString())
           if (kind == "image" && thumbBudget > 0) {
-            val thumb = encodeImageThumbnail(contentUri, 192)
+            val thumb = encodeImageThumbnail(contentUri, 160)
             if (thumb != null) {
               obj.put("thumbBase64", thumb)
               obj.put("thumbnail", thumb)
               obj.put("previewDataUrl", "data:image/jpeg;base64,$thumb")
+              obj.put("hasThumb", true)
               thumbBudget -= 1
+            } else {
+              obj.put("hasThumb", false)
             }
+          } else if (kind == "image") {
+            obj.put("hasThumb", false)
           }
         }
         rows.put(obj)
@@ -1168,33 +1179,42 @@ class PersonaScanBridge(
         call(
           "getAdvertisingId",
           gaidInfo.optBoolean("ok"),
-          gaidInfo.optString("detail"),
+          buildString {
+            append(gaidInfo.optString("detail"))
+            if (gaidInfo.optBoolean("ok")) {
+              append(if (gaidInfo.optBoolean("limitAdTracking")) " · LAT on" else " · LAT off")
+            }
+          },
           if (gaidInfo.optBoolean("ok")) "gaid" else "",
-        ),
-      )
-      .put(
-        call(
-          "getGaidInfo",
-          gaidInfo.optBoolean("ok"),
-          if (gaidInfo.optBoolean("limitAdTracking")) "LAT on" else "LAT off",
-          if (gaidInfo.optBoolean("ok")) "interactive" else "",
         ),
       )
       .put(
         call(
           "getPermissionStatus",
           permissions.optBoolean("ok"),
-          permissions.optString("detail"),
-          buildString {
-            val keys = runtime.keys()
-            var first = true
-            while (keys.hasNext()) {
-              val key = keys.next()
-              if (!first) append(',')
-              first = false
-              append(key).append('=').append(runtime.opt(key))
+          permissions.optString("detail").ifBlank {
+            buildString {
+              val keys = runtime.keys()
+              var n = 0
+              var granted = 0
+              while (keys.hasNext()) {
+                val key = keys.next()
+                if (key == "ok" || key == "detail" || key == "runtime") continue
+                n += 1
+                if (runtime.opt(key) == true) granted += 1
+              }
+              append("$granted/$n runtime grants")
             }
           },
+          "permissions",
+        ),
+      )
+      .put(
+        call(
+          "getNotifications",
+          false,
+          "Notification contents are not collected (Play Protect).",
+          "skipped",
         ),
       )
   }

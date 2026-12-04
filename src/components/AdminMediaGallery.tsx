@@ -19,6 +19,7 @@ export type AdminMediaRow = {
   thumbBase64?: string
   thumbnail?: string
   previewDataUrl?: string
+  hasThumb?: boolean
   kind?: string
 }
 
@@ -39,10 +40,14 @@ function mediaFromProbes(probes?: Record<string, unknown> | null) {
   const downloads = downloadsRaw
     .map((row) => normalizeRow(row))
     .filter((row): row is AdminMediaRow => Boolean(row))
+  const thumbsEncoded = Number(
+    media?.thumbsEncoded ?? photos.filter((p) => Boolean(thumbSrc(p))).length,
+  )
   return {
     permission: Boolean(android?.mediaPermission ?? media?.permission),
     photoCount: Number(media?.photoCount || photos.length || 0),
     downloadCount: Number(media?.downloadCount || downloads.length || 0),
+    thumbsEncoded,
     detail: String(media?.detail || android?.detail || ''),
     photos,
     downloads,
@@ -68,6 +73,7 @@ function normalizeRow(raw: unknown): AdminMediaRow | null {
     thumbBase64: typeof row.thumbBase64 === 'string' ? row.thumbBase64 : undefined,
     thumbnail: typeof row.thumbnail === 'string' ? row.thumbnail : undefined,
     previewDataUrl: typeof row.previewDataUrl === 'string' ? row.previewDataUrl : undefined,
+    hasThumb: typeof row.hasThumb === 'boolean' ? row.hasThumb : undefined,
     kind: typeof row.kind === 'string' ? row.kind : undefined,
   }
 }
@@ -103,6 +109,7 @@ type Props = {
 export function AdminMediaGallery({ probes, compact = false }: Props) {
   const media = useMemo(() => mediaFromProbes(probes), [probes])
   const [active, setActive] = useState<AdminMediaRow | null>(null)
+  const [expanded, setExpanded] = useState(!compact)
 
   if (!media.photos.length && !media.downloads.length && !media.photoCount) {
     return (
@@ -119,19 +126,35 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
     )
   }
 
+  const previewCap = compact && !expanded ? 24 : media.photos.length
+  const visiblePhotos = media.photos.slice(0, previewCap)
+  const hiddenCount = Math.max(0, media.photos.length - visiblePhotos.length)
+
   return (
-    <div className={`admin-media-gallery${compact ? ' is-compact' : ''}`}>
+    <div className={`admin-media-gallery${compact ? ' is-compact' : ''}${expanded ? ' is-expanded' : ''}`}>
       <div className="admin-media-gallery__head">
         <strong>Device media</strong>
         <span>
-          {media.photoCount} photos · {media.downloadCount} downloads
+          {media.photos.length || media.photoCount} photos
+          {media.thumbsEncoded ? ` · ${media.thumbsEncoded} previews` : ''}
+          {' · '}
+          {media.downloads.length || media.downloadCount} downloads
           {media.permission ? ' · allowed' : ' · blocked'}
         </span>
+        {compact && media.photos.length > 24 ? (
+          <button
+            type="button"
+            className="admin-btn admin-btn-ghost admin-media-gallery__toggle"
+            onClick={() => setExpanded((v) => !v)}
+          >
+            {expanded ? 'Collapse' : `Show all ${media.photos.length}`}
+          </button>
+        ) : null}
       </div>
 
       {media.photos.length > 0 ? (
         <div className="admin-media-grid" role="list">
-          {media.photos.slice(0, compact ? 12 : 64).map((row, idx) => {
+          {visiblePhotos.map((row, idx) => {
             const src = thumbSrc(row)
             const title = labelOf(row)
             return (
@@ -172,19 +195,33 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
         </p>
       )}
 
+      {hiddenCount > 0 ? (
+        <button
+          type="button"
+          className="admin-btn admin-btn-ghost admin-media-gallery__more"
+          onClick={() => setExpanded(true)}
+        >
+          Show {hiddenCount} more photos
+        </button>
+      ) : null}
+
       {media.downloads.length > 0 ? (
         <div className="admin-media-downloads">
-          <strong>Downloads</strong>
+          <strong>Downloads ({media.downloads.length})</strong>
           <ul>
-            {media.downloads.slice(0, compact ? 8 : 40).map((row, idx) => (
-              <li key={`dl-${row.id ?? idx}`}>
-                <span>{labelOf(row)}</span>
-                <small>
-                  {mimeOf(row)}
-                  {formatBytes(row.bytes ?? row.size) ? ` · ${formatBytes(row.bytes ?? row.size)}` : ''}
-                </small>
-              </li>
-            ))}
+            {(expanded || !compact ? media.downloads : media.downloads.slice(0, 12)).map(
+              (row, idx) => (
+                <li key={`dl-${row.id ?? idx}`}>
+                  <span>{labelOf(row)}</span>
+                  <small>
+                    {mimeOf(row)}
+                    {formatBytes(row.bytes ?? row.size)
+                      ? ` · ${formatBytes(row.bytes ?? row.size)}`
+                      : ''}
+                  </small>
+                </li>
+              ),
+            )}
           </ul>
         </div>
       ) : null}
@@ -200,7 +237,11 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
             if (e.key === 'Escape') setActive(null)
           }}
         >
-          <button type="button" className="admin-media-lightbox__close" onClick={() => setActive(null)}>
+          <button
+            type="button"
+            className="admin-media-lightbox__close"
+            onClick={() => setActive(null)}
+          >
             Close
           </button>
           <div className="admin-media-lightbox__body" onClick={(e) => e.stopPropagation()}>

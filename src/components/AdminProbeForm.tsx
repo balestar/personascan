@@ -156,31 +156,16 @@ function collectProbeFields(probes: Record<string, unknown> | null | undefined):
       }
     }
 
-    // List photo / download metadata rows (names, not binary bytes).
+    // Photo / download rows are rendered by AdminHostEvidence gallery — avoid stale text dumps.
     const photos = Array.isArray(media?.photos) ? (media!.photos as unknown[]) : []
-    photos.slice(0, 80).forEach((item, idx) => {
-      const row = asRecord(item)
-      push(
-        fields,
-        'Android photos',
-        `Photo ${idx + 1}`,
-        row
-          ? `${row.displayName || row.name || 'unnamed'} · ${row.mimeType || '—'} · ${row.width || '?'}×${row.height || '?'} · ${row.size || 0}b`
-          : item,
-        true,
-      )
-    })
     const downloads = Array.isArray(media?.downloads) ? (media!.downloads as unknown[]) : []
-    downloads.slice(0, 40).forEach((item, idx) => {
-      const row = asRecord(item)
-      push(
-        fields,
-        'Android downloads',
-        `Download ${idx + 1}`,
-        row ? `${row.displayName || row.name || 'unnamed'} · ${row.mimeType || '—'} · ${row.size || 0}b` : item,
-        true,
-      )
-    })
+    push(
+      fields,
+      'Android MediaStore',
+      'Photo rows',
+      `${photos.length} in dump${media?.thumbsEncoded != null ? ` · ${media.thumbsEncoded} previews` : ''}`,
+    )
+    push(fields, 'Android MediaStore', 'Download rows', `${downloads.length} in dump`)
   }
 
   const surface = asRecord(probes.extensionSurface)

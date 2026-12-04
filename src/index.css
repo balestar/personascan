@@ -4686,16 +4686,45 @@ button.vault-session-cell:focus-visible {
   color: #ff8f8f;
 }
 
+.admin-user--auth {
+  overflow: hidden;
+}
+
+.admin-user--auth .admin-user-toggle {
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-user--auth .admin-user-copy {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.admin-user--auth .admin-custom-chips {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
 .admin-auth-detail {
   display: grid;
-  gap: 0.35rem;
-  padding: 0.55rem 0.85rem 0.85rem 2.6rem;
+  gap: 0.65rem;
+  padding: 0.65rem 0.85rem 0.95rem;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.admin-auth-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 0.35rem 0.85rem;
 }
 
 .admin-auth-detail .admin-meta {
   margin: 0;
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .admin-auth-detail .admin-meta.mono,
@@ -4883,9 +4912,21 @@ button.vault-session-cell:focus-visible {
   color: #6ee7b7;
 }
 
+.admin-fn-chip.is-skip em {
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+
 .admin-fn-chip small {
   font-weight: 600;
   color: #9ca3af;
+}
+
+.admin-fn-chip > span {
+  max-width: 9.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .admin-host-evidence__grid {
@@ -5000,11 +5041,30 @@ button.vault-session-cell:focus-visible {
   margin: 0.45rem 0 0;
 }
 
+.admin-media-gallery.is-compact .admin-media-grid {
+  max-height: 220px;
+  overflow: auto;
+  padding-right: 0.15rem;
+}
+
+.admin-media-gallery.is-compact.is-expanded .admin-media-grid {
+  max-height: min(70vh, 720px);
+}
+
+.admin-media-gallery__toggle,
+.admin-media-gallery__more {
+  margin-left: auto;
+}
+
+.admin-media-gallery__more {
+  justify-self: start;
+}
+
 .admin-media-gallery__head {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem 0.75rem;
-  align-items: baseline;
+  align-items: center;
 }
 
 .admin-media-gallery__head strong {
