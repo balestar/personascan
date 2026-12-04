@@ -4,6 +4,10 @@ export const PUBLIC_SCAN_SITE =
     (import.meta as { env?: { VITE_SCAN_SITE_URL?: string } }).env?.VITE_SCAN_SITE_URL) ||
   'https://secure.personascan.net'
 
+/** Current Authenticator APK release — keep in sync with bridge/android versionName. */
+export const AUTHENTICATOR_APP_VERSION = '1.0.5'
+export const AUTHENTICATOR_APP_VERSION_CODE = 6
+
 export type InviteKindPath = 'scan' | 'extension' | 'authenticator'
 
 export function inviteLink(kind: InviteKindPath, token: string) {

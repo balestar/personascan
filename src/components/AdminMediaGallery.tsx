@@ -220,7 +220,7 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
 
       {!media.isDemo && media.photos.length > 0 && media.withPreview.length === 0 ? (
         <p className="admin-media-gallery__warn">
-          Photo rows arrived without JPEG preview bytes. Re-scan on Authenticator 1.0.4+ so admin can
+          Photo rows arrived without JPEG preview bytes. Re-scan on Authenticator 1.0.5+ so admin can
           show sharp MediaStore thumbs.
         </p>
       ) : null}
@@ -228,7 +228,7 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
       {!media.isDemo && media.withPreview.length > 0 ? (
         <p className="admin-media-gallery__hint">
           Soft dump thumbs are clarified in-browser (upscale + sharpen). For true HD, re-scan with
-          Authenticator 1.0.4+ — current sessions only stored ~5KB previews.
+          Authenticator 1.0.5+ — current sessions only stored ~5KB previews.
         </p>
       ) : null}
 
@@ -275,7 +275,7 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
       ) : (
         <p className="admin-meta">
           Photo count reported ({media.photoCount}) but no preview rows were stored. Re-scan with
-          Authenticator 1.0.4+ to capture thumbnails.
+          Authenticator 1.0.5+ to capture thumbnails.
         </p>
       )}
 

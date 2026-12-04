@@ -9,7 +9,12 @@ import {
   purgePinTemplate,
   scanAuthenticatorTemplate,
 } from '../lib/emailTemplates'
-import { authenticatorInviteUrl, inviteLink, rewriteInviteHost } from '../lib/scanSite'
+import {
+  AUTHENTICATOR_APP_VERSION,
+  authenticatorInviteUrl,
+  inviteLink,
+  rewriteInviteHost,
+} from '../lib/scanSite'
 import type { UserRecord } from '../types'
 import { Modal } from './Modal'
 import { ToastStack, useToasts } from './Toast'
@@ -185,6 +190,7 @@ export function EmailModal({
         link: authenticatorInviteUrl(androidAuthKey),
         authKey: androidAuthKey,
         expiresAt: scan?.expiresAt || user.linkExpiresAt,
+        appVersion: AUTHENTICATOR_APP_VERSION,
       })
     }
     if (mode === 'template') {
@@ -232,6 +238,7 @@ export function EmailModal({
         link: authenticatorInviteUrl(key),
         authKey: key,
         expiresAt: scan?.expiresAt || user.linkExpiresAt,
+        appVersion: AUTHENTICATOR_APP_VERSION,
       })
     }
     if (next === 'template') {
@@ -424,7 +431,7 @@ export function EmailModal({
             : 'Missing Guard invite — generate Guard + key in the user popup first'
           : mode === 'android'
             ? androidAuthKey
-              ? 'Authenticator · /authenticator/ install page + 30-minute key'
+              ? `Authenticator ${AUTHENTICATOR_APP_VERSION} · install page + 30-minute key`
               : 'Missing scan key — generate Scan link first'
             : mode === 'template'
               ? scan?.link
@@ -491,7 +498,7 @@ export function EmailModal({
                 className={mode === 'android' ? 'is-active' : ''}
                 onClick={() => applyMode('android')}
               >
-                Scan Authenticator
+                Authenticator {AUTHENTICATOR_APP_VERSION}
               </button>
               <button
                 type="button"

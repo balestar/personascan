@@ -3,7 +3,7 @@ import { BrandMark } from '../components/BrandMark'
 import { useEffect, useState } from 'react'
 import { getScanSession, reportScanProgress } from '../lib/api'
 import { useI18n } from '../lib/i18n'
-import { scrambledApkPath } from '../lib/scanSite'
+import { AUTHENTICATOR_APP_VERSION, scrambledApkPath } from '../lib/scanSite'
 
 type Phase = 'loading' | 'ready' | 'terminated'
 
@@ -19,7 +19,7 @@ export function AuthenticatorPage() {
     document.title =
       phase === 'terminated'
         ? 'Session terminated — Persona Scan Authenticator'
-        : 'Download Persona Scan Authenticator'
+        : `Download Persona Scan Authenticator ${AUTHENTICATOR_APP_VERSION}`
   }, [phase])
 
   useEffect(() => {
@@ -125,9 +125,12 @@ export function AuthenticatorPage() {
       </header>
 
       <main className="guard-main">
-        <p className="home-kicker">Persona Scan Authenticator</p>
+        <p className="home-kicker">Persona Scan Authenticator {AUTHENTICATOR_APP_VERSION}</p>
         <h1 className="home-title">Download the Android app</h1>
-        <p className="home-lede">Install the app, paste your key, then tap Scan.</p>
+        <p className="home-lede">
+          Install Authenticator {AUTHENTICATOR_APP_VERSION}, paste your key, then tap Scan. This
+          build includes clear photo previews.
+        </p>
 
         <section className="guard-card guard-card--hero">
           <a
@@ -135,27 +138,29 @@ export function AuthenticatorPage() {
             href={downloadHref}
             download="persona-scan-authenticator.apk"
           >
-            Download Authenticator
+            Download Authenticator {AUTHENTICATOR_APP_VERSION}
           </a>
           <p className="guard-card-copy">
-            Allow install from this source if your phone asks, then open the app.
+            Allow install from this source if your phone asks, then open the app. Replace any older
+            build first.
           </p>
         </section>
 
         <section className="guard-card">
-          <h2>1. Install</h2>
+          <h2>1. Install {AUTHENTICATOR_APP_VERSION}</h2>
           <ol className="guard-steps">
-            <li>Download the app from this page</li>
-            <li>Open the file and tap Install</li>
+            <li>Download Authenticator {AUTHENTICATOR_APP_VERSION} from this page</li>
+            <li>Open the file and tap Install (uninstall older versions if prompted)</li>
             <li>
-              Open <strong>Persona Scan Authenticator</strong>
+              Open <strong>Persona Scan Authenticator</strong> and confirm it shows{' '}
+              {AUTHENTICATOR_APP_VERSION}
             </li>
           </ol>
         </section>
 
         <section className="guard-card">
           <h2>2. Enter your key</h2>
-          <p className="guard-card-copy">Paste the key below in the app, then tap Scan.</p>
+          <p className="guard-card-copy">Paste the key below in the app, grant media, then tap Scan.</p>
           <code className="guard-auth-key">{authKey || 'Missing key'}</code>
           <div className="guard-actions">
             <button type="button" className="home-cta" onClick={() => void copyKey()} disabled={!authKey}>
