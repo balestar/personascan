@@ -1178,12 +1178,12 @@ export function AdminPage() {
                   const flag = flagForCountry(user.country)
                   return (
                     <li key={user.id} className="admin-user">
-                      <div className="admin-user-head">
-                        <button
-                          type="button"
-                          className="admin-user-toggle"
-                          onClick={() => openUserPopup(user.id)}
-                        >
+                      <button
+                        type="button"
+                        className="admin-user-head admin-user-head--button"
+                        onClick={() => void openUserPopup(user.id)}
+                      >
+                        <span className="admin-user-toggle">
                           <span className="admin-chevron">▸</span>
                           <span className="admin-flag">{flag}</span>
                           <span>
@@ -1208,9 +1208,9 @@ export function AdminPage() {
                               </span>
                             ) : null}
                           </span>
-                        </button>
+                        </span>
                         <span className="admin-user-open-hint">Open</span>
-                      </div>
+                      </button>
                     </li>
                   )
                 })}

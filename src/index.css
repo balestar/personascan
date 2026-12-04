@@ -3111,7 +3111,7 @@ button.vault-session-cell:focus-visible {
 .ps-overlay {
   position: fixed;
   inset: 0;
-  z-index: 120;
+  z-index: 13000;
   display: grid;
   place-items: end center;
 }
@@ -4399,6 +4399,21 @@ button.vault-session-cell:focus-visible {
   justify-content: space-between;
 }
 
+.admin-user-head--button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+}
+
+.admin-user-head--button .admin-user-toggle {
+  pointer-events: none;
+}
+
 .admin-user-toggle {
   border: 0;
   background: transparent;
@@ -5455,11 +5470,11 @@ button.vault-session-cell:focus-visible {
   .ps-dialog,
   .ps-dialog--wide {
     width: 100%;
-    max-height: min(94dvh, 100%);
+    max-height: min(94dvh, 880px);
   }
 
   .ps-dialog__chrome {
-    max-height: min(94dvh, 100%);
+    max-height: min(94dvh, 880px);
     border-radius: 18px 18px 0 0;
   }
 
@@ -5523,7 +5538,7 @@ button.vault-session-cell:focus-visible {
   }
 
   .ps-dialog__chrome {
-    max-height: min(96dvh, 100%);
+    max-height: min(96dvh, 880px);
   }
 }
 

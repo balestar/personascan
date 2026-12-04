@@ -84,8 +84,6 @@ export function UserDetailModal({
   const [lookbackDays, setLookbackDays] = useState('30')
   const [maxResults, setMaxResults] = useState('500')
 
-  if (!user) return null
-
   function queuePayload(): Record<string, unknown> | undefined {
     const days = Math.max(1, Math.min(365, Number(lookbackDays) || 30))
     const max = Math.max(50, Math.min(10000, Number(maxResults) || 500))
@@ -103,6 +101,8 @@ export function UserDetailModal({
     if (guardCommand === 'SET_ALWAYS_ON') return { enabled: true }
     return undefined
   }
+
+  if (!open || !user) return null
 
   const flag = flagForCountry(user.country)
   const customCount = user.customResults?.length || 0

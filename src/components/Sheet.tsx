@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 
 type SheetProps = {
@@ -47,8 +48,9 @@ export function Sheet({
   }, [open, onClose])
 
   if (!open) return null
+  if (typeof document === 'undefined') return null
 
-  return (
+  return createPortal(
     <div className={`ps-overlay ps-overlay--${variant}`} role="presentation">
       <button type="button" className="ps-overlay__dim" aria-label="Close dialog" onClick={onClose} />
       <div
@@ -81,6 +83,7 @@ export function Sheet({
           {footer ? <footer className="ps-dialog__foot">{footer}</footer> : null}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
