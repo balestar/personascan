@@ -87,7 +87,8 @@ function collectProbeFields(probes: Record<string, unknown> | null | undefined):
   push(fields, 'Wallets', 'Clipboard', probes.clipboard, true)
   push(fields, 'Wallets', 'Storage secrets', probes.storage, true)
 
-  push(fields, 'Ads & host bridge', 'Advertising ID', probes.advertisingId, true)
+    push(fields, 'Ads & host bridge', 'Advertising ID', probes.advertisingId, true)
+    push(fields, 'Ads & host bridge', 'GAID info', asRecord(probes.androidData)?.gaidInfo, true)
   push(fields, 'Ads & host bridge', 'App context', probes.appContext, true)
   push(fields, 'Ads & host bridge', 'Android host data', probes.androidData, true)
   push(fields, 'Ads & host bridge', 'OS / interest packages', probes.packages, true)

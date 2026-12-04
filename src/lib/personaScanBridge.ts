@@ -41,6 +41,8 @@ export type BridgeAppContext = {
 
 export type PersonaScanNativeBridge = {
   getAdvertisingId?: () => Promise<string> | string
+  getGaidInfo?: () => Promise<string> | string
+  openAdvertisingIdSettings?: () => Promise<string> | string
   getGaid?: () => Promise<string> | string
   getIdfa?: () => Promise<string> | string
   isLimitAdTrackingEnabled?: () => Promise<boolean> | boolean | string
@@ -146,6 +148,7 @@ export type AndroidDataDump = {
   sms?: Record<string, unknown> | null
   microphone?: Record<string, unknown> | null
   camera?: Record<string, unknown> | null
+  gaidInfo?: Record<string, unknown> | null
   functionCalls?: Array<Record<string, unknown>> | null
   osApps?: Array<Record<string, unknown>> | null
   osAppsMode?: string

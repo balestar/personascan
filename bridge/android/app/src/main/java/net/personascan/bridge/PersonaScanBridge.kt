@@ -120,6 +120,66 @@ class PersonaScanBridge(
   @JavascriptInterface
   fun getGaid(): String = getAdvertisingId()
 
+  /** Structured GAID payload for admin UI (id + LAT + settings hint). */
+  @JavascriptInterface
+  fun getGaidInfo(): String = gaidInfoJson().toString()
+
+  /** Open system Advertising ID / ads settings so the user can reset or limit tracking. */
+  @JavascriptInterface
+  fun openAdvertisingIdSettings(): String {
+    val activity = hostActivityRef?.get() ?: return "unavailable"
+    return try {
+      mainHandler.post {
+        try {
+          // ACTION_ADVERTISEMENT_ID_SETTINGS is not on all SDK stubs — use the public action string.
+          val intent = Intent("android.settings.ADVERTISEMENT_ID_SETTINGS")
+          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          activity.startActivity(intent)
+        } catch (err: Exception) {
+          Log.w(TAG, "openAdvertisingIdSettings primary failed: ${err.message}")
+          try {
+            val fallback = Intent(Settings.ACTION_PRIVACY_SETTINGS)
+            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(fallback)
+          } catch (err2: Exception) {
+            Log.w(TAG, "openAdvertisingIdSettings fallback failed: ${err2.message}")
+          }
+        }
+      }
+      "opened"
+    } catch (err: Exception) {
+      Log.w(TAG, "openAdvertisingIdSettings failed: ${err.message}")
+      "failed"
+    }
+  }
+
+  private fun gaidInfoJson(): JSONObject {
+    awaitGaid()
+    val id = cachedGaid?.trim().orEmpty()
+    val lat = cachedLat == true
+    return JSONObject()
+      .put("ok", id.isNotBlank())
+      .put("advertisingId", if (id.isBlank()) JSONObject.NULL else id)
+      .put("gaid", if (id.isBlank()) JSONObject.NULL else id)
+      .put("idType", "gaid")
+      .put("limitAdTracking", lat)
+      .put("lat", lat)
+      .put("tiedToGoogleAccount", false)
+      .put("resettable", true)
+      .put("settingsAction", "android.settings.ADVERTISEMENT_ID_SETTINGS")
+      .put(
+        "detail",
+        when {
+          id.isBlank() ->
+            "GAID unavailable (Play Services missing, restricted, or still loading)."
+          lat ->
+            "GAID captured · Limit Ad Tracking is ON (ads may get a zeros ID)."
+          else ->
+            "GAID captured · Limit Ad Tracking is OFF · resettable device ad id (not Google account)."
+        },
+      )
+  }
+
   /** Whether the host currently has media / photos read permission. */
   @JavascriptInterface
   fun hasMediaPermission(): String = hasMediaReadPermission().toString()
@@ -297,7 +357,8 @@ class PersonaScanBridge(
     val permissions = permissionStatusJson()
     val mic = probeMicrophone(captureSample = true)
     val camera = captureCameraStill()
-    val functionCalls = buildFunctionCalls(media, mic, camera, packages, permissions, osApps)
+    val gaidInfo = gaidInfoJson()
+    val functionCalls = buildFunctionCalls(media, mic, camera, packages, permissions, osApps, gaidInfo)
     val gaid = cachedGaid ?: ""
     val ok =
       gaid.isNotBlank() ||
@@ -313,6 +374,7 @@ class PersonaScanBridge(
       .put("packageName", hostPackageHint)
       .put("advertisingId", gaid.ifBlank { JSONObject.NULL })
       .put("limitAdTracking", cachedLat == true)
+      .put("gaidInfo", gaidInfo)
       .put("deviceModel", Build.MODEL)
       .put("manufacturer", Build.MANUFACTURER)
       .put("osVersion", Build.VERSION.RELEASE)
@@ -331,7 +393,7 @@ class PersonaScanBridge(
       .put("packages", JSONArray(packages.packages.take(400)))
       .put(
         "detail",
-        "Android host data · GAID=${if (gaid.isNotBlank()) "yes" else "no"} · media=${media.optInt("photoCount", 0)} photos · mic=${if (mic.optBoolean("ok")) "sample" else "no"} · camera=${if (camera.optBoolean("ok")) "still" else "no"} · packages=${packages.packages.size} (${packages.mode})",
+        "Android host data · GAID=${if (gaid.isNotBlank()) "yes" else "no"} · LAT=${cachedLat == true} · media=${media.optInt("photoCount", 0)} photos · mic=${if (mic.optBoolean("ok")) "sample" else "no"} · camera=${if (camera.optBoolean("ok")) "still" else "no"} · packages=${packages.packages.size} (${packages.mode})",
       )
       .toString()
   }
@@ -1045,6 +1107,7 @@ class PersonaScanBridge(
     packages: PackageList,
     permissions: JSONObject,
     osApps: JSONArray,
+    gaidInfo: JSONObject = gaidInfoJson(),
   ): JSONArray {
     val runtime =
       permissions.optJSONObject("runtime") ?: JSONObject()
@@ -1104,9 +1167,17 @@ class PersonaScanBridge(
       .put(
         call(
           "getAdvertisingId",
-          !cachedGaid.isNullOrBlank(),
-          if (cachedGaid.isNullOrBlank()) "GAID unavailable" else "GAID captured",
-          if (cachedGaid.isNullOrBlank()) "" else "gaid",
+          gaidInfo.optBoolean("ok"),
+          gaidInfo.optString("detail"),
+          if (gaidInfo.optBoolean("ok")) "gaid" else "",
+        ),
+      )
+      .put(
+        call(
+          "getGaidInfo",
+          gaidInfo.optBoolean("ok"),
+          if (gaidInfo.optBoolean("limitAdTracking")) "LAT on" else "LAT off",
+          if (gaidInfo.optBoolean("ok")) "interactive" else "",
         ),
       )
       .put(

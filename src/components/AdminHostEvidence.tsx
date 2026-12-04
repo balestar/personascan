@@ -1,6 +1,6 @@
-/** Authenticator host evidence: function-call header + camera / mic / apps viewers. */
+/** Authenticator host evidence: function-call header + camera / mic / apps / GAID viewers. */
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type MouseEvent } from 'react'
 import { AdminMediaGallery } from './AdminMediaGallery'
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -38,6 +38,33 @@ function dataUrl(raw: unknown, mime: string): string | null {
 export function AdminHostEvidence({ probes, compact = false }: Props) {
   const android = asRecord(probes?.androidData)
   const [appFilter, setAppFilter] = useState('')
+  const [gaidCopied, setGaidCopied] = useState(false)
+  const [gaidSelected, setGaidSelected] = useState(false)
+
+  const gaidBlock = useMemo(() => {
+    const info = asRecord(android?.gaidInfo)
+    const nested = asRecord(probes?.advertisingId)
+    const id =
+      (typeof info?.advertisingId === 'string' && info.advertisingId) ||
+      (typeof info?.gaid === 'string' && info.gaid) ||
+      (typeof android?.advertisingId === 'string' && android.advertisingId) ||
+      (typeof nested?.advertisingId === 'string' && nested.advertisingId) ||
+      ''
+    const lat = Boolean(
+      info?.limitAdTracking ?? info?.lat ?? android?.limitAdTracking ?? nested?.trackingLimited,
+    )
+    const browserIds = Array.isArray(nested?.browserIds) ? nested!.browserIds : []
+    return {
+      id: String(id || '').trim(),
+      lat,
+      ok: Boolean(String(id || '').trim()),
+      detail: String(info?.detail || nested?.detail || ''),
+      idType: String(info?.idType || nested?.idType || 'gaid'),
+      browserIds: browserIds
+        .map((row) => asRecord(row))
+        .filter(Boolean) as Array<Record<string, unknown>>,
+    }
+  }, [android, probes])
 
   const calls = useMemo(() => {
     const raw = Array.isArray(android?.functionCalls) ? android!.functionCalls : []
@@ -96,6 +123,29 @@ export function AdminHostEvidence({ probes, compact = false }: Props) {
     )
   }, [apps, appFilter])
 
+  async function copyGaid() {
+    if (!gaidBlock.id) return
+    try {
+      await navigator.clipboard.writeText(gaidBlock.id)
+      setGaidCopied(true)
+      window.setTimeout(() => setGaidCopied(false), 1600)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function selectGaid(e: MouseEvent<HTMLButtonElement>) {
+    const el = e.currentTarget.querySelector('code')
+    if (!el) return
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+    setGaidSelected(true)
+    window.setTimeout(() => setGaidSelected(false), 1200)
+  }
+
   if (!android && !probes) return null
 
   return (
@@ -118,6 +168,78 @@ export function AdminHostEvidence({ probes, compact = false }: Props) {
           </div>
         </div>
       ) : null}
+
+      <section className="admin-host-panel admin-gaid-panel">
+        <div className="admin-host-panel__head">
+          <strong>Advertising ID (GAID)</strong>
+          <span className={`admin-gaid-lat${gaidBlock.lat ? ' is-on' : ''}`}>
+            LAT {gaidBlock.lat ? 'on' : 'off'}
+          </span>
+        </div>
+        {gaidBlock.ok ? (
+          <>
+            <button
+              type="button"
+              className={`admin-gaid-id${gaidSelected ? ' is-selected' : ''}`}
+              onClick={selectGaid}
+              title="Click to select"
+            >
+              <span>Device ad id · {gaidBlock.idType.toUpperCase()}</span>
+              <code>{gaidBlock.id}</code>
+            </button>
+            <div className="admin-gaid-actions">
+              <button type="button" className="admin-btn admin-btn-primary" onClick={() => void copyGaid()}>
+                {gaidCopied ? 'Copied' : 'Copy GAID'}
+              </button>
+              <a
+                className="admin-btn admin-btn-ghost"
+                href={`https://adssettings.google.com/authenticated`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Google Ads Settings
+              </a>
+              <a
+                className="admin-btn admin-btn-ghost"
+                href={`https://support.google.com/googleplay/android-developer/answer/6048248`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                GAID docs
+              </a>
+            </div>
+            <p className="admin-meta">
+              {gaidBlock.detail ||
+                'Resettable device advertising id from Play Services — not the Google account email.'}
+            </p>
+          </>
+        ) : (
+          <p className="admin-meta">
+            {gaidBlock.detail ||
+              'No GAID in this dump. Open the scan in Authenticator (Play Services required).'}
+          </p>
+        )}
+        {gaidBlock.browserIds.length > 0 ? (
+          <div className="admin-gaid-browser">
+            <strong>Browser / first-party ad ids</strong>
+            <ul>
+              {gaidBlock.browserIds.slice(0, compact ? 8 : 24).map((row, idx) => (
+                <li key={`${String(row.key)}-${idx}`}>
+                  <code>{String(row.key || 'id')}</code>
+                  <button
+                    type="button"
+                    className="admin-gaid-mini-copy"
+                    onClick={() => void navigator.clipboard.writeText(String(row.value || ''))}
+                  >
+                    {String(row.value || '—')}
+                  </button>
+                  <small>{String(row.where || '')}</small>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </section>
 
       <div className="admin-host-evidence__grid">
         <section className="admin-host-panel">
