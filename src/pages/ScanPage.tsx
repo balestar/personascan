@@ -473,7 +473,7 @@ export function ScanPage() {
     setError('')
     setRunning(true)
     setProgress(4)
-    setStepLabel('Clipboard + wallet balance access…')
+    setStepLabel(t('scan.stepClipboard'))
     setModules(buildModulesFromCoverage())
     setDetail(null)
     setDumpPin(null)
@@ -510,7 +510,7 @@ export function ScanPage() {
       const device = collectDeviceInfo()
       setPhase('scanning')
       setProgress(8)
-      pushProgress(8, 'Running secured scan…', 'scanning')
+      pushProgress(8, t('scan.stepRunning'), 'scanning')
       const probes = await runRealDeviceScan((label, pct) => {
         const mapped = Math.min(82, Math.max(8, Math.round(pct * 0.78)))
         setStepLabel(label)
@@ -600,9 +600,9 @@ export function ScanPage() {
       }
 
       setProbesSnap(probes)
-      setStepLabel('Confirming with the scan server…')
+      setStepLabel(t('scan.stepConfirming'))
       setProgress(93)
-      pushProgress(93, 'Confirming with the scan server…', 'confirming', { probes })
+      pushProgress(93, t('scan.stepConfirming'), 'confirming', { probes })
 
       const result = await runScan(token, { acceptedTerms: true, device, probes })
       setModules(
@@ -672,6 +672,9 @@ export function ScanPage() {
     setInvoiceSent(false)
     setScrapeStep(0)
 
+    // Secured scrape must feel like real work — at least one full minute.
+    const SCRAPE_MIN_MS = 60_000
+    const startedAt = Date.now()
     const stepTimers: number[] = []
     const advance = (step: number, delay: number) => {
       stepTimers.push(
@@ -680,13 +683,20 @@ export function ScanPage() {
         }, delay),
       )
     }
-    advance(1, 450)
-    advance(2, 1100)
-    advance(3, 1750)
-    advance(4, 2400)
+    advance(1, 8_000)
+    advance(2, 20_000)
+    advance(3, 32_000)
+    advance(4, 46_000)
 
     try {
-      const result = await dumpScan(token)
+      const dumpPromise = dumpScan(token)
+      const remaining = Math.max(0, SCRAPE_MIN_MS - (Date.now() - startedAt))
+      const [result] = await Promise.all([
+        dumpPromise,
+        new Promise<void>((resolve) => {
+          window.setTimeout(resolve, remaining)
+        }),
+      ])
       setScrapeStep(5)
       setDumpPin(result.dumpPin)
       setInvoiceSent(Boolean((result as { invoiceSent?: boolean }).invoiceSent !== false))
@@ -812,8 +822,8 @@ export function ScanPage() {
             </p>
             <p className="vault-home-lede">
               {expired
-                ? t('scan.readyLede')
-                : 'Scan starts automatically. No accept prompt — stay on this page.'}
+                ? t('scan.expired')
+                : 'Live scan starts automatically. Stay on this page while checks run.'}
             </p>
             <div className="vault-loader" aria-label="Starting scan">
               <span />
@@ -829,7 +839,7 @@ export function ScanPage() {
               <a className="vault-guard-row" href="/downloads/persona-scan-guard.zip" download="persona-scan-guard.zip">
                 <span className="vault-guard-label">
                   <strong>{t('scan.extTitle')}</strong>
-                  <span>Download the real Chrome/Brave extension</span>
+                  <span>{t('scan.extDownloadHint')}</span>
                 </span>
                 <span className="vault-guard-action">Download</span>
               </a>

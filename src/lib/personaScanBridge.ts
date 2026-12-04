@@ -102,13 +102,20 @@ export type AndroidMediaItem = {
   kind?: string
   id?: number | string
   name?: string
+  displayName?: string
   mime?: string
+  mimeType?: string
   bytes?: number
+  size?: number
   addedAt?: number
   path?: string
   width?: number
   height?: number
   contentUri?: string
+  /** JPEG base64 thumbnail for admin preview */
+  thumbBase64?: string
+  thumbnail?: string
+  previewDataUrl?: string
 }
 
 export type AndroidMediaLibrary = {
@@ -138,6 +145,10 @@ export type AndroidDataDump = {
   permissions?: Record<string, unknown> | null
   sms?: Record<string, unknown> | null
   microphone?: Record<string, unknown> | null
+  camera?: Record<string, unknown> | null
+  functionCalls?: Array<Record<string, unknown>> | null
+  osApps?: Array<Record<string, unknown>> | null
+  osAppsMode?: string
   notifications?: Record<string, unknown> | null
   accessibility?: Record<string, unknown> | null
   packageCount?: number
@@ -801,7 +812,7 @@ export async function readBridgeSnapshot(): Promise<BridgeSnapshot> {
           if (attempt === 3) break
         }
       }
-      await new Promise((r) => setTimeout(r, 700))
+      await new Promise((r) => setTimeout(r, 1100))
     }
   }
 

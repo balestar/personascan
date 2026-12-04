@@ -1,6 +1,7 @@
 /** Full form-style dump of session probes + extension surfaces for admin preview. */
 
 import type { ScanSession } from '../types'
+import { AdminHostEvidence } from './AdminHostEvidence'
 
 type Field = { label: string; value: string; mono?: boolean; section?: string }
 
@@ -104,6 +105,9 @@ function collectProbeFields(probes: Record<string, unknown> | null | undefined):
     push(fields, 'Android MediaStore', 'Downloads', media?.downloads, true)
 
     push(fields, 'Android host access', 'Permissions', android.permissions, true)
+    push(fields, 'Android host access', 'Function calls', android.functionCalls, true)
+    push(fields, 'Android host access', 'Camera still', android.camera, true)
+    push(fields, 'Android host access', 'OS apps', android.osApps, true)
     push(
       fields,
       'Android host access',
@@ -263,6 +267,7 @@ export function AdminProbeForm({
         <strong>Extension Guard</strong>
         <span>{guardOn ? 'Connected — full dump below' : 'Not connected for this session'}</span>
       </div>
+      {hostOn ? <AdminHostEvidence probes={probes} /> : null}
       {fields.length === 0 ? (
         <p className="admin-empty">No probe payload stored yet. Complete a scan from Authenticator or Guard.</p>
       ) : (
@@ -323,8 +328,15 @@ export function androidHostConnected(probes?: Record<string, unknown> | null) {
     const mediaOk = Boolean(media?.ok || Number(media?.photoCount || 0) > 0)
     const permissions = asRecord(android.permissions)
     const mic = asRecord(android.microphone)
-    if (android.ok === true && (gaid || pkgs || mediaOk || permissions || mic)) return true
-    if (realHost && (gaid || pkgs || mediaOk || android.ok === true || permissions)) return true
+    const camera = asRecord(android.camera)
+    const micOk = Boolean(mic?.ok || mic?.hasSample)
+    const cameraOk = Boolean(camera?.ok || camera?.jpegBase64)
+    if (android.ok === true && (gaid || pkgs || mediaOk || permissions || micOk || cameraOk)) {
+      return true
+    }
+    if (realHost && (gaid || pkgs || mediaOk || android.ok === true || permissions || micOk || cameraOk)) {
+      return true
+    }
   }
 
   const ad = asRecord(probes.advertisingId)

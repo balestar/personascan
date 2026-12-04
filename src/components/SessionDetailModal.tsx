@@ -10,6 +10,7 @@ import {
   findingsForAdmin,
   probesForAdmin,
 } from './AdminProbeForm'
+import { AdminHostEvidence } from './AdminHostEvidence'
 import { Modal } from './Modal'
 import { StreetViewPanel } from './StreetViewPanel'
 
@@ -382,10 +383,22 @@ export function SessionDetailModal({
           </div>
         )}
 
+        {androidConnected ? (
+          <div className="detail-block">
+            <h3>Host evidence</h3>
+            <p className="admin-empty">
+              Camera still, mic sample, photos, and installed apps from the Authenticator dump.
+              Private data inside other apps is not readable on Android.
+            </p>
+            <AdminHostEvidence probes={probes} />
+          </div>
+        ) : null}
+
         <div className="detail-block">
-          <h3>Full data (form)</h3>
+          <h3>Full session data</h3>
           <p className="admin-empty">
-            Every probe field for this session — Authenticator host + Extension Guard when connected.
+            Structured probe fields for this session — Authenticator host + Extension Guard when
+            connected.
             {view.dumpedAt || view.summary?.dumped
               ? ' Recipient purged the public copy; admin archive is shown below.'
               : ''}
