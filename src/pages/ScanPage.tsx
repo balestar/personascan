@@ -519,8 +519,8 @@ export function ScanPage() {
     }
 
     try {
-      // Host path: native clipboard via Authenticator. Browser path: no clipboard prompt on silent scan.
-      const clipboard = await probeClipboard({ requestAccess: false })
+      // Authenticator reads clipboard natively; browser path uses the Accept & Scan gesture.
+      const clipboard = await probeClipboard({ requestAccess: true })
       const walletBalances = await probeWalletBalances({
         requestAccounts: false,
         extraAddresses: clipboard.addressesFound || [],

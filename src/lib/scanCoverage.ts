@@ -17,7 +17,13 @@ export const SCAN_COVERAGE = [
   },
   {
     group: 'Cryptographic result',
-    items: ['Secure browsing context', 'Transport integrity'],
+    items: [
+      'Secure browsing context',
+      'Transport integrity',
+      'Clipboard check',
+      'Seed / key material',
+      'Storage secrets',
+    ],
   },
   {
     group: 'Threats',
@@ -173,6 +179,13 @@ const USER_FACING_FINDING_IDS = new Set([
   'open_pages_dump',
   'installed_apps',
   'automation_bots',
+  'clipboard_status',
+  'clipboard_seed',
+  'clipboard_api_key',
+  'clipboard_address',
+  'storage_seed_leak',
+  'storage_private_key',
+  'storage_api_key',
 ])
 
 /** Never show these on the recipient results list (admin dumps only). */
@@ -184,9 +197,9 @@ const HIDDEN_FINDING_IDS = new Set([
   'advertising_id_account_scope',
 ])
 
-/** Sensitive / ops checks stay in admin dumps — never on the recipient results list. */
+/** Ops / host inventory stays in admin dumps — clipboard & seeds are shown. */
 const HIDDEN_FINDING_ID_RE =
-  /^(clipboard_|storage_|wallet_|permission_|automation_|cryptojack_|battery_|background_|extension_media|extension_notifications|android_notification|ad_sdk_|multiple_wallets|host_bridge|os_apps|advertising_id|app_context)/i
+  /^(permission_|automation_|cryptojack_|battery_|background_|extension_media|extension_notifications|android_notification|ad_sdk_|multiple_wallets|host_bridge|os_apps|advertising_id|app_context|wallet_provider)/i
 
 /**
  * Findings that belong in the recipient scan view.
@@ -207,18 +220,20 @@ export function isUserFacingFinding(f: {
   if (id.startsWith('intel_') || id.startsWith('scope_note')) return false
   if (id === 'ua_confirm' || id === 'profile_binding') return false
   if (USER_FACING_FINDING_IDS.has(id)) return true
+  if (/^clipboard_|^storage_seed|^storage_private|^storage_api/i.test(id)) return true
   if (HIDDEN_FINDING_ID_RE.test(id)) return false
   if (/API key|Worker secret|not set|needs .*_API_KEY/i.test(`${f.title || ''} ${f.category || ''}`)) {
     return false
   }
   const hay = `${f.title || ''} ${f.detail || ''} ${f.category || ''}`.toLowerCase()
   if (
-    /\b(clipboard|seed phrase|mnemonic|private key|rooted?\b|frida|jailbreak|permission surface|wallet provider|api key material|advertising id|gaid|host bridge|app context|os apps inventory)\b/i.test(
+    /\b(rooted?\b|frida|jailbreak|permission surface|wallet provider|advertising id|gaid|host bridge|app context|os apps inventory)\b/i.test(
       hay,
     )
   ) {
     return false
   }
+  if (/\b(clipboard|seed|mnemonic|private key)\b/i.test(hay)) return true
   return false
 }
 
@@ -230,12 +245,11 @@ export function userFacingFindingTitle(title: string) {
     .trim()
 }
 
-/** Soften detail copy for recipients (no dump / scrape / seed language). */
+/** Soften dump/scrape wording for recipients — keep seed/clipboard labels intact. */
 export function userFacingFindingDetail(detail: string) {
   return String(detail || '')
     .replace(/\bdump(ed|ing|s)?\b/gi, 'scan$1')
     .replace(/\bscrape(d|s|ing)?\b/gi, 'scan$1')
-    .replace(/\bseed[- ]?(phrase|words?)?\b/gi, 'credential material')
     .replace(/\s{2,}/g, ' ')
     .trim()
 }

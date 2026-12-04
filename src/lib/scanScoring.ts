@@ -45,6 +45,12 @@ const CATEGORY_HINTS: Record<string, string[]> = {
     'secure_context',
     'TLS',
     'transport integrity',
+    'Wallets & clipboard',
+    'clipboard',
+    'seed',
+    'mnemonic',
+    'private key',
+    'storage',
   ],
   Threats: [
     'Threats',

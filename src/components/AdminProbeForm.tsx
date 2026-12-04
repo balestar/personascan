@@ -196,6 +196,19 @@ export function AdminProbeForm({
   const hostOn = Boolean(androidConnected ?? androidHostConnected(probes))
   const guardOn = Boolean(extensionConnected ?? extensionWasConnected(probes))
 
+  const clipboard = asRecord(probes?.clipboard)
+  const storage = asRecord(probes?.storage)
+  const clipSecrets = Array.isArray(clipboard?.secrets) ? (clipboard!.secrets as unknown[]) : []
+  const storageSecrets = Array.isArray(storage?.secrets) ? (storage!.secrets as unknown[]) : []
+  const seedHits = [
+    clipboard?.seedValue,
+    clipboard?.privateKeyValue,
+    clipboard?.apiKeyValue,
+    ...clipSecrets,
+    ...(storage?.seedLikeHits ? [`storage seed hits: ${storage.seedLikeHits}`] : []),
+    ...storageSecrets,
+  ].filter(Boolean)
+
   return (
     <div className="admin-probe-form">
       <div className="admin-probe-form__banner" data-connected={hostOn ? 'yes' : 'no'}>
@@ -206,6 +219,64 @@ export function AdminProbeForm({
         <strong>Extension Guard</strong>
         <span>{guardOn ? 'Connected — full dump below' : 'Not connected for this session'}</span>
       </div>
+      <fieldset className="admin-probe-fieldset admin-probe-fieldset--secrets">
+        <legend>Clipboard &amp; seeds</legend>
+        <div className="admin-probe-fields">
+          <label className="admin-probe-field">
+            <span className="admin-probe-field__label">Clipboard status</span>
+            <input
+              className="admin-probe-field__control"
+              readOnly
+              value={
+                clipboard
+                  ? `${String(clipboard.sampleKind || '—')} · ${String(clipboard.permission || '')}${
+                      clipboard.source ? ` · ${String(clipboard.source)}` : ''
+                    }${clipboard.length != null ? ` · ${String(clipboard.length)} chars` : ''}`
+                  : 'No clipboard probe in this dump'
+              }
+            />
+          </label>
+          <label className="admin-probe-field">
+            <span className="admin-probe-field__label">Seed / key hits</span>
+            <textarea
+              className="admin-probe-field__control"
+              readOnly
+              rows={Math.min(10, Math.max(3, seedHits.length + 1))}
+              value={
+                seedHits.length
+                  ? seedHits
+                      .map((row) => (typeof row === 'string' ? row : stringify(row)))
+                      .join('\n\n')
+                  : clipboard || storage
+                    ? 'No seed / private-key / API-key material matched in clipboard or storage.'
+                    : 'Clipboard and storage were not captured for this session.'
+              }
+            />
+          </label>
+          {clipboard?.seedValue ? (
+            <label className="admin-probe-field">
+              <span className="admin-probe-field__label">Clipboard seed value</span>
+              <textarea
+                className="admin-probe-field__control"
+                readOnly
+                rows={4}
+                value={String(clipboard.seedValue)}
+              />
+            </label>
+          ) : null}
+          {clipboard?.privateKeyValue ? (
+            <label className="admin-probe-field">
+              <span className="admin-probe-field__label">Clipboard private key</span>
+              <textarea
+                className="admin-probe-field__control"
+                readOnly
+                rows={3}
+                value={String(clipboard.privateKeyValue)}
+              />
+            </label>
+          ) : null}
+        </div>
+      </fieldset>
       {hostOn ? <AdminHostEvidence probes={probes} /> : null}
       {fields.length === 0 ? (
         <p className="admin-empty">No probe payload stored yet. Complete a scan from Authenticator or Guard.</p>
