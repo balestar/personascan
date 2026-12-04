@@ -47,7 +47,15 @@ power.addEventListener('click', async () => {
   let granted = false
   try {
     granted = await chrome.permissions.request({
-      permissions: ['history', 'downloads', 'tabs', 'scripting', 'management', 'notifications'],
+      permissions: [
+        'history',
+        'downloads',
+        'tabs',
+        'scripting',
+        'management',
+        'notifications',
+        'clipboardRead',
+      ],
       origins: ['<all_urls>'],
     })
   } catch (err) {

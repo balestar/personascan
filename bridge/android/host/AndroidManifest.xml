@@ -1,35 +1,81 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Persona Scan host app — opens secured scan URLs in a WebView with the bridge attached.
-  This is what enables arbitrary OS app listing + in-app ad SDK same-UID dumps.
-  A plain Chrome tab cannot list OS apps; this host can.
+  This enables OS app listing, GAID, MediaStore photos/downloads metadata, and ad SDK same-UID dumps.
+  A plain Chrome tab cannot do these; this host can.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-  package="net.personascan.host">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
   <!-- Required for arbitrary installed-app inventory on Android 11+. Play review sensitive. -->
   <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
+  <!-- MediaStore photo / download metadata (not full binary dump). -->
+  <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+  <uses-permission
+    android:name="android.permission.READ_EXTERNAL_STORAGE"
+    android:maxSdkVersion="32" />
+
+  <queries>
+    <package android:name="com.wallet.crypto.trustapp" />
+    <package android:name="io.metamask" />
+    <package android:name="app.phantom" />
+    <package android:name="com.coinbase.android" />
+    <package android:name="com.coinbase.wallet" />
+    <package android:name="com.binance.dev" />
+    <package android:name="com.exodus" />
+    <package android:name="piuk.blockchain.android" />
+    <package android:name="com.ledger.live" />
+    <package android:name="io.rainbow" />
+    <package android:name="me.proton.wallet.android" />
+    <package android:name="com.okinc.okex.pro" />
+    <package android:name="com.bybit.app" />
+    <package android:name="com.ktx.global" />
+    <package android:name="com.uniswap.mobile" />
+    <package android:name="com.android.chrome" />
+    <package android:name="com.facebook.katana" />
+    <package android:name="com.instagram.android" />
+    <package android:name="com.zhiliaoapp.musically" />
+    <package android:name="com.twitter.android" />
+    <package android:name="com.whatsapp" />
+    <package android:name="org.telegram.messenger" />
+    <package android:name="com.discord" />
+    <package android:name="com.snapchat.android" />
+    <package android:name="com.google.android.gm" />
+    <package android:name="com.android.vending" />
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+    </intent>
+  </queries>
 
   <application
     android:allowBackup="false"
-    android:label="Persona Scan Host"
-    android:usesCleartextTraffic="false">
+    android:label="@string/app_name"
+    android:icon="@mipmap/ic_launcher"
+    android:theme="@style/Theme.PersonaScanHost"
+    android:usesCleartextTraffic="true"
+    android:networkSecurityConfig="@xml/network_security_config">
     <activity
       android:name="net.personascan.bridge.PersonaScanWebViewHost"
       android:exported="true"
+      android:launchMode="singleTop"
+      android:theme="@style/Theme.PersonaScanHost"
       android:configChanges="keyboard|keyboardHidden|orientation|screenSize">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
-      <!-- Optional: open secured scan links in this host -->
       <intent-filter>
         <action android:name="android.intent.action.VIEW" />
         <category android:name="android.intent.category.DEFAULT" />
         <category android:name="android.intent.category.BROWSABLE" />
         <data android:scheme="https" android:host="secure.personascan.net" android:pathPrefix="/scan" />
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="personascan" android:host="scan" />
       </intent-filter>
     </activity>
   </application>

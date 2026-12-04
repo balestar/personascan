@@ -32,6 +32,16 @@ worker/_gz*.txt
 # Netlify
 .netlify
 
+# Android host build
+bridge/android/local.properties
+bridge/android/.gradle/
+bridge/android/**/build/
+bridge/android/app/release/
+*.apk
+*.aab
+*.ap_
+*.dex
+
 # Supabase CLI scratch
 supabase/.temp/
 

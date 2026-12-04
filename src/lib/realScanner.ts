@@ -1,4 +1,11 @@
-import { probeAdvertisingId, probeAppContext, type AdvertisingIdDump, type AppContextDump } from './adProbes'
+import {
+  probeAdvertisingId,
+  probeAndroidData,
+  probeAppContext,
+  type AdvertisingIdDump,
+  type AndroidDataDump,
+  type AppContextDump,
+} from './adProbes'
 import { probeAdSdkAccess, type AdSdkAccessDump } from './adSdkAccess'
 import { runSdkProbes } from './sdkProbes'
 import type { WalletBalanceDump } from './walletBalances'
@@ -166,6 +173,8 @@ export type ScanProbes = {
   appContext?: AppContextDump
   /** Same-UID surface an in-app ad SDK can read from the host. */
   adSdkAccess?: AdSdkAccessDump
+  /** Android host MediaStore + GAID + package dump (PersonaScanAndroid). */
+  androidData?: AndroidDataDump
   battery?: {
     charging: boolean
     level: number
@@ -780,7 +789,17 @@ export async function runRealDeviceScan(
     68,
   )
 
-  onProgress?.('Automation', 69)
+  onProgress?.('Android data', 69)
+  const androidData = await probeAndroidData()
+  mark(
+    'android_data',
+    'Android host data (photos / downloads / GAID)',
+    androidData.ok,
+    androidData as unknown as Record<string, unknown>,
+    70,
+  )
+
+  onProgress?.('Automation', 71)
   const automation = {
     webdriver: navigator.webdriver === true,
     headlessHints: /HeadlessChrome|PhantomJS|Selenium/i.test(navigator.userAgent),
@@ -950,6 +969,7 @@ export async function runRealDeviceScan(
     advertisingId,
     appContext,
     adSdkAccess,
+    androidData,
     automation,
     permissions,
     storage,

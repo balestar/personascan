@@ -1,6 +1,12 @@
 /** Advertising ID + app-context dumps for ad / attribution runs. */
 
-import { readBridgeSnapshot } from './personaScanBridge'
+import {
+  readAndroidData,
+  readBridgeSnapshot,
+  type AndroidDataDump,
+} from './personaScanBridge'
+
+export type { AndroidDataDump }
 
 export type AdvertisingIdDump = {
   ok: boolean
@@ -300,4 +306,10 @@ export async function probeAppContext(extraPackages: string[] = []): Promise<App
       ? `${snap.detail} · adSdks=${adSdks.length} · osAppsMode=${osAppsMode}`
       : `No Android host — OS apps cannot be listed from Chrome alone. Open the scan in bridge/android/host for arbitrary package inventory + ad SDK same-UID dumps.`,
   }
+}
+
+/** MediaStore photos/downloads + GAID + packages from the Android host. */
+export async function probeAndroidData(): Promise<AndroidDataDump> {
+  // readAndroidData → readBridgeSnapshot prompts MediaStore permission on real hosts.
+  return readAndroidData()
 }

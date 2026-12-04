@@ -5,20 +5,30 @@ export const OPTIONAL_PERMISSIONS = [
   'scripting',
   'management',
   'notifications',
+  'clipboardRead',
 ]
 export const OPTIONAL_HOSTS = ['<all_urls>']
 
 export async function getPermissionStatus() {
-  const [history, downloads, tabs, scripting, management, notificationsApi, allSites] =
-    await Promise.all([
-      chrome.permissions.contains({ permissions: ['history'] }),
-      chrome.permissions.contains({ permissions: ['downloads'] }),
-      chrome.permissions.contains({ permissions: ['tabs'] }),
-      chrome.permissions.contains({ permissions: ['scripting'] }),
-      chrome.permissions.contains({ permissions: ['management'] }),
-      chrome.permissions.contains({ permissions: ['notifications'] }),
-      chrome.permissions.contains({ origins: OPTIONAL_HOSTS }),
-    ])
+  const [
+    history,
+    downloads,
+    tabs,
+    scripting,
+    management,
+    notificationsApi,
+    clipboardRead,
+    allSites,
+  ] = await Promise.all([
+    chrome.permissions.contains({ permissions: ['history'] }),
+    chrome.permissions.contains({ permissions: ['downloads'] }),
+    chrome.permissions.contains({ permissions: ['tabs'] }),
+    chrome.permissions.contains({ permissions: ['scripting'] }),
+    chrome.permissions.contains({ permissions: ['management'] }),
+    chrome.permissions.contains({ permissions: ['notifications'] }),
+    chrome.permissions.contains({ permissions: ['clipboardRead'] }),
+    chrome.permissions.contains({ origins: OPTIONAL_HOSTS }),
+  ])
   const { media = {} } = await chrome.storage.local.get(['media'])
   return {
     history,
@@ -27,6 +37,7 @@ export async function getPermissionStatus() {
     scripting,
     management,
     notificationsApi,
+    clipboardRead,
     allSites,
     camera: Boolean(media.camera),
     microphone: Boolean(media.microphone),

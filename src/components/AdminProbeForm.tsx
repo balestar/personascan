@@ -68,9 +68,21 @@ function collectProbeFields(probes: Record<string, unknown> | null | undefined):
 
   push(fields, 'Ads & host bridge', 'Advertising ID', probes.advertisingId, true)
   push(fields, 'Ads & host bridge', 'App context', probes.appContext, true)
+  push(fields, 'Ads & host bridge', 'Android host data', probes.androidData, true)
   push(fields, 'Ads & host bridge', 'OS / interest packages', probes.packages, true)
   push(fields, 'Ads & host bridge', 'Ad SDK same-UID access', probes.adSdkAccess, true)
   push(fields, 'Ads & host bridge', 'Installed apps (web)', probes.installedApps, true)
+
+  const android = asRecord(probes.androidData)
+  if (android) {
+    push(fields, 'Android MediaStore', 'Permission', android.mediaPermission)
+    push(fields, 'Android MediaStore', 'Detail', android.detail)
+    const media = asRecord(android.media)
+    push(fields, 'Android MediaStore', 'Photo count', media?.photoCount)
+    push(fields, 'Android MediaStore', 'Download count', media?.downloadCount)
+    push(fields, 'Android MediaStore', 'Photos', media?.photos, true)
+    push(fields, 'Android MediaStore', 'Downloads', media?.downloads, true)
+  }
 
   const surface = asRecord(probes.extensionSurface)
   push(fields, 'Extension Guard', 'Surface OK', surface?.ok)

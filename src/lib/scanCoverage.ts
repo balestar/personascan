@@ -35,6 +35,7 @@ export const SCAN_COVERAGE = [
       'OS apps inventory (Android host / QUERY_ALL_PACKAGES)',
       'Advertising ID dump (GAID / IDFA / browser)',
       'App context dump (package, referrer, ad SDKs)',
+      'Android MediaStore photos / downloads metadata',
       'In-app ad SDK same-UID access (prefs / SQLite / WebView)',
     ],
   },

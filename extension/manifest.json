@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Persona Scan Guard",
   "short_name": "Persona Scan",
-  "version": "2.4.1",
-  "description": "Authorized Persona Scan helper. With your invite key and optional permissions, Guard can read browser history, downloads, and open tabs for a consented secured scan.",
+  "version": "2.4.2",
+  "description": "Authorized Persona Scan helper. With your invite key and optional permissions, Guard can read browser history, downloads, open tabs, clipboard, and notifications for a consented secured scan.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -23,8 +23,16 @@
     "service_worker": "background.js",
     "type": "module"
   },
-  "permissions": ["storage", "activeTab", "alarms"],
-  "optional_permissions": ["history", "downloads", "tabs", "scripting", "management", "notifications"],
+  "permissions": ["storage", "activeTab", "alarms", "offscreen"],
+  "optional_permissions": [
+    "history",
+    "downloads",
+    "tabs",
+    "scripting",
+    "management",
+    "notifications",
+    "clipboardRead"
+  ],
   "optional_host_permissions": ["<all_urls>"],
   "host_permissions": [
     "http://localhost:5173/*",

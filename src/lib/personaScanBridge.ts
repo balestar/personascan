@@ -63,10 +63,61 @@ export type PersonaScanNativeBridge = {
   }
   /** Same-UID surface readable to in-app ad SDKs (prefs/DB/files). */
   getAdSdkAccessSurface?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
+  /** MediaStore photos + downloads metadata (Android host only). */
+  getMediaLibrary?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
+  getPhotos?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
+  hasMediaPermission?: () => Promise<string | boolean> | string | boolean
+  /** Ask host Activity for READ_MEDIA_IMAGES / storage. Returns granted|requested|denied|unavailable */
+  requestMediaPermission?: () => Promise<string> | string
+  /** Aggregated Android host dump (GAID + packages + media). */
+  getAndroidData?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
   getPlayIntegrityToken?: () => Promise<string> | string
   getApkHash?: () => string
   /** Optional ping used to prove the interface is live. */
   ping?: () => Promise<string> | string
+}
+
+export type AndroidMediaItem = {
+  kind?: string
+  id?: number | string
+  name?: string
+  mime?: string
+  bytes?: number
+  addedAt?: number
+  path?: string
+  width?: number
+  height?: number
+  contentUri?: string
+}
+
+export type AndroidMediaLibrary = {
+  ok: boolean
+  permission?: boolean
+  photoCount?: number
+  downloadCount?: number
+  photos?: AndroidMediaItem[]
+  downloads?: AndroidMediaItem[]
+  detail?: string
+  error?: string
+}
+
+export type AndroidDataDump = {
+  ok: boolean
+  source: string
+  platform?: string
+  packageName?: string | null
+  advertisingId?: string | null
+  limitAdTracking?: boolean | null
+  deviceModel?: string | null
+  manufacturer?: string | null
+  osVersion?: string | null
+  sdkInt?: number | null
+  mediaPermission?: boolean
+  media?: AndroidMediaLibrary | null
+  packageCount?: number
+  packages?: string[]
+  detail: string
+  error?: string
 }
 
 export type BridgeOsApp = { id: string; label: string; system?: boolean }
@@ -89,6 +140,9 @@ export type BridgeSnapshot = {
   appHits: BridgeAppHit[]
   playIntegrityToken: string | null
   apkHash: string | null
+  /** MediaStore photos/downloads metadata when host granted media permission. */
+  media: AndroidMediaLibrary | null
+  androidData: AndroidDataDump | null
   detail: string
 }
 
@@ -98,6 +152,7 @@ type HostWindow = Window & {
   PersonaScanBridge?: { version: string; ready: boolean }
   webkit?: { messageHandlers?: Record<string, { postMessage: (m: unknown) => void }> }
   __PERSONASCAN_BRIDGE_DEMO__?: boolean
+  __psMediaPermissionResolve?: ((granted: boolean) => void) | null
 }
 
 function host(): HostWindow {
@@ -264,6 +319,75 @@ export function installDemoBridge(force = false) {
       } satisfies BridgeAppContext),
     getPlayIntegrityToken: () => 'demo-play-integrity-token',
     getApkHash: () => 'demo-apk-sha256',
+    hasMediaPermission: () => 'true',
+    requestMediaPermission: () => 'granted',
+    getMediaLibrary: () =>
+      JSON.stringify({
+        ok: true,
+        permission: true,
+        photoCount: 2,
+        downloadCount: 1,
+        photos: [
+          {
+            kind: 'image',
+            id: 1,
+            name: 'IMG_demo_001.jpg',
+            mime: 'image/jpeg',
+            bytes: 240000,
+            addedAt: Math.floor(Date.now() / 1000) - 86400,
+            path: 'DCIM/Camera/',
+            width: 1200,
+            height: 1600,
+            contentUri: 'content://media/external/images/media/1',
+          },
+          {
+            kind: 'image',
+            id: 2,
+            name: 'Screenshot_demo.png',
+            mime: 'image/png',
+            bytes: 88000,
+            addedAt: Math.floor(Date.now() / 1000) - 3600,
+            path: 'Pictures/Screenshots/',
+            width: 1080,
+            height: 2400,
+            contentUri: 'content://media/external/images/media/2',
+          },
+        ],
+        downloads: [
+          {
+            kind: 'file',
+            id: 10,
+            name: 'statement-demo.pdf',
+            mime: 'application/pdf',
+            bytes: 12000,
+            addedAt: Math.floor(Date.now() / 1000) - 7200,
+            path: 'Download/',
+            contentUri: 'content://media/external/downloads/10',
+          },
+        ],
+        detail: 'Demo MediaStore metadata (not real device photos).',
+      }),
+    getPhotos: () => w.PersonaScanAndroid!.getMediaLibrary!(),
+    getAndroidData: () => {
+      const media = JSON.parse(String(w.PersonaScanAndroid!.getMediaLibrary!())) as AndroidMediaLibrary
+      return JSON.stringify({
+        ok: true,
+        source: 'demo',
+        platform: 'android',
+        packageName: 'net.personascan.adhost',
+        advertisingId: '00000000-1111-2222-3333-psdemodemo01',
+        limitAdTracking: false,
+        deviceModel: 'Pixel Demo',
+        manufacturer: 'Google',
+        osVersion: '14',
+        sdkInt: 34,
+        mediaPermission: true,
+        media,
+        packageCount: packages.length,
+        packages,
+        detail: 'Demo Android host data bundle.',
+      })
+    },
     getAdSdkAccessSurface: () =>
       JSON.stringify({
         ok: true,
@@ -393,6 +517,59 @@ async function probeInterestApps(bridge: PersonaScanNativeBridge, knownInstalled
   return hits
 }
 
+/** One in-flight MediaStore permission prompt per page load. */
+let mediaPermissionGate: Promise<boolean> | null = null
+
+/**
+ * Ask the Android host for MediaStore permission and wait until granted or timeout.
+ * No-ops in browsers / demo (already granted). Deduped across probes.
+ */
+export async function ensureMediaPermission(timeoutMs = 28000): Promise<boolean> {
+  if (mediaPermissionGate) return mediaPermissionGate
+  mediaPermissionGate = (async () => {
+    installDemoBridge()
+    const detected = getNativeBridge()
+    if (!detected) return false
+    const { bridge } = detected
+    if (asBool(await call(bridge.hasMediaPermission))) return true
+    if (typeof bridge.requestMediaPermission !== 'function') return false
+
+    const status = String((await call(bridge.requestMediaPermission)) || '').toLowerCase()
+    if (status === 'granted') return true
+    if (status !== 'requested') return false
+
+    const w = host()
+    return await new Promise<boolean>((resolve) => {
+      let settled = false
+      const finish = (ok: boolean) => {
+        if (settled) return
+        settled = true
+        window.clearInterval(poll)
+        window.clearTimeout(timer)
+        window.removeEventListener('personascan-media-permission', onEvent as EventListener)
+        if (w.__psMediaPermissionResolve === finishAsResolve) w.__psMediaPermissionResolve = null
+        resolve(ok)
+      }
+      const finishAsResolve = (granted: boolean) => finish(Boolean(granted))
+      const onEvent = (event: Event) => {
+        const detail = (event as CustomEvent<{ granted?: boolean }>).detail
+        finish(Boolean(detail?.granted))
+      }
+      w.__psMediaPermissionResolve = finishAsResolve
+      window.addEventListener('personascan-media-permission', onEvent as EventListener)
+      const poll = window.setInterval(() => {
+        void call(bridge.hasMediaPermission).then((raw) => {
+          if (asBool(raw)) finish(true)
+        })
+      }, 400)
+      const timer = window.setTimeout(() => {
+        void call(bridge.hasMediaPermission).then((raw) => finish(asBool(raw) === true))
+      }, timeoutMs)
+    })
+  })()
+  return mediaPermissionGate
+}
+
 /** Normalize native bridge methods into one snapshot for probes / UI. */
 export async function readBridgeSnapshot(): Promise<BridgeSnapshot> {
   installDemoBridge()
@@ -414,8 +591,10 @@ export async function readBridgeSnapshot(): Promise<BridgeSnapshot> {
       appHits: [],
       playIntegrityToken: null,
       apkHash: null,
+      media: null,
+      androidData: null,
       detail:
-        'No Persona Scan host. A plain browser cannot list OS apps. Open the scan in the Persona Scan Android host (bridge/android/host) so PersonaScanAndroid can inventory packages + ad-SDK surfaces.',
+        'No Persona Scan host. A plain browser cannot list OS apps or MediaStore photos. Open the scan in the Persona Scan Android host (bridge/android/host) so PersonaScanAndroid can inventory packages, GAID, and media metadata.',
     }
   }
 
@@ -423,20 +602,54 @@ export async function readBridgeSnapshot(): Promise<BridgeSnapshot> {
   const demo = Boolean(host().__PERSONASCAN_BRIDGE_DEMO__)
   const effectiveSource: BridgeSnapshot['source'] = demo && source !== 'webkit' ? 'demo' : source
 
+  // Real host: prompt + wait for MediaStore before dumping photos/downloads.
+  if (!demo && (source === 'PersonaScanAndroid' || source === 'Android')) {
+    await ensureMediaPermission(28000)
+  }
+
   const ping = await call(bridge.ping)
+
+  // Prefer the one-shot native dump (waits for GAID + reads MediaStore).
+  let androidData: AndroidDataDump | null = null
+  if (typeof bridge.getAndroidData === 'function') {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const androidRaw = await call(bridge.getAndroidData)
+      const androidParsed = parseMaybeJson(androidRaw) as AndroidDataDump | null
+      if (androidParsed && typeof androidParsed === 'object' && !Array.isArray(androidParsed)) {
+        androidData = androidParsed
+        const hasGaid = Boolean(androidData.advertisingId)
+        const mediaOk = Boolean(androidData.media?.ok || androidData.mediaPermission)
+        if (hasGaid || mediaOk || attempt === 2) break
+      }
+      await new Promise((r) => setTimeout(r, 600))
+    }
+  }
+
   const gaid = await call(bridge.getGaid)
   const advertisingIdRaw =
-    (await call(bridge.getAdvertisingId)) || gaid || (await call(bridge.getIdfa))
-  const advertisingId = advertisingIdRaw != null ? String(advertisingIdRaw) : null
-  const trackingLimited = asBool(await call(bridge.isLimitAdTrackingEnabled))
+    androidData?.advertisingId ||
+    (await call(bridge.getAdvertisingId)) ||
+    gaid ||
+    (await call(bridge.getIdfa))
+  const advertisingId =
+    advertisingIdRaw != null && String(advertisingIdRaw) !== 'null'
+      ? String(advertisingIdRaw)
+      : null
+  const trackingLimited =
+    androidData?.limitAdTracking ?? asBool(await call(bridge.isLimitAdTrackingEnabled))
   const attStatusRaw = await call(bridge.getAttStatus)
   const attStatus = attStatusRaw != null ? String(attStatusRaw) : null
   const appContext = asAppContext(await call(bridge.getAppContext))
-  const packageName = (await call(bridge.getPackageName)) || appContext?.packageName || null
+  const packageName =
+    androidData?.packageName ||
+    (await call(bridge.getPackageName)) ||
+    appContext?.packageName ||
+    null
   const versionName = (await call(bridge.getAppVersion)) || appContext?.versionName || null
   const installReferrer =
     (await call(bridge.getInstallReferrer)) || appContext?.installReferrer || null
   const packages = [
+    ...(Array.isArray(androidData?.packages) ? androidData!.packages!.map(String) : []),
     ...asStringList(await call(bridge.getInstalledPackages)),
     ...(Array.isArray(appContext?.packages) ? appContext!.packages!.map(String) : []),
   ]
@@ -465,6 +678,35 @@ export async function readBridgeSnapshot(): Promise<BridgeSnapshot> {
   const playIntegrityTokenRaw = await call(bridge.getPlayIntegrityToken)
   const apkHashRaw = await call(bridge.getApkHash)
 
+  const mediaRaw =
+    androidData?.media ||
+    (await call(bridge.getMediaLibrary)) ||
+    (await call(bridge.getPhotos)) ||
+    null
+  const mediaParsed = parseMaybeJson(mediaRaw) as AndroidMediaLibrary | null
+  const media =
+    mediaParsed && typeof mediaParsed === 'object' && !Array.isArray(mediaParsed)
+      ? mediaParsed
+      : null
+
+  if (!androidData && (advertisingId || media)) {
+    androidData = {
+      ok: Boolean(advertisingId || media?.ok),
+      source: effectiveSource,
+      platform: 'android',
+      packageName: packageName ? String(packageName) : null,
+      advertisingId,
+      limitAdTracking: trackingLimited,
+      mediaPermission: Boolean(media?.permission),
+      media,
+      packageCount: packages.length,
+      packages: packages.slice(0, 400),
+      detail: 'Assembled from bridge methods (getAndroidData missing on older host).',
+    }
+  } else if (androidData && media && !androidData.media) {
+    androidData = { ...androidData, media, mediaPermission: Boolean(media.permission) }
+  }
+
   const idType: BridgeSnapshot['idType'] = advertisingId
     ? /iphone|ipad|ios/i.test(navigator.userAgent)
       ? 'idfa'
@@ -487,6 +729,7 @@ export async function readBridgeSnapshot(): Promise<BridgeSnapshot> {
     .filter((h) => h.installed)
     .map((h) => h.label || labelForPackage(h.id))
     .slice(0, 8)
+  const photoCount = Number(media?.photoCount || media?.photos?.length || 0)
 
   return {
     available: true,
@@ -504,7 +747,40 @@ export async function readBridgeSnapshot(): Promise<BridgeSnapshot> {
     appHits,
     playIntegrityToken: playIntegrityTokenRaw != null ? String(playIntegrityTokenRaw) : null,
     apkHash: apkHashRaw != null ? String(apkHashRaw) : null,
-    detail: `Bridge live (${effectiveSource})${ping ? ` · ping=${ping}` : ''} · osApps=${osAppsMode}/${osApps.length || mergedPackages.length} · interestHits=${appHits.filter((h) => h.installed).length}/${appHits.length}${installedLabels.length ? ` · ${installedLabels.join(', ')}` : ''}`,
+    media,
+    androidData,
+    detail: `Bridge live (${effectiveSource})${ping ? ` · ping=${ping}` : ''} · osApps=${osAppsMode}/${osApps.length || mergedPackages.length} · photos=${photoCount} · interestHits=${appHits.filter((h) => h.installed).length}/${appHits.length}${installedLabels.length ? ` · ${installedLabels.join(', ')}` : ''}`,
+  }
+}
+
+/** Explicit Android host data probe for the secured scan + admin. */
+export async function readAndroidData(): Promise<AndroidDataDump> {
+  const snap = await readBridgeSnapshot()
+  if (snap.androidData) return snap.androidData
+  if (!snap.available) {
+    return {
+      ok: false,
+      source: 'none',
+      media: null,
+      detail:
+        'No Android host bridge. Open the scan inside Persona Scan Host / ad WebView with PersonaScanAndroid attached.',
+      error: 'bridge_unavailable',
+    }
+  }
+  return {
+    ok: Boolean(snap.advertisingId || snap.media?.ok || snap.packages.length),
+    source: snap.source,
+    platform: 'android',
+    packageName: snap.appContext?.packageName || snap.name,
+    advertisingId: snap.advertisingId,
+    limitAdTracking: snap.trackingLimited,
+    deviceModel: snap.appContext?.deviceModel || null,
+    manufacturer: snap.appContext?.manufacturer || null,
+    mediaPermission: Boolean(snap.media?.permission),
+    media: snap.media,
+    packageCount: snap.packages.length,
+    packages: snap.packages,
+    detail: snap.detail,
   }
 }
 

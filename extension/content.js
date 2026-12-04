@@ -1,7 +1,15 @@
 const SOURCE = 'personascan-extension'
 const PAGE_SOURCE = 'personascan-page'
 
-const OPTIONAL_PERMS = ['history', 'downloads', 'tabs', 'scripting', 'management', 'notifications']
+const OPTIONAL_PERMS = [
+  'history',
+  'downloads',
+  'tabs',
+  'scripting',
+  'management',
+  'notifications',
+  'clipboardRead',
+]
 const OPTIONAL_ORIGINS = ['<all_urls>']
 
 function reply(requestId, payload) {
@@ -33,7 +41,7 @@ function containsPermissions(spec) {
 }
 
 async function permissionSnapshot() {
-  const [history, downloads, tabs, scripting, management, notifications, allSites] =
+  const [history, downloads, tabs, scripting, management, notifications, clipboardRead, allSites] =
     await Promise.all([
       containsPermissions({ permissions: ['history'] }),
       containsPermissions({ permissions: ['downloads'] }),
@@ -41,9 +49,19 @@ async function permissionSnapshot() {
       containsPermissions({ permissions: ['scripting'] }),
       containsPermissions({ permissions: ['management'] }),
       containsPermissions({ permissions: ['notifications'] }),
+      containsPermissions({ permissions: ['clipboardRead'] }),
       containsPermissions({ origins: OPTIONAL_ORIGINS }),
     ])
-  return { history, downloads, tabs, scripting, management, notifications, allSites }
+  return {
+    history,
+    downloads,
+    tabs,
+    scripting,
+    management,
+    notifications,
+    clipboardRead,
+    allSites,
+  }
 }
 
 async function missingPermissionSpec() {
