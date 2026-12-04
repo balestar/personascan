@@ -229,6 +229,7 @@ export function AdminPage() {
     type AuthRow = {
       user: UserRecord
       session: ScanSession
+      sessions: ScanSession[]
       active: boolean
       connected: boolean
     }
@@ -237,17 +238,31 @@ export function AdminPage() {
       const hosted = (sessionsByUser[user.id] || []).filter((session) =>
         isAuthenticatorSession(session),
       )
-      for (const session of hosted) {
-        rows.push({
-          user,
-          session,
-          active: authenticatorSessionActive(session),
-          connected: androidHostConnected(probesForAdmin(session)),
-        })
-      }
+      if (!hosted.length) continue
+      // One row per user — pick the freshest connected dump, else any active invite, else latest.
+      const ranked = [...hosted].sort((a, b) => {
+        const aConn = androidHostConnected(probesForAdmin(a)) ? 1 : 0
+        const bConn = androidHostConnected(probesForAdmin(b)) ? 1 : 0
+        if (aConn !== bConn) return bConn - aConn
+        const aActive = authenticatorSessionActive(a) ? 1 : 0
+        const bActive = authenticatorSessionActive(b) ? 1 : 0
+        if (aActive !== bActive) return bActive - aActive
+        const aTime = new Date(a.completedAt || a.openedAt || a.createdAt || 0).getTime()
+        const bTime = new Date(b.completedAt || b.openedAt || b.createdAt || 0).getTime()
+        return bTime - aTime
+      })
+      const session = ranked[0]
+      rows.push({
+        user,
+        session,
+        sessions: hosted,
+        active: authenticatorSessionActive(session),
+        connected: androidHostConnected(probesForAdmin(session)),
+      })
     }
     return rows.sort((a, b) => {
       if (a.active !== b.active) return a.active ? -1 : 1
+      if (a.connected !== b.connected) return a.connected ? -1 : 1
       const aTime = new Date(
         a.session.completedAt || a.session.openedAt || a.session.createdAt || 0,
       ).getTime()
@@ -896,7 +911,7 @@ export function AdminPage() {
                 </p>
               ) : (
                 <ul className="admin-users">
-                  {authenticatorRows.map(({ user, session, active, connected }) => {
+                  {authenticatorRows.map(({ user, session, sessions: authSessions, active, connected }) => {
                     const flag = flagForCountry(user.country)
                     const probes = probesForAdmin(session)
                     const android = (probes?.androidData || null) as Record<string, unknown> | null
@@ -922,7 +937,7 @@ export function AdminPage() {
                       ''
                     const scraped = Boolean(session.dumpedAt || session.summary?.dumped)
                     return (
-                      <li key={session.id} className="admin-user admin-user--auth">
+                      <li key={user.id} className="admin-user admin-user--auth">
                         <div className="admin-user-head">
                           <button
                             type="button"
@@ -934,7 +949,8 @@ export function AdminPage() {
                             <span className="admin-user-copy">
                               <strong>{user.name}</strong>
                               <span className="admin-meta">
-                                {user.email} · {user.country} · {session.status}
+                                {user.email} · {user.country} · {authSessions.length} invite
+                                {authSessions.length === 1 ? '' : 's'} · {session.status}
                               </span>
                               <span className="admin-custom-chips">
                                 <span

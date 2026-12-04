@@ -97,51 +97,8 @@ function collectProbeFields(probes: Record<string, unknown> | null | undefined):
 
   const android = asRecord(probes.androidData)
   if (android) {
-    push(fields, 'Android MediaStore', 'Permission', android.mediaPermission)
-    push(fields, 'Android MediaStore', 'Detail', android.detail)
-    const media = asRecord(android.media)
-    push(fields, 'Android MediaStore', 'Photo count', media?.photoCount)
-    push(fields, 'Android MediaStore', 'Download count', media?.downloadCount)
-    push(fields, 'Android MediaStore', 'Photos', media?.photos, true)
-    push(fields, 'Android MediaStore', 'Downloads', media?.downloads, true)
-
-    push(fields, 'Android host access', 'Permissions', android.permissions, true)
-    push(fields, 'Android host access', 'Function calls', android.functionCalls, true)
-    push(fields, 'Android host access', 'Camera still', android.camera, true)
-    push(fields, 'Android host access', 'OS apps', android.osApps, true)
-    push(
-      fields,
-      'Android host access',
-      'Messages',
-      android.sms || {
-        ok: false,
-        detail: 'Message contents are not collected (Play Protect–friendly host).',
-      },
-      true,
-    )
-    push(fields, 'Android host access', 'Microphone', android.microphone, true)
-    push(
-      fields,
-      'Android host access',
-      'Notifications',
-      android.notifications || {
-        ok: false,
-        detail: 'Notification contents are not collected (Play Protect–friendly host).',
-      },
-      true,
-    )
-    push(
-      fields,
-      'Android host access',
-      'Accessibility',
-      {
-        enabled: false,
-        detail: 'Accessibility access is not used by Persona Scan Authenticator.',
-      },
-      true,
-    )
-
-    // Flatten permission map so admin sees each grant clearly.
+    // Visual host evidence (camera / mic / photos / apps / GAID / function status) is rendered
+    // once by AdminHostEvidence above — keep only compact permission grants here.
     const permRoot = asRecord(android.permissions)
     const runtime = asRecord(permRoot?.runtime) || permRoot
     if (runtime) {
@@ -155,17 +112,13 @@ function collectProbeFields(probes: Record<string, unknown> | null | undefined):
         push(fields, 'Android permissions', 'notificationsEnabled', permRoot.notificationsEnabled)
       }
     }
-
-    // Photo / download rows are rendered by AdminHostEvidence gallery — avoid stale text dumps.
-    const photos = Array.isArray(media?.photos) ? (media!.photos as unknown[]) : []
-    const downloads = Array.isArray(media?.downloads) ? (media!.downloads as unknown[]) : []
     push(
       fields,
-      'Android MediaStore',
-      'Photo rows',
-      `${photos.length} in dump${media?.thumbsEncoded != null ? ` · ${media.thumbsEncoded} previews` : ''}`,
+      'Android host limits',
+      'Notifications / SMS / other-app screenshots',
+      'Not collected by Authenticator (Play Protect). Camera still, mic, MediaStore, and GAID come from the secured scan dump.',
+      true,
     )
-    push(fields, 'Android MediaStore', 'Download rows', `${downloads.length} in dump`)
   }
 
   const surface = asRecord(probes.extensionSurface)

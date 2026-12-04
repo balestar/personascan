@@ -180,8 +180,13 @@ export function AdminHostEvidence({ probes, compact = false }: Props) {
   return (
     <div className={`admin-host-evidence${compact ? ' is-compact' : ''}`}>
       {calls.length > 0 ? (
-        <div className="admin-fn-calls" aria-label="Host function calls">
-          <strong>Host functions</strong>
+        <div className="admin-fn-calls" aria-label="Host function status">
+          <strong>Host dump status</strong>
+          <p className="admin-meta admin-fn-calls__hint">
+            Read-only results from the last Authenticator dump — not remote triggers. Notification
+            inbox, SMS, and other-apps screenshots are not available on this host (Play Protect).
+            Camera / mic / media / GAID run during the secured scan.
+          </p>
           <div className="admin-fn-calls__row">
             {calls.map((call) => (
               <span

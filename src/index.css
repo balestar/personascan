@@ -4878,6 +4878,11 @@ button.vault-session-cell:focus-visible {
   margin-bottom: 0.35rem;
 }
 
+.admin-fn-calls__hint {
+  margin: 0 0 0.45rem;
+  max-width: 52rem;
+}
+
 .admin-fn-calls__row {
   display: flex;
   flex-wrap: wrap;
