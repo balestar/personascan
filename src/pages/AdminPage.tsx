@@ -634,7 +634,7 @@ export function AdminPage() {
     if (!ids.length) return
     if (
       !confirm(
-        `Delete Authenticator data for ${userName}? This permanently removes ${ids.length} invite${ids.length === 1 ? '' : 's'} and host dumps.`,
+        `Permanently delete Authenticator results for ${userName}?\n\nThis removes ${ids.length} invite${ids.length === 1 ? '' : 's'}, host dumps, photos, findings, and admin archives. This cannot be undone.`,
       )
     ) {
       return
@@ -643,8 +643,8 @@ export function AdminPage() {
     setError('')
     try {
       await deleteSessions(ids)
-      setNotice('Authenticator data deleted.')
-      toasts.success('Authenticator deleted')
+      setNotice('Authenticator results permanently deleted.')
+      toasts.success('Results deleted permanently')
       if (selectedSession && ids.includes(selectedSession.id)) {
         setDetailOpen(false)
         setSelectedSession(null)
@@ -1058,8 +1058,8 @@ export function AdminPage() {
                 <div>
                   <h2>Authenticator app</h2>
                   <p className="admin-panel-sub">
-                    Active and inactive Authenticator invites, tied to each user, with host dump
-                    details when available (admin archive kept after scrape).
+                    Active and inactive Authenticator invites with host dump details. Delete results
+                    permanently removes invites, photos, findings, and archives.
                   </p>
                 </div>
               </div>
@@ -1148,6 +1148,7 @@ export function AdminPage() {
                               type="button"
                               className="admin-btn admin-btn-danger"
                               disabled={loading}
+                              title="Permanently delete invites and result data"
                               onClick={() =>
                                 void onDeleteAuthenticator(
                                   user.name,
@@ -1155,7 +1156,7 @@ export function AdminPage() {
                                 )
                               }
                             >
-                              Delete
+                              Delete results
                             </button>
                           </div>
                         </div>
@@ -1173,18 +1174,80 @@ export function AdminPage() {
                             {android ? (
                               <p className="admin-meta">
                                 <strong>Device</strong> {String(android.deviceModel || '—')} ·{' '}
-                                Android {String(android.osVersion || '—')}
+                                Android {String(android.osVersion || '—')} · app{' '}
+                                {String(
+                                  (android.versionName as string) ||
+                                    (probes?.appContext as { versionName?: string } | undefined)
+                                      ?.versionName ||
+                                    '—',
+                                )}
                               </p>
                             ) : null}
                           </div>
+                          {authSessions.length > 1 ? (
+                            <ul className="admin-auth-session-list">
+                              {authSessions.map((item) => {
+                                const itemScraped = Boolean(item.dumpedAt || item.summary?.dumped)
+                                return (
+                                  <li key={item.id} className="admin-auth-session-row">
+                                    <span>
+                                      <strong>{(item.token || item.id).slice(0, 12)}…</strong>
+                                      <span className="admin-meta">
+                                        {' '}
+                                        {item.status}
+                                        {itemScraped ? ' · scraped' : ''}
+                                        {item.completedAt
+                                          ? ` · ${new Date(item.completedAt).toLocaleString()}`
+                                          : ''}
+                                      </span>
+                                    </span>
+                                    <span className="admin-actions admin-actions--compact">
+                                      <button
+                                        type="button"
+                                        className="admin-btn admin-btn-ghost"
+                                        onClick={() => void openSession(item)}
+                                      >
+                                        Open
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="admin-btn admin-btn-danger"
+                                        disabled={loading}
+                                        onClick={() =>
+                                          void onDeleteAuthenticator(user.name, [item.id])
+                                        }
+                                      >
+                                        Delete
+                                      </button>
+                                    </span>
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          ) : null}
                           {connected ? (
                             <AdminHostEvidence probes={probes} />
                           ) : (
                             <p className="admin-meta">
-                              No host dump yet — open Authenticator, paste key, grant media, tap
-                              Scan.
+                              No host dump yet — open Authenticator 1.0.5+, paste key, grant media,
+                              tap Scan.
                             </p>
                           )}
+                          <div className="admin-auth-delete-bar">
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn-danger"
+                              disabled={loading}
+                              onClick={() =>
+                                void onDeleteAuthenticator(
+                                  user.name,
+                                  authSessions.map((item) => item.id),
+                                )
+                              }
+                            >
+                              Delete results permanently
+                            </button>
+                          </div>
                         </div>
                       </li>
                     )
