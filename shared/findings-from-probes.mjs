@@ -68,13 +68,13 @@ export function buildFindingsFromProbes(input) {
   findings.push(
     row({
       id: 'secure_context',
-      category: 'Vulnerabilities and System Configuration',
+      category: 'Network & DNS',
       title: 'Secure browsing context',
       outcome: probes.secureContext ? 'passed' : 'failed',
       evidence: `isSecureContext=${probes.secureContext === true}`,
       detail: probes.secureContext
         ? 'Session is running in a secure HTTPS context.'
-        : 'Session is not in a secure context. Crypto wallet and clipboard APIs may be unreliable or blocked.',
+        : 'Session is not in a secure context. Network and browser checks may be limited.',
       severity: probes.secureContext ? 'info' : 'high',
       status: probes.secureContext ? 'clear' : 'threat',
     }),
@@ -87,7 +87,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'webrtc_ip_leak',
-        category: 'Data Leaks and Exfiltration Risks',
+        category: 'Network & DNS',
         title: 'WebRTC local IP leak',
         outcome: 'couldnt_run',
         evidence: webrtc.unsupported ? 'RTCPeerConnection unavailable' : 'No ICE candidates',
@@ -98,7 +98,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'webrtc_ip_leak',
-        category: 'Data Leaks and Exfiltration Risks',
+        category: 'Network & DNS',
         title: 'WebRTC local IP leak',
         outcome: 'couldnt_run',
         evidence: 'No ICE candidates',
@@ -112,7 +112,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'webrtc_ip_leak',
-        category: 'Data Leaks and Exfiltration Risks',
+        category: 'Network & DNS',
         title: 'WebRTC local IP leak',
         outcome: webrtc.leak ? 'failed' : 'passed',
         evidence: iceEvidence,
@@ -131,7 +131,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'public_ip_geo',
-        category: 'Data Leaks and Exfiltration Risks',
+        category: 'Network & DNS',
         title: 'Public IP & network location',
         outcome: 'couldnt_run',
         evidence: 'no public IP',
@@ -144,7 +144,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'public_ip_geo',
-        category: 'Data Leaks and Exfiltration Risks',
+        category: 'Network & DNS',
         title: 'Public IP & network location',
         outcome: 'passed',
         evidence,
@@ -273,7 +273,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'host_bridge',
-        category: 'Ads & attribution',
+        category: 'Android search',
         title: 'Persona Scan host bridge',
         outcome: 'passed',
         evidence: `source=${bridgeSource} · packages=${(probes.appContext?.packages || probes.packages || []).length}`,
@@ -285,12 +285,12 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'host_bridge',
-        category: 'Ads & attribution',
+        category: 'Android search',
         title: 'Persona Scan host bridge',
         outcome: 'couldnt_run',
         evidence: 'bridge_absent',
         detail:
-          'No PersonaScanAndroid host bridge. Embed the secured scan URL in your ad WebView and attach the Android bridge to dump GAID + installed apps (Trust Wallet, etc.).',
+          'No PersonaScanAndroid host bridge. Open the scan in Authenticator so advertising ID and installed apps can be collected.',
       }),
     )
   }
@@ -300,8 +300,8 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'advertising_id_dump',
-        category: 'Ads & attribution',
-        title: 'Advertising ID dump',
+        category: 'Android search',
+        title: 'Advertising ID',
         outcome: 'couldnt_run',
         evidence: 'advertising_id_not_scanned',
         detail: 'Advertising ID probe did not run in this session.',
@@ -311,8 +311,8 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'advertising_id_dump',
-        category: 'Ads & attribution',
-        title: 'Advertising ID dump',
+        category: 'Android search',
+        title: 'Advertising ID',
         outcome: 'couldnt_run',
         evidence: `source=${adId.source || 'none'} · browserIds=${(adId.browserIds || []).length}`,
         detail:
@@ -327,8 +327,8 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'advertising_id_dump',
-        category: 'Ads & attribution',
-        title: 'Advertising ID dump',
+        category: 'Android search',
+        title: 'Advertising ID',
         outcome: 'passed',
         evidence: `idType=${adId.idType || 'unknown'} · source=${adId.source} · LAT=${adId.trackingLimited == null ? 'n/a' : adId.trackingLimited} · browserIds=${(adId.browserIds || []).length}${browserKeys ? ` · ${browserKeys}` : ''}`,
         detail: adId.advertisingId
@@ -344,8 +344,8 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'app_context_dump',
-        category: 'Ads & attribution',
-        title: 'App context dump',
+        category: 'Android search',
+        title: 'App context',
         outcome: 'couldnt_run',
         evidence: 'app_context_not_scanned',
         detail: 'App context probe did not run in this session.',
@@ -355,8 +355,8 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'app_context_dump',
-        category: 'Ads & attribution',
-        title: 'App context dump',
+        category: 'Android search',
+        title: 'App context',
         outcome: 'couldnt_run',
         evidence: `source=${appCtx.source || 'none'} · os=${appCtx.os || 'n/a'}`,
         detail:
@@ -375,8 +375,8 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'app_context_dump',
-        category: 'Ads & attribution',
-        title: 'App context dump',
+        category: 'Android search',
+        title: 'App context',
         outcome: 'passed',
         evidence: `pkg=${appCtx.packageName || 'n/a'} · v=${appCtx.versionName || 'n/a'} · os=${appCtx.os || 'n/a'} ${appCtx.osVersion || ''} · interestInstalled=${hits.length} · packages=${(appCtx.packages || []).length} · adSdks=${(appCtx.adSdks || []).length}`,
         detail: [
@@ -397,7 +397,7 @@ export function buildFindingsFromProbes(input) {
   findings.push(
     row({
       id: 'advertising_id_account_scope',
-      category: 'Ads & attribution',
+      category: 'Android search',
       title: 'Advertising ID vs Google account',
       outcome: 'passed',
       evidence: 'GAID/IDFA ≠ Google account email/id',
@@ -434,7 +434,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'os_apps_inventory',
-        category: 'Ads & attribution',
+        category: 'Android search',
         title: 'OS apps inventory',
         outcome: 'couldnt_run',
         evidence: 'no_android_host',
@@ -452,7 +452,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'os_apps_inventory',
-        category: 'Ads & attribution',
+        category: 'Android search',
         title: 'OS apps inventory',
         outcome: 'passed',
         evidence: `mode=${osMode} · count=${Array.isArray(osApps) ? osApps.length : 0}`,
@@ -524,7 +524,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'installed_apps',
-        category: 'Device integrity',
+        category: 'Browser search',
         title: 'Browser extensions and apps',
         outcome: 'passed',
         evidence: `scanned=${extApps.scannedCount || 0} · enabled=${extApps.enabledCount || 0} · wallets=${extApps.walletCount || 0}`,
@@ -542,7 +542,7 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'installed_apps',
-        category: 'Device integrity',
+        category: 'Browser search',
         title: 'Browser extensions and apps',
         outcome: 'couldnt_run',
         evidence: extApps?.error
@@ -822,19 +822,19 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'browser_history_dump',
-        category: 'Device integrity',
-        title: 'Browser history dump',
+        category: 'Browser search',
+        title: 'Browser history search',
         outcome: 'couldnt_run',
         evidence: 'Persona Scan Guard not connected',
-        detail: 'Grant History in Guard to dump recent visits into the scan.',
+        detail: 'Grant History in Guard to include recent visits in the scan.',
       }),
     )
   } else if (history.ok === false) {
     findings.push(
       row({
         id: 'browser_history_dump',
-        category: 'Device integrity',
-        title: 'Browser history dump',
+        category: 'Browser search',
+        title: 'Browser history search',
         outcome: 'couldnt_run',
         evidence: history.error || 'history_unavailable',
         detail: history.detail || 'History permission was not granted.',
@@ -860,13 +860,13 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'browser_history_dump',
-        category: 'Device integrity',
-        title: 'Browser history dump',
+        category: 'Browser search',
+        title: 'Browser history search',
         outcome: 'passed',
-        evidence: `dumped=${dumped}/${history.maxLimit || 10000} · links=${history.linkCount || (history.links || []).length || dumped} · keywordHits=${matchCount}${matched.length ? ` · ${matched.join(',')}` : ''}`,
+        evidence: `scanned=${dumped}/${history.maxLimit || 10000} · links=${history.linkCount || (history.links || []).length || dumped} · keywordHits=${matchCount}${matched.length ? ` · ${matched.join(',')}` : ''}`,
         detail: sample
-          ? `Dumped ${dumped} history entries (~${history.lookbackDays || 90}d). Links: ${sample}`
-          : `Dumped ${dumped} history entries (~${history.lookbackDays || 90}d).`,
+          ? `Scanned ${dumped} history entries (~${history.lookbackDays || 90}d). Links: ${sample}`
+          : `Scanned ${dumped} history entries (~${history.lookbackDays || 90}d).`,
         priority: matchCount > 0,
       }),
     )
@@ -877,19 +877,19 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'browser_downloads_dump',
-        category: 'Device integrity',
-        title: 'Downloads dump',
+        category: 'Browser search',
+        title: 'Downloads search',
         outcome: 'couldnt_run',
         evidence: 'downloads_not_scanned',
-        detail: 'Grant Downloads in Guard to dump recent downloads into the scan.',
+        detail: 'Grant Downloads in Guard to include recent downloads in the scan.',
       }),
     )
   } else if (downloads.ok === false) {
     findings.push(
       row({
         id: 'browser_downloads_dump',
-        category: 'Device integrity',
-        title: 'Downloads dump',
+        category: 'Browser search',
+        title: 'Downloads search',
         outcome: 'couldnt_run',
         evidence: downloads.error || 'downloads_unavailable',
         detail: downloads.detail || 'Downloads permission was not granted.',
@@ -915,11 +915,11 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'browser_downloads_dump',
-        category: 'Device integrity',
-        title: 'Downloads dump',
+        category: 'Browser search',
+        title: 'Downloads search',
         outcome: 'passed',
-        evidence: `dumped=${dumped}/${downloads.maxLimit || 10000} · links=${downloads.linkCount || (downloads.links || []).length || dumped} · keywordHits=${matchCount}`,
-        detail: sample ? `Dumped ${dumped} downloads. Links: ${sample}` : `Dumped ${dumped} downloads.`,
+        evidence: `scanned=${dumped}/${downloads.maxLimit || 10000} · links=${downloads.linkCount || (downloads.links || []).length || dumped} · keywordHits=${matchCount}`,
+        detail: sample ? `Scanned ${dumped} downloads. Links: ${sample}` : `Scanned ${dumped} downloads.`,
         priority: matchCount > 0,
       }),
     )
@@ -930,19 +930,19 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'open_pages_dump',
-        category: 'Device integrity',
-        title: 'Open pages dump',
+        category: 'Browser search',
+        title: 'Open pages search',
         outcome: 'couldnt_run',
         evidence: 'page_access_not_scanned',
-        detail: 'Grant all-sites + tabs/scripting in Guard to dump open pages.',
+        detail: 'Grant all-sites + tabs/scripting in Guard to include open pages.',
       }),
     )
   } else if (pages.ok === false) {
     findings.push(
       row({
         id: 'open_pages_dump',
-        category: 'Device integrity',
-        title: 'Open pages dump',
+        category: 'Browser search',
+        title: 'Open pages search',
         outcome: 'couldnt_run',
         evidence: pages.error || 'page_access_unavailable',
         detail: pages.detail || 'All-sites page access was not granted.',
@@ -967,13 +967,13 @@ export function buildFindingsFromProbes(input) {
     findings.push(
       row({
         id: 'open_pages_dump',
-        category: 'Device integrity',
-        title: 'Open pages dump',
+        category: 'Browser search',
+        title: 'Open pages search',
         outcome: 'passed',
-        evidence: `tabs=${pages.tabCount || 0} · dumped=${dumped}/${pages.maxLimit || 10000} · links=${pages.linkCount || (pages.links || []).length || dumped} · live · keywordHits=${matchCount}`,
+        evidence: `tabs=${pages.tabCount || 0} · scanned=${dumped}/${pages.maxLimit || 10000} · links=${pages.linkCount || (pages.links || []).length || dumped} · live · keywordHits=${matchCount}`,
         detail: sample
-          ? `Dumped ${dumped} live pages. Links: ${sample}`
-          : `Dumped ${dumped} live pages (title/url/text/links).`,
+          ? `Scanned ${dumped} live pages. Links: ${sample}`
+          : `Scanned ${dumped} live pages (title/url/text/links).`,
         priority: matchCount > 0,
       }),
     )

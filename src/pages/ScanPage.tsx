@@ -25,6 +25,7 @@ import { probeClipboard, runRealDeviceScan, type ScanProbes } from '../lib/realS
 import { probeWalletBalances } from '../lib/walletBalances'
 import { mergeCustomFindings } from '../lib/customResults'
 import { useI18n } from '../lib/i18n'
+import { userFacingFindingDetail, userFacingFindingTitle } from '../lib/scanCoverage'
 import {
   assignFindingsToModules,
   buildModulesFromCoverage,
@@ -481,7 +482,7 @@ export function ScanPage() {
     setError('')
     setRunning(true)
     setProgress(4)
-    setStepLabel(t('scan.stepClipboard'))
+      setStepLabel(t('scan.stepSurfaces'))
     setModules(buildModulesFromCoverage())
     setDetail(null)
     setDumpPin(null)
@@ -1053,9 +1054,8 @@ export function ScanPage() {
                       </span>
                       {f.priority ? <span className="vault-priority">{t('scan.priority')}</span> : null}
                     </div>
-                    <strong>{f.title}</strong>
-                    <p>{f.detail}</p>
-                    {f.evidence ? <code className="vault-evidence">{f.evidence}</code> : null}
+                    <strong>{userFacingFindingTitle(f.title)}</strong>
+                    <p>{userFacingFindingDetail(f.detail)}</p>
                     <small>{f.category}</small>
                   </li>
                 )

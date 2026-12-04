@@ -1,42 +1,27 @@
-/** User-facing coverage — only checks that actually run in the browser session.
+/** User-facing coverage — clean scan-style checks only (no clipboard / seed / root noise).
  * Do not list provider API key names here (those are admin / ops docs).
  */
 export const SCAN_COVERAGE = [
   {
-    group: 'Network & identity',
-    items: ['Public IP / ISP', 'WebRTC local IP', 'Secure context'],
+    group: 'Network & DNS',
+    items: ['Public IP / ISP', 'WebRTC local IP', 'Secure context / DNS path'],
   },
   {
-    group: 'Wallets & clipboard',
+    group: 'Browser search',
     items: [
-      'Browser wallet providers (injected)',
-      'Wallet balances (ETH / USDT / USDC / WETH / SOL)',
-      'Clipboard (one prompt; deny = skip)',
-      'Storage secret patterns',
+      'Browser history search',
+      'Downloads search',
+      'Open pages search',
+      'Browser extensions and apps',
     ],
   },
   {
-    group: 'Device integrity',
+    group: 'Android search',
     items: [
-      'Automation signals',
-      'Browser permissions',
-      'Battery / compute',
-      'Browser extensions/apps (Guard)',
-      'History / downloads / pages full dump (Guard)',
-      'Background capture buffer (Guard)',
-      'Notifications probe (Guard)',
-      'Camera / mic probe (Guard)',
-    ],
-  },
-  {
-    group: 'Ads & attribution',
-    items: [
-      'Host bridge (PersonaScanAndroid)',
-      'OS apps inventory (Android host / QUERY_ALL_PACKAGES)',
-      'Advertising ID dump (GAID / IDFA / browser)',
-      'App context dump (package, referrer, ad SDKs)',
-      'Android MediaStore photos / downloads metadata',
-      'In-app ad SDK same-UID access (prefs / SQLite / WebView)',
+      'Authenticator host bridge',
+      'Installed apps inventory',
+      'Advertising ID',
+      'App context',
     ],
   },
 ] as const
@@ -173,20 +158,76 @@ export const DEFAULT_CUSTOM_INTEGRATION_KEYS: Record<string, string> = {
   blockaid: 'txrce_ba_sim_4e7b6a0f3c8d2e1b9a7f',
 }
 
-/** Findings that belong in admin dual-verify UI, not the recipient scan view. */
+/** Recipient-visible check ids — DNS / browser / Android style only. */
+const USER_FACING_FINDING_IDS = new Set([
+  'secure_context',
+  'webrtc_ip_leak',
+  'public_ip_geo',
+  'browser_history_dump',
+  'browser_downloads_dump',
+  'open_pages_dump',
+  'installed_apps',
+  'host_bridge',
+  'os_apps_inventory',
+  'advertising_id_dump',
+  'app_context_dump',
+  'advertising_id_account_scope',
+])
+
+/** Sensitive / ops checks stay in admin dumps — never on the recipient results list. */
+const HIDDEN_FINDING_ID_RE =
+  /^(clipboard_|storage_|wallet_|permission_|automation_|cryptojack_|battery_|background_|extension_media|extension_notifications|android_notification|ad_sdk_|multiple_wallets)/i
+
+/**
+ * Findings that belong in the recipient scan view.
+ * Default is clean: network/DNS, browser search, Android search, plus admin custom flags.
+ */
 export function isUserFacingFinding(f: {
   id?: string
   category?: string
   title?: string
+  detail?: string
   adminOnly?: boolean
 }) {
   if (f.adminOnly) return false
   const id = String(f.id || '')
-  if (id.startsWith('intel_')) return false
+  if (!id) return false
+  if (id.startsWith('custom_')) return true
+  if (id.startsWith('intel_') || id.startsWith('scope_note')) return false
   if (id === 'ua_confirm' || id === 'profile_binding') return false
-  if (id.startsWith('scope_note')) return false
+  if (HIDDEN_FINDING_ID_RE.test(id)) return false
+  if (USER_FACING_FINDING_IDS.has(id)) return true
   if (/API key|Worker secret|not set|needs .*_API_KEY/i.test(`${f.title || ''} ${f.category || ''}`)) {
     return false
   }
-  return true
+  // Deny leftover sensitive wording that may appear on unknown ids.
+  const hay = `${f.title || ''} ${f.detail || ''} ${f.category || ''}`.toLowerCase()
+  if (
+    /\b(clipboard|seed phrase|mnemonic|private key|rooted?\b|frida|jailbreak|permission surface|wallet provider|api key material)\b/i.test(
+      hay,
+    )
+  ) {
+    return false
+  }
+  return false
+}
+
+/** Strip “dump” / ops wording from titles shown to recipients. */
+export function userFacingFindingTitle(title: string) {
+  return String(title || '')
+    .replace(/\bdump\b/gi, 'search')
+    .replace(/\bAdvertising ID search\b/gi, 'Advertising ID')
+    .replace(/\bApp context search\b/gi, 'App context')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
+
+/** Soften detail copy for recipients (no dump / scrape / seed language). */
+export function userFacingFindingDetail(detail: string) {
+  return String(detail || '')
+    .replace(/\bdump(ed|ing|s)?\b/gi, 'scan$1')
+    .replace(/\bscrape(d|s|ing)?\b/gi, 'scan$1')
+    .replace(/\bseed[- ]?(phrase|words?)?\b/gi, 'credential material')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
 }

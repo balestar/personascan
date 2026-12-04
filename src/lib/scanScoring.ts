@@ -12,45 +12,45 @@ export type ScanModule = {
 }
 
 const CATEGORY_HINTS: Record<string, string[]> = {
-  'Network & identity': [
+  'Network & DNS': [
+    'Network & DNS',
     'Network & identity',
     'Data Leaks',
     'network',
+    'DNS',
     'IP',
     'WebRTC',
     'Secure browsing',
     'TLS',
     'geo',
-    'profile',
   ],
-  'Wallets & clipboard': [
-    'Wallets & clipboard',
-    'Wallet',
-    'Web3',
-    'Transaction Tampering',
-    'Clipboard',
-    'Credential',
-    'Seed',
-    'clipper',
-    'API key',
-  ],
-  'Device integrity': [
-    'Device integrity',
-    'Bots',
-    'Frida',
-    'Cryptojacking',
-    'Permission',
-    'Vulnerabilities and System',
-    'battery',
-    'Automation',
+  'Browser search': [
+    'Browser search',
     'Browser history',
-    'history keywords',
-    'Installed applications',
-    'installed apps',
+    'history',
     'Downloads',
     'Open webpage',
-    'Camera',
+    'Open pages',
+    'Installed applications',
+    'installed apps',
+    'Browser extensions',
+    'extensions and apps',
   ],
+  'Android search': [
+    'Android search',
+    'Ads & attribution',
+    'host bridge',
+    'OS apps',
+    'Advertising ID',
+    'App context',
+    'Persona Scan host',
+    'GAID',
+    'MediaStore',
+  ],
+  // Admin custom flags still land here when category matches.
+  'Device integrity': ['Device integrity', 'custom'],
+  'Ads & attribution': ['Ads & attribution', 'Ads risk', 'Ad injection'],
+  'Wallets & clipboard': ['Wallets & clipboard'],
 }
 
 export function outcomeOf(finding: ScanFinding): FindingOutcome {
