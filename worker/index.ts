@@ -164,7 +164,10 @@ async function gateScanSession(env: Env, session: Json): Promise<Response | Json
     return json({ error: 'Access from this network location is blocked by policy.', blocked: true }, 403)
   }
   if (fresh.status === 'expired' || isPastExpiry(fresh)) {
-    return json({ error: 'This scan session has expired and can no longer be opened.' }, 410)
+    return json(
+      { error: 'This session has been terminated and can no longer be opened.', terminated: true },
+      410,
+    )
   }
   return fresh
 }
@@ -299,7 +302,7 @@ async function createSession(
   if (opts?.resetOpen) await expireOpenSessionsForUser(env, String(user.id))
   const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '').slice(0, 8)
   const now = new Date()
-  const ttlMs = kind === 'extension' ? 30 * 24 * 60 * 60 * 1000 : 20 * 60 * 1000
+  const ttlMs = 30 * 60 * 1000
   const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
   const path = kind === 'extension' ? 'guard' : 'scan'
   const link = `${siteBase(env, req)}/${path}/${token}`
@@ -776,7 +779,9 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
       query: `?token=eq.${encodeURIComponent(token)}&limit=1`,
     })) as Json[]
     let session = rows[0]
-    if (!session) return json({ error: 'Invalid or expired scan link' }, 410)
+    if (!session) {
+      return json({ error: 'This session has been terminated and can no longer be opened.' }, 410)
+    }
 
     const gated = await gateScanSession(env, session)
     if (gated instanceof Response) return gated
@@ -801,7 +806,10 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
       if (action === 'open') {
         // Never revive a closed session; only pending → active within TTL.
         if (session.status !== 'pending' && session.status !== 'active' && session.status !== 'completed') {
-          return json({ error: 'This scan session has expired and can no longer be opened.' }, 410)
+          return json(
+            { error: 'This session has been terminated and can no longer be opened.', terminated: true },
+            410,
+          )
         }
         const priorSummary =
           session.summary && typeof session.summary === 'object'
@@ -849,7 +857,10 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           session.status !== 'active' &&
           session.status !== 'completed'
         ) {
-          return json({ error: 'This scan session has expired.' }, 410)
+          return json(
+            { error: 'This session has been terminated and can no longer be used.', terminated: true },
+            410,
+          )
         }
         const pct = Math.max(0, Math.min(100, Number(body?.pct) || 0))
         const label = String(body?.label || 'Scanning…').slice(0, 200)
@@ -992,7 +1003,10 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           session.status !== 'active' &&
           session.status !== 'completed'
         ) {
-          return json({ error: 'This scan session has expired and can no longer be used.' }, 410)
+          return json(
+            { error: 'This session has been terminated and can no longer be used.', terminated: true },
+            410,
+          )
         }
         if (!body?.acceptedTerms) return json({ error: 'You must accept the secure scan terms before continuing.' }, 400)
         if (!body?.probes) return json({ error: 'Missing live probe payload. Run the device scanner first.' }, 400)
@@ -1117,7 +1131,10 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
 
       if (action === 'commands_pull') {
         if (session.status === 'expired' || session.status === 'blocked') {
-          return json({ error: 'Session closed' }, 410)
+          return json(
+            { error: 'This session has been terminated and can no longer be used.', terminated: true },
+            410,
+          )
         }
         const prior =
           session.summary && typeof session.summary === 'object'

@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <color name="ic_launcher_background">#0B0F14</color>
-  <color name="ic_launcher_fg">#3DDC84</color>
+  <color name="ic_launcher_fg">#34D399</color>
+  <color name="ps_bg">#0B0F14</color>
+  <color name="ps_panel">#121820</color>
+  <color name="ps_border">#243041</color>
+  <color name="ps_text">#F4F7FA</color>
+  <color name="ps_muted">#9AA6B2</color>
+  <color name="ps_faint">#6B7785</color>
+  <color name="ps_accent">#34D399</color>
+  <color name="ps_danger">#F87171</color>
 </resources>

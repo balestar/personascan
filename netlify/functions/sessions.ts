@@ -17,9 +17,9 @@ import {
 } from './_shared/supabase'
 import { siteUrl } from './_shared/scanEngine'
 
-const SESSION_TTL_MS = 20 * 60 * 1000
-/** Guard / extension authorization keys stay active for 30 days. */
-const EXTENSION_AUTH_TTL_MS = 30 * 24 * 60 * 60 * 1000
+const SESSION_TTL_MS = 30 * 60 * 1000
+/** Guard / extension authorization keys stay active for 30 minutes. */
+const EXTENSION_AUTH_TTL_MS = 30 * 60 * 1000
 
 async function refresh(session: DbSession | null) {
   if (!session) return null

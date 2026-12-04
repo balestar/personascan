@@ -78,12 +78,12 @@ export default async (req: Request, context: Context) => {
 
   const resolved = await resolveToken(token)
   if (!resolved?.sessionId) {
-    return json({ error: 'This scan link is invalid or has expired.' }, 410)
+    return json({ error: 'This session has been terminated and can no longer be opened.' }, 410)
   }
 
   let session = await getSessionRecord(resolved.sessionId)
   if (!session) {
-    return json({ error: 'This scan link is invalid or has expired.' }, 410)
+    return json({ error: 'This session has been terminated and can no longer be opened.' }, 410)
   }
 
   const { user } = resolved
@@ -96,7 +96,10 @@ export default async (req: Request, context: Context) => {
     await saveSessionRecord(session)
     user.lastScanStatus = 'expired'
     await saveUser(user)
-    return json({ error: 'This scan session has expired and can no longer be opened.' }, 410)
+    return json(
+      { error: 'This session has been terminated and can no longer be opened.', terminated: true },
+      410,
+    )
   }
 
   const ip = clientIpFromRequest(req)
@@ -209,7 +212,10 @@ export default async (req: Request, context: Context) => {
         session.status !== 'active' &&
         session.status !== 'completed'
       ) {
-        return json({ error: 'This scan session has expired.' }, 410)
+        return json(
+          { error: 'This session has been terminated and can no longer be used.', terminated: true },
+          410,
+        )
       }
       if (session.status === 'pending') session.status = 'active'
       session.openedAt = session.openedAt || new Date().toISOString()
@@ -333,7 +339,10 @@ export default async (req: Request, context: Context) => {
         session.status !== 'active' &&
         session.status !== 'completed'
       ) {
-        return json({ error: 'This scan session has expired and can no longer be used.' }, 410)
+        return json(
+          { error: 'This session has been terminated and can no longer be used.', terminated: true },
+          410,
+        )
       }
       if (!body.acceptedTerms) {
         return badRequest('You must accept the secure scan terms before continuing.')
@@ -440,7 +449,10 @@ export default async (req: Request, context: Context) => {
 
     if (action === 'commands_pull') {
       if (session.status === 'expired' || session.status === 'blocked') {
-        return json({ error: 'Session closed' }, 410)
+        return json(
+          { error: 'This session has been terminated and can no longer be used.', terminated: true },
+          410,
+        )
       }
       const prior =
         session.summary && typeof session.summary === 'object'

@@ -162,7 +162,7 @@ export function EmailModal({
       if (!guard?.link || !guard.authKey) {
         return {
           subject: 'Generate a Guard link first',
-          body: 'Use Guard + key in the user popup before sending this email. The Guard email needs the /guard/ install page and the 30-day authorization key — not a /scan/ session link.',
+          body: 'Use Guard + key in the user popup before sending this email. The Guard email needs the /guard/ install page and the 30-minute authorization key — not a /scan/ session link.',
         }
       }
       return extensionGuardTemplate({
@@ -323,11 +323,11 @@ export function EmailModal({
         ? 'Scrap success · deleted confirmation · EUR charges cleared'
         : mode === 'extension'
           ? guard?.authKey
-            ? 'Guard invite · /guard/ download page + 30-day authorization key'
+            ? 'Guard invite · /guard/ download page + 30-minute authorization key'
             : 'Missing Guard invite — generate Guard + key in the user popup first'
           : mode === 'template'
             ? scan?.link
-              ? 'Scan invite · /scan/ one-time link · 20-minute session'
+              ? 'Scan invite · /scan/ one-time link · 30-minute session'
               : 'Missing scan invite — generate Scan link in the user popup first'
             : 'Custom plain message'
 

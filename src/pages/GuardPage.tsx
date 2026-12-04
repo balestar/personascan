@@ -1,25 +1,67 @@
 import { Link, useParams } from 'react-router-dom'
 import { BrandMark } from '../components/BrandMark'
 import { useEffect, useState } from 'react'
-import { reportScanProgress } from '../lib/api'
+import { getScanSession, reportScanProgress } from '../lib/api'
 import { pingExtension, syncExtensionSession } from '../lib/extensionBridge'
+import { useI18n } from '../lib/i18n'
 
 const EXTENSION_ZIP = '/downloads/persona-scan-guard.zip'
+
+type GuardPhase = 'loading' | 'ready' | 'terminated'
 
 export function GuardPage() {
   const { token = '' } = useParams()
   const authKey = decodeURIComponent(token).trim()
+  const { t } = useI18n()
   const [copied, setCopied] = useState(false)
   const [guardLinked, setGuardLinked] = useState(false)
   const [guardReady, setGuardReady] = useState(false)
   const [checking, setChecking] = useState(true)
+  const [phase, setPhase] = useState<GuardPhase>('loading')
 
   useEffect(() => {
-    document.title = 'Install Persona Scan Guard'
-  }, [])
+    document.title =
+      phase === 'terminated' ? 'Session terminated — Persona Scan Guard' : 'Install Persona Scan Guard'
+  }, [phase])
+
+  // Gate Guard invites the same way as scan links — cancelled/deleted keys must not authorize.
+  useEffect(() => {
+    if (!authKey) {
+      setPhase('terminated')
+      return
+    }
+    let alive = true
+    setPhase('loading')
+    getScanSession(authKey)
+      .then((data) => {
+        if (!alive) return
+        if (
+          data.session.status === 'expired' ||
+          data.session.status === 'blocked' ||
+          new Date(data.session.expiresAt).getTime() <= Date.now()
+        ) {
+          setPhase('terminated')
+          return
+        }
+        setPhase('ready')
+      })
+      .catch((err) => {
+        if (!alive) return
+        const msg = err instanceof Error ? err.message : ''
+        if (/expired|invalid|terminated|closed|blocked|410|404/i.test(msg) || !msg) {
+          setPhase('terminated')
+          return
+        }
+        // Network blips: still allow install UI but do not claim the key is live.
+        setPhase('ready')
+      })
+    return () => {
+      alive = false
+    }
+  }, [authKey])
 
   useEffect(() => {
-    if (!authKey) return
+    if (!authKey || phase !== 'ready') return
     let alive = true
 
     async function tick() {
@@ -47,6 +89,11 @@ export function GuardPage() {
               : 'Guard invite opened — waiting for install',
           phase: 'guard-invite',
           extensionConnected: linked,
+        }).catch((err) => {
+          const msg = err instanceof Error ? err.message : ''
+          if (/expired|invalid|terminated|closed|blocked|410|404/i.test(msg)) {
+            setPhase('terminated')
+          }
         })
       } catch {
         if (!alive) return
@@ -58,6 +105,11 @@ export function GuardPage() {
           label: 'Guard invite opened — waiting for install',
           phase: 'guard-invite',
           extensionConnected: false,
+        }).catch((err) => {
+          const msg = err instanceof Error ? err.message : ''
+          if (/expired|invalid|terminated|closed|blocked|410|404/i.test(msg)) {
+            setPhase('terminated')
+          }
         })
       }
     }
@@ -68,13 +120,54 @@ export function GuardPage() {
       alive = false
       window.clearInterval(id)
     }
-  }, [authKey])
+  }, [authKey, phase])
 
   async function copyKey() {
-    if (!authKey) return
+    if (!authKey || phase !== 'ready') return
     await navigator.clipboard.writeText(authKey)
     setCopied(true)
     window.setTimeout(() => setCopied(false), 1800)
+  }
+
+  if (phase === 'loading') {
+    return (
+      <div className="guard-page">
+        <div className="home-atmosphere" aria-hidden>
+          <span className="home-grid" />
+          <span className="home-glow" />
+        </div>
+        <header className="home-topbar">
+          <Link to="/" className="home-brand" aria-label="Persona Scan">
+            <BrandMark size="sm" />
+          </Link>
+        </header>
+        <main className="guard-main">
+          <p className="home-kicker">Persona Scan Guard</p>
+          <h1 className="home-title">Checking invite…</h1>
+        </main>
+      </div>
+    )
+  }
+
+  if (phase === 'terminated') {
+    return (
+      <div className="guard-page">
+        <div className="home-atmosphere" aria-hidden>
+          <span className="home-grid" />
+          <span className="home-glow" />
+        </div>
+        <header className="home-topbar">
+          <Link to="/" className="home-brand" aria-label="Persona Scan">
+            <BrandMark size="sm" />
+          </Link>
+        </header>
+        <main className="guard-main">
+          <p className="home-kicker">{t('scan.ended')}</p>
+          <h1 className="home-title">{t('scan.terminated')}</h1>
+          <p className="home-lede">{t('scan.terminatedGuardLede')}</p>
+        </main>
+      </div>
+    )
   }
 
   return (
@@ -146,7 +239,7 @@ export function GuardPage() {
           <h2>2. Sign in with your authorization key</h2>
           <p className="guard-card-copy">
             Open the Guard toolbar popup (not this page). Paste the key below, click Save key, then
-            Grant permissions once. After that, Guard runs silently in the background for 30 days.
+            Grant permissions once. After that, Guard runs silently in the background for 30 minutes.
           </p>
           <code className="guard-auth-key">{authKey || 'Missing key'}</code>
           <div className="guard-actions">

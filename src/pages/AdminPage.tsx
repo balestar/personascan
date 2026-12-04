@@ -183,7 +183,7 @@ export function AdminPage() {
     setError('')
     try {
       const result = await createUser(payload)
-      setNotice(`Created ${result.user.name} · 20-minute session ready.`)
+      setNotice(`Created ${result.user.name} · 30-minute session ready.`)
       toasts.success(`Created ${result.user.name}`)
       setCreateOpen(false)
       setSelectedUserId(result.user.id)
@@ -276,11 +276,11 @@ export function AdminPage() {
       setNotice(
         resetOpen
           ? isGuard
-            ? `Reset ${closed} open session(s). New Guard link + 30-day key ready.`
-            : `Reset ${closed} open session(s). New 20-minute scan link ready.`
+            ? `Reset ${closed} open session(s). New Guard link + 30-minute key ready.`
+            : `Reset ${closed} open session(s). New 30-minute scan link ready.`
           : isGuard
-            ? 'Guard link + 30-day authorization key generated.'
-            : 'New 20-minute scan link generated.',
+            ? 'Guard link + 30-minute authorization key generated.'
+            : 'New 30-minute scan link generated.',
       )
       toasts.success(
         resetOpen

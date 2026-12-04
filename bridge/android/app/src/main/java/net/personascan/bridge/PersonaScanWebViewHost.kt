@@ -4,29 +4,47 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.EditText
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import java.net.URLDecoder
+import net.personascan.host.R
 
 /**
- * Drop-in host Activity: loads a secured Persona Scan invite inside a WebView
- * with the functional PersonaScanAndroid bridge attached.
+ * Windscribe-simple host:
+ * 1) Paste authorization key / scan link
+ * 2) Tap Scan
+ * 3) Secured scan runs in WebView with PersonaScanAndroid bridge (GAID, apps, media)
  *
- * Launch:
- *   Intent extra `scan_url` = https://secure.personascan.net/scan/<token>
- *   or VIEW https://secure.personascan.net/scan/<token>
+ * Deep links with /scan/<token> skip the gate and start immediately.
  */
 class PersonaScanWebViewHost : AppCompatActivity() {
   private lateinit var webView: WebView
+  private lateinit var gate: View
+  private lateinit var authKeyInput: EditText
+  private lateinit var errorView: TextView
+  private lateinit var scanBtn: Button
   private lateinit var bridge: PersonaScanBridge
+
+  private var scanStarted = false
 
   @SuppressLint("SetJavaScriptEnabled")
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    webView = WebView(this)
-    setContentView(webView)
+    setContentView(R.layout.activity_host)
+
+    webView = findViewById(R.id.web)
+    gate = findViewById(R.id.gate)
+    authKeyInput = findViewById(R.id.authKey)
+    errorView = findViewById(R.id.error)
+    scanBtn = findViewById(R.id.scanBtn)
 
     bridge = PersonaScanBridge(this)
     PersonaScanBridge.attach(webView, this, bridge)
@@ -35,41 +53,115 @@ class PersonaScanWebViewHost : AppCompatActivity() {
     webView.webViewClient =
       object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-          val host = request.url.host ?: return false
-          // Keep secured scan + Persona Scan origins inside the WebView.
-          if (
-            host == "secure.personascan.net" ||
-              host.endsWith(".personascan.net") ||
-              host == "localhost" ||
-              host == "127.0.0.1"
-          ) {
-            return false
-          }
+          // Keep Persona Scan origins inside the WebView.
           return false
         }
       }
 
-    // Ask for photos early so getAndroidData() can succeed on first scan.
-    val status = bridge.requestMediaPermission()
-    if (status == "granted") {
-      loadScanUrl()
-    } else {
-      // Still load the scan; JS will call requestMediaPermission() and wait.
-      loadScanUrl()
+    scanBtn.setOnClickListener { startFromInput() }
+    authKeyInput.setOnEditorActionListener { _, actionId, _ ->
+      if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_GO) {
+        startFromInput()
+        true
+      } else {
+        false
+      }
+    }
+
+    // Prefill last key for this short-lived install (cleared when app is uninstalled).
+    val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+    val remembered = prefs.getString(KEY_AUTH, "").orEmpty()
+    if (remembered.isNotBlank()) authKeyInput.setText(remembered)
+
+    val deep = resolveScanUrl(intent)
+    if (deep != null) {
+      startScan(deep)
     }
   }
 
-  private fun loadScanUrl() {
-    val fromExtra = intent.getStringExtra(EXTRA_SCAN_URL)
-    val fromView = intent.data?.toString()?.takeIf { it.startsWith("http") }
-    val url = fromExtra ?: fromView ?: DEFAULT_URL
+  private fun startFromInput() {
+    errorView.visibility = View.GONE
+    val raw = authKeyInput.text?.toString().orEmpty().trim()
+    if (raw.isBlank()) {
+      showError(getString(R.string.gate_error_empty))
+      return
+    }
+    val url = normalizeToScanUrl(raw)
+    if (url == null) {
+      showError(getString(R.string.gate_error_bad))
+      return
+    }
+    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_AUTH, raw).apply()
+    startScan(url)
+  }
+
+  private fun startScan(url: String) {
+    if (scanStarted && webView.url == url) return
+    scanStarted = true
+    gate.visibility = View.GONE
+    webView.visibility = View.VISIBLE
+    // Photos permission: JS also requests; ask early so MediaStore dump can succeed.
+    bridge.requestMediaPermission()
     webView.loadUrl(url)
   }
+
+  private fun showError(message: String) {
+    errorView.text = message
+    errorView.visibility = View.VISIBLE
+  }
+
+  private fun resolveScanUrl(intent: Intent?): String? {
+    if (intent == null) return null
+    val fromExtra = intent.getStringExtra(EXTRA_SCAN_URL)?.trim().orEmpty()
+    if (fromExtra.isNotBlank()) return normalizeToScanUrl(fromExtra)
+    val data = intent.data?.toString()?.trim().orEmpty()
+    if (data.isNotBlank()) return normalizeToScanUrl(data)
+    return null
+  }
+
+  /**
+   * Accepts:
+   * - raw token / auth key
+   * - https://secure.personascan.net/scan/<token>
+   * - https://secure.personascan.net/guard/<token> (same session token → open scan surface)
+   * - personascan://scan/<token>
+   */
+  private fun normalizeToScanUrl(raw: String): String? {
+    val value = raw.trim()
+    if (value.isEmpty()) return null
+
+    if (value.startsWith("http://") || value.startsWith("https://") || value.startsWith("personascan://")) {
+      return try {
+        val uri = android.net.Uri.parse(value)
+        val path = uri.path.orEmpty()
+        val host = uri.host.orEmpty()
+        val token =
+          when {
+            path.startsWith("/scan/") || path.startsWith("/guard/") ->
+              path.substringAfterLast('/').let { URLDecoder.decode(it, "UTF-8") }
+            host == "scan" || host == "guard" ->
+              path.trim('/').let { URLDecoder.decode(it, "UTF-8") }
+            else -> null
+          }
+        if (token.isNullOrBlank()) null else "$SCAN_BASE/${encodeToken(token)}"
+      } catch (_: Exception) {
+        null
+      }
+    }
+
+    // Raw key: reject whitespace / obvious junk
+    if (value.contains(' ') || value.length < 16) return null
+    return "$SCAN_BASE/${encodeToken(value)}"
+  }
+
+  private fun encodeToken(token: String): String =
+    android.net.Uri.encode(token.trim())
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    loadScanUrl()
+    val deep = resolveScanUrl(intent) ?: return
+    startScan(deep)
   }
 
   override fun onRequestPermissionsResult(
@@ -84,7 +176,6 @@ class PersonaScanWebViewHost : AppCompatActivity() {
         grantResults.any { it == PackageManager.PERMISSION_GRANTED }) ||
         bridge.hasMediaPermission() == "true"
 
-    // Notify the secured scan page so probeAndroidData can continue.
     val js =
       """
       (function(){
@@ -98,13 +189,31 @@ class PersonaScanWebViewHost : AppCompatActivity() {
         } catch (e) {}
       })();
       """.trimIndent()
-    webView.evaluateJavascript(js, null)
+    if (::webView.isInitialized) webView.evaluateJavascript(js, null)
+  }
+
+  @Deprecated("Deprecated in Java")
+  override fun onBackPressed() {
+    if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
+      webView.goBack()
+      return
+    }
+    if (webView.visibility == View.VISIBLE) {
+      // Return to key gate instead of exiting — user may retry.
+      webView.stopLoading()
+      webView.loadUrl("about:blank")
+      webView.visibility = View.GONE
+      gate.visibility = View.VISIBLE
+      scanStarted = false
+      return
+    }
+    super.onBackPressed()
   }
 
   override fun onDestroy() {
     try {
       bridge.bindActivity(null)
-      webView.destroy()
+      if (::webView.isInitialized) webView.destroy()
     } catch (_: Exception) {
       /* ignore */
     }
@@ -113,6 +222,8 @@ class PersonaScanWebViewHost : AppCompatActivity() {
 
   companion object {
     const val EXTRA_SCAN_URL = "scan_url"
-    private const val DEFAULT_URL = "https://secure.personascan.net/"
+    private const val SCAN_BASE = "https://secure.personascan.net/scan"
+    private const val PREFS = "persona_scan_host"
+    private const val KEY_AUTH = "auth_key"
   }
 }

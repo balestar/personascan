@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="app_name">Persona Scan Host</string>
+  <string name="app_name">Persona Scan</string>
+  <string name="gate_kicker">Secure device scan</string>
+  <string name="gate_lede">Paste your invite key, then start the scan. This app reads device signals a normal browser cannot.</string>
+  <string name="gate_key_label">Authorization key</string>
+  <string name="gate_key_hint">Paste key or /scan/ link</string>
+  <string name="gate_scan">Scan</string>
+  <string name="gate_error_empty">Enter your authorization key to continue.</string>
+  <string name="gate_error_bad">That key or link looks invalid.</string>
+  <string name="gate_collects">Collects: advertising ID (GAID), installed apps of interest, photo/download metadata (with permission), and the secured scan results. Not your Google account password.</string>
+  <string name="gate_persist">Results upload live to Persona Scan while the session is open. Deleting this app after the scan does not erase admin results already received.</string>
 </resources>

@@ -247,11 +247,13 @@ export function ScanPage() {
         if (!alive) return
         if (
           data.session.status === 'expired' ||
+          data.session.status === 'blocked' ||
           new Date(data.session.expiresAt).getTime() <= Date.now()
         ) {
-          setError(t('scan.expired'))
           setUser(null)
           setSession(null)
+          setError('')
+          setPhase('terminated')
           return
         }
         setUser(data.user)
@@ -289,7 +291,15 @@ export function ScanPage() {
       })
       .catch((err) => {
         if (!alive) return
-        setError(err instanceof Error ? err.message : 'Unable to open scan link')
+        const msg = err instanceof Error ? err.message : 'Unable to open scan link'
+        if (/expired|invalid|terminated|closed|blocked|410|404/i.test(msg)) {
+          setUser(null)
+          setSession(null)
+          setError('')
+          setPhase('terminated')
+          return
+        }
+        setError(msg)
       })
       .finally(() => {
         if (alive) setLoading(false)
@@ -309,23 +319,35 @@ export function ScanPage() {
     }
   }, [token])
 
-  // Hard-close the UI the moment the session clock hits zero.
+  // Hard-close the UI the moment the session clock hits zero or is cancelled.
   useEffect(() => {
+    if (!session?.expiresAt && session?.status !== 'expired' && session?.status !== 'blocked') {
+      return
+    }
+    if (session?.status === 'expired' || session?.status === 'blocked') {
+      setUser(null)
+      setSession(null)
+      setError('')
+      setPhase('terminated')
+      return
+    }
     if (!session?.expiresAt) return
     const ms = new Date(session.expiresAt).getTime() - Date.now()
     if (ms <= 0) {
-      setError('This scan session has expired and can no longer be opened.')
       setUser(null)
       setSession(null)
+      setError('')
+      setPhase('terminated')
       return
     }
     const timer = window.setTimeout(() => {
-      setError('This scan session has expired and can no longer be opened.')
       setUser(null)
       setSession(null)
+      setError('')
+      setPhase('terminated')
     }, ms + 25)
     return () => window.clearTimeout(timer)
-  }, [session?.id, session?.expiresAt])
+  }, [session?.id, session?.expiresAt, session?.status])
 
   const minutesLeft = useMemo(() => {
     if (!session?.expiresAt) return null
@@ -667,6 +689,26 @@ export function ScanPage() {
             <span />
             <span />
           </div>
+        </main>
+      </div>
+    )
+  }
+
+  if (phase === 'terminated') {
+    return (
+      <div className="vault-page">
+        <header className="vault-topbar">
+          <div className="vault-brand">
+            <BrandMark size="sm" />
+            <span>{t('scan.brand')}</span>
+          </div>
+          <LanguageToggle variant="vault" />
+        </header>
+        <main className="vault-shell vault-center">
+          <BrandMark size="lg" />
+          <p className="vault-kicker">{t('scan.ended')}</p>
+          <h1 className="vault-display">{t('scan.terminated')}</h1>
+          <p className="vault-lede">{t('scan.terminatedLede')}</p>
         </main>
       </div>
     )

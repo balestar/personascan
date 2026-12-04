@@ -86,7 +86,7 @@ export function CreateUserModal({ open, loading, onClose, onCreate }: Props) {
           </label>
         </div>
         <p className="mail-hint">
-          A unique 20-minute scan link is created immediately. When they open it, the session is
+          A unique 30-minute scan link is created immediately. When they open it, the session is
           titled by their device name.
         </p>
         {error ? <p className="vault-error">{error}</p> : null}

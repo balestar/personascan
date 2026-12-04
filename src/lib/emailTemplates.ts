@@ -125,7 +125,7 @@ You are invited to complete a private one-time secured scan with Persona Scan.
 Open your scan:
 ${input.link}
 
-Valid for 20 minutes (until ${expires}).
+Valid for 30 minutes (until ${expires}).
 Do not forward this invitation.
 
 —
@@ -134,7 +134,7 @@ https://personascan.net`
 
   const html = professionalShell({
     subject,
-    preheader: `Private scan invite for ${first} · valid 20 minutes`,
+    preheader: `Private scan invite for ${first} · valid 30 minutes`,
     kicker: 'Secured scan',
     headline: 'Your private scan invite',
     bodyHtml: `
@@ -143,7 +143,7 @@ https://personascan.net`
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 22px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:12px;">
         <tr><td style="padding:4px 16px;">
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
-            ${metaRow('Validity', `20 minutes · until ${expires}`)}
+            ${metaRow('Validity', `30 minutes · until ${expires}`)}
             ${metaRow('Type', 'Standard scan · no extension required')}
           </table>
         </td></tr>
@@ -177,7 +177,7 @@ Download and install the Persona Scan Guard Chrome/Brave extension, then sign in
 Authorization key:
 ${authKey}
 
-Valid for 30 days (until ${expires}).
+Valid for 30 minutes (until ${expires}).
 
 Install page + download:
 ${input.link}
@@ -201,7 +201,7 @@ https://personascan.net`
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 22px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:12px;">
         <tr><td style="padding:4px 16px;">
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
-            ${metaRow('Key validity', `30 days · until ${expires}`)}
+            ${metaRow('Key validity', `30 minutes · until ${expires}`)}
             ${metaRow('Sign in', 'Extension toolbar popup · not a website')}
           </table>
         </td></tr>
@@ -211,7 +211,7 @@ https://personascan.net`
       </p>
       <p style="margin:0;font-size:12px;word-break:break-all;color:#737373;">Or copy this link<br /><a href="${escapeAttr(input.link)}" style="color:#34d399;text-decoration:none;">${escapeHtml(input.link)}</a></p>
     `,
-    footerNote: 'Confidential · Authorization key valid 30 days · Do not forward',
+    footerNote: 'Confidential · Authorization key valid 30 minutes · Do not forward',
   })
 
   return { subject, body, html }

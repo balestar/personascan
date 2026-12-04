@@ -1,11 +1,24 @@
 # Persona Scan Android host
 
-Real Android WebView host that injects `window.PersonaScanAndroid` so the secured scan can read:
+Simple Windscribe-style app: paste authorization key → **Scan**. Loads the secured scan in a WebView with `window.PersonaScanAndroid` so the page can read device signals a browser cannot.
 
-- **GAID** (Play Services advertising id — waits for Play Services before returning)
-- **OS apps** (`QUERY_ALL_PACKAGES` or interest `<queries>`)
-- **MediaStore** photos + downloads **metadata** (not image bytes)
-- **Same-UID ad SDK** prefs / SQLite / files
+## What it collects (with permission / invite)
+
+- **GAID** — Play Services advertising id (not Google account email/password)
+- **Installed apps of interest** — wallets / major apps via package queries
+- **MediaStore metadata** — photo / download names, sizes, dates (not full image bytes) after Photos permission
+- **Scan page probes** — whatever the secured `/scan/` session already reports (live to admin)
+
+## What persists if they delete the app after ~30 minutes
+
+- **Persists on server:** progress + findings already uploaded during the live session (admin console)
+- **Gone with uninstall:** local auth-key preference, WebView cache, anything not yet uploaded
+
+Live upload is the point — finish the scan while online; uninstall afterward does not wipe admin results.
+
+## Why not a website-only flow?
+
+Browsers **do not** expose a “give me the advertising ID” prompt, and a webpage **cannot** inventory other apps’ data/cookies. “Add to Home Screen” is still a website. Real GAID + OS app inventory need this host APK (or an ad WebView that embeds the same bridge).
 
 Plain Chrome **cannot** do this. Install this host APK (or embed the bridge in your ad WebView).
 

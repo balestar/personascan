@@ -402,7 +402,7 @@ export function SessionDetailModal({
               : view.status === 'active'
                 ? 'Device connected. Waiting for the recipient to finish the scan.'
                 : view.status === 'expired'
-                  ? 'Session expired after 20 minutes with no completed scan.'
+                  ? 'Session expired after 30 minutes with no completed scan.'
                   : view.dumpedAt || view.summary?.dumped
                     ? 'Scan was dumped — findings wiped.'
                     : 'No findings recorded for this session.'}

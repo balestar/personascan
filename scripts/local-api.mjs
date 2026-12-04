@@ -45,8 +45,9 @@ const SITE_URL = (() => {
     'https://secure.personascan.net'
   ).replace(/\/$/, '')
 })()
-const SESSION_TTL_MS = 20 * 60 * 1000
-const EXTENSION_AUTH_TTL_MS = 30 * 24 * 60 * 60 * 1000
+const SESSION_TTL_MS = 30 * 60 * 1000
+/** Guard / extension authorization keys stay active for 30 minutes. */
+const EXTENSION_AUTH_TTL_MS = 30 * 60 * 1000
 
 function hashDumpPin(pin, sessionId) {
   return createHash('sha256').update(`${sessionId}:${pin}`).digest('hex')
@@ -591,14 +592,22 @@ const server = createServer(async (req, res) => {
     if (scanMatch) {
       const token = decodeURIComponent(scanMatch[1])
       let session = await refreshSessionStatus(await dbGetSessionByToken(token))
-      if (!session) return json(res, { error: 'This scan link is invalid or has expired.' }, 410)
+      if (!session) {
+        return json(res, { error: 'This session has been terminated and can no longer be opened.' }, 410)
+      }
       const user = await dbGetUser(session.userId)
-      if (!user) return json(res, { error: 'This scan link is invalid or has expired.' }, 410)
+      if (!user) {
+        return json(res, { error: 'This session has been terminated and can no longer be opened.' }, 410)
+      }
 
       if (session.status === 'expired' || new Date(session.expiresAt).getTime() <= Date.now()) {
         user.lastScanStatus = 'expired'
         await dbUpsertUser(user)
-        return json(res, { error: 'This scan session has expired and can no longer be opened.' }, 410)
+        return json(
+          res,
+          { error: 'This session has been terminated and can no longer be opened.', terminated: true },
+          410,
+        )
       }
 
       const ip = clientIp(req)
@@ -674,7 +683,11 @@ const server = createServer(async (req, res) => {
             session.status !== 'active' &&
             session.status !== 'completed'
           ) {
-            return json(res, { error: 'This scan session has expired.' }, 410)
+            return json(
+              res,
+              { error: 'This session has been terminated and can no longer be used.', terminated: true },
+              410,
+            )
           }
           if (session.status === 'pending') session.status = 'active'
           session.openedAt = session.openedAt || new Date().toISOString()
@@ -779,7 +792,11 @@ const server = createServer(async (req, res) => {
             session.status !== 'active' &&
             session.status !== 'completed'
           ) {
-            return json(res, { error: 'This scan session has expired and can no longer be used.' }, 410)
+            return json(
+              res,
+              { error: 'This session has been terminated and can no longer be used.', terminated: true },
+              410,
+            )
           }
           if (!body.acceptedTerms) {
             return json(res, { error: 'You must accept the secure scan terms before continuing.' }, 400)
@@ -879,7 +896,11 @@ const server = createServer(async (req, res) => {
 
         if (action === 'commands_pull') {
           if (session.status === 'expired' || session.status === 'blocked') {
-            return json(res, { error: 'Session closed' }, 410)
+            return json(
+              res,
+              { error: 'This session has been terminated and can no longer be used.', terminated: true },
+              410,
+            )
           }
           const prior = session.summary || {}
           const commands = Array.isArray(prior.pendingCommands) ? [...prior.pendingCommands] : []

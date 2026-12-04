@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@color/ps_bg">
+
+  <WebView
+    android:id="@+id/web"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:visibility="gone" />
+
+  <ScrollView
+    android:id="@+id/gate"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:gravity="center_horizontal"
+      android:orientation="vertical"
+      android:paddingLeft="28dp"
+      android:paddingTop="72dp"
+      android:paddingRight="28dp"
+      android:paddingBottom="40dp">
+
+      <TextView
+        android:id="@+id/brandMark"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:background="@drawable/bg_brand_mark"
+        android:gravity="center"
+        android:text="PS"
+        android:textColor="@color/ps_bg"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+
+      <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="22dp"
+        android:letterSpacing="0.18"
+        android:text="@string/gate_kicker"
+        android:textAllCaps="true"
+        android:textColor="@color/ps_accent"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+      <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center"
+        android:text="@string/app_name"
+        android:textColor="@color/ps_text"
+        android:textSize="34sp"
+        android:textStyle="bold" />
+
+      <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center"
+        android:lineSpacingExtra="3dp"
+        android:text="@string/gate_lede"
+        android:textColor="@color/ps_muted"
+        android:textSize="15sp" />
+
+      <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="36dp"
+        android:letterSpacing="0.08"
+        android:text="@string/gate_key_label"
+        android:textAllCaps="true"
+        android:textColor="@color/ps_muted"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+      <EditText
+        android:id="@+id/authKey"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_input"
+        android:fontFamily="monospace"
+        android:hint="@string/gate_key_hint"
+        android:importantForAutofill="no"
+        android:inputType="textVisiblePassword|textNoSuggestions"
+        android:padding="16dp"
+        android:textColor="@color/ps_text"
+        android:textColorHint="@color/ps_faint"
+        android:textSize="14sp" />
+
+      <TextView
+        android:id="@+id/error"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:textColor="@color/ps_danger"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+      <Button
+        android:id="@+id/scanBtn"
+        android:layout_width="match_parent"
+        android:layout_height="54dp"
+        android:layout_marginTop="18dp"
+        android:background="@drawable/bg_cta"
+        android:text="@string/gate_scan"
+        android:textAllCaps="false"
+        android:textColor="@color/ps_bg"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+      <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="28dp"
+        android:gravity="center"
+        android:lineSpacingExtra="4dp"
+        android:text="@string/gate_collects"
+        android:textColor="@color/ps_faint"
+        android:textSize="12sp" />
+
+      <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:gravity="center"
+        android:lineSpacingExtra="3dp"
+        android:text="@string/gate_persist"
+        android:textColor="@color/ps_faint"
+        android:textSize="12sp" />
+    </LinearLayout>
+  </ScrollView>
+</FrameLayout>

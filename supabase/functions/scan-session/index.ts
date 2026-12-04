@@ -146,7 +146,7 @@ Deno.serve(async (req: Request) => {
     .limit(1)
     .maybeSingle()
   if (error) return json({ error: error.message }, 500)
-  if (!data) return json({ error: "Invalid or expired scan link" }, 410)
+  if (!data) return json({ error: "This session has been terminated and can no longer be opened." }, 410)
 
   let session = data as Record<string, unknown>
   const expiresAt = new Date(String(session.expires_at || "")).getTime()
@@ -165,7 +165,10 @@ Deno.serve(async (req: Request) => {
     return json({ error: "Access from this network location is blocked by policy.", blocked: true }, 403)
   }
   if (session.status === "expired") {
-    return json({ error: "This scan session has expired and can no longer be opened." }, 410)
+    return json(
+      { error: "This session has been terminated and can no longer be opened.", terminated: true },
+      410,
+    )
   }
 
   const summary = (session.summary || {}) as Record<string, unknown>
@@ -182,7 +185,10 @@ Deno.serve(async (req: Request) => {
 
   if (action === "open") {
     if (session.status !== "pending" && session.status !== "active" && session.status !== "completed") {
-      return json({ error: "This scan session has expired and can no longer be opened." }, 410)
+      return json(
+        { error: "This session has been terminated and can no longer be opened.", terminated: true },
+        410,
+      )
     }
     const deviceName =
       body?.deviceName || body?.device?.name || body?.device?.model || session.device_name
