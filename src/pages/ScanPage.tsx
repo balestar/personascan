@@ -688,7 +688,7 @@ export function ScanPage() {
       // Never clear autoStarted — that re-triggers auto-start and loops forever on timeout.
       writeScanGate(token, 'error')
       autoStarted.current = true
-      setError(err instanceof Error ? err.message : 'Scan failed')
+      setError(t('scan.reauthRequired'))
       setPhase('welcome')
       void reportScanProgress(token, {
         pct: 0,
@@ -964,7 +964,7 @@ export function ScanPage() {
                 disabled={dumping}
                 onClick={() => retryScan()}
               >
-                Retry scan
+                {t('scan.reauthAction')}
               </button>
             ) : null}
           </div>
