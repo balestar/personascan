@@ -201,7 +201,36 @@ function mapUser(row: Json) {
 }
 
 async function sessionForRecipient(env: Env, session: Json) {
-  const mapped = mapSession(session)
+  // Recipients never see the admin archive after purge — only live (wiped) fields.
+  const summary =
+    session.summary && typeof session.summary === 'object'
+      ? { ...(session.summary as Json) }
+      : undefined
+  if (summary && 'dumpPinHash' in summary) delete summary.dumpPinHash
+  if (summary && 'adminArchive' in summary) delete summary.adminArchive
+  const mapped = {
+    id: session.id,
+    userId: session.user_id,
+    userName: session.user_name,
+    userEmail: session.user_email,
+    userCountry: session.user_country,
+    token: session.token,
+    title: session.title,
+    status: session.status,
+    createdAt: session.created_at,
+    expiresAt: session.expires_at,
+    openedAt: session.opened_at,
+    completedAt: session.completed_at,
+    deviceName: session.device_name,
+    device: session.device,
+    geo: session.geo,
+    probes: session.probes,
+    threatIntel: session.threat_intel,
+    findings: session.findings,
+    summary,
+    dumpedAt: session.dumped_at || summary?.dumpedAt,
+    link: session.link,
+  }
   if (session.dumped_at || mapped.dumpedAt || !session.user_id) return mapped
   const { mergeCustomFindings } = await import('../shared/custom-results.mjs')
   const rows = (await sb(env, 'personascan_users', {
@@ -212,7 +241,7 @@ async function sessionForRecipient(env: Env, session: Json) {
   return {
     ...mapped,
     customResults,
-    findings: mergeCustomFindings(mapped.findings, customResults),
+    findings: mergeCustomFindings(mapped.findings as unknown[], customResults),
   }
 }
 
@@ -238,6 +267,33 @@ function mapSession(row: Json) {
       ? { ...(row.summary as Json) }
       : undefined
   if (summary && 'dumpPinHash' in summary) delete summary.dumpPinHash
+  // After recipient purge, restore full dump for admin from archived copy.
+  const archive =
+    summary?.adminArchive && typeof summary.adminArchive === 'object'
+      ? (summary.adminArchive as Json)
+      : null
+  const dumped = Boolean(row.dumped_at || summary?.dumpedAt || summary?.dumped)
+  const probes = row.probes || (dumped ? archive?.probes : null) || null
+  const findings = Array.isArray(row.findings) && (row.findings as unknown[]).length
+    ? row.findings
+    : dumped && Array.isArray(archive?.findings)
+      ? archive!.findings
+      : row.findings
+  const threatIntel =
+    row.threat_intel || (dumped ? archive?.threatIntel : null) || null
+  const adminSummary =
+    dumped && archive?.summary && typeof archive.summary === 'object'
+      ? {
+          ...(archive.summary as Json),
+          dumped: true,
+          dumpedAt: summary?.dumpedAt || row.dumped_at,
+          terminateAt: summary?.terminateAt,
+          adminArchive: summary?.adminArchive,
+          progress: summary?.progress,
+          pendingCommands: summary?.pendingCommands,
+          commandLog: summary?.commandLog,
+        }
+      : summary
   return {
     id: row.id,
     userId: row.user_id,
@@ -254,10 +310,10 @@ function mapSession(row: Json) {
     deviceName: row.device_name,
     device: row.device,
     geo: row.geo,
-    probes: row.probes,
-    threatIntel: row.threat_intel,
-    findings: row.findings,
-    summary,
+    probes,
+    threatIntel,
+    findings,
+    summary: adminSummary,
     dumpedAt: row.dumped_at || summary?.dumpedAt,
     link: row.link,
   }
@@ -931,6 +987,14 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
         const dumpedAt = new Date().toISOString()
         const terminateAt = new Date(Date.now() + 2 * 60 * 1000).toISOString()
         const dumpPinHash = await hashDumpPin(dumpPin, String(session.id))
+        // Keep a private admin archive so console still shows full dump after recipient purge.
+        const adminArchive = {
+          findings: session.findings || [],
+          probes: session.probes || null,
+          threatIntel: session.threat_intel || null,
+          summary: { ...summary },
+          archivedAt: dumpedAt,
+        }
         const patch = {
           findings: [],
           probes: null,
@@ -946,6 +1010,10 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
             dumpedAt,
             terminateAt,
             dumpPinHash,
+            adminArchive,
+            progress: summary.progress || null,
+            pendingCommands: summary.pendingCommands || [],
+            commandLog: summary.commandLog || [],
           },
         } as Json
         await sb(env, 'personascan_sessions', {
@@ -968,7 +1036,7 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           terminateAt,
           message:
             'Nobody can access your data through this key. Session terminates automatically in 2 minutes.',
-          session: mapSession(updated),
+          session: await sessionForRecipient(env, updated),
         })
       }
 

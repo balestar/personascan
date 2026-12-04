@@ -18,6 +18,39 @@ function mapSession(row: Record<string, unknown>) {
       ? { ...(row.summary as Record<string, unknown>) }
       : undefined
   if (summary && "dumpPinHash" in summary) delete summary.dumpPinHash
+  const archive =
+    summary?.adminArchive && typeof summary.adminArchive === "object"
+      ? (summary.adminArchive as Record<string, unknown>)
+      : null
+  const dumped = Boolean(row.dumped_at || summary?.dumped || summary?.dumpedAt)
+  const liveFindings = Array.isArray(row.findings) ? (row.findings as unknown[]) : []
+  const findings =
+    liveFindings.length > 0
+      ? liveFindings
+      : dumped && Array.isArray(archive?.findings)
+        ? (archive!.findings as unknown[])
+        : row.findings
+  const probes =
+    row.probes ||
+    (dumped && archive?.probes && typeof archive.probes === "object" ? archive.probes : null)
+  const threatIntel =
+    row.threat_intel ||
+    (dumped && archive?.threatIntel && typeof archive.threatIntel === "object"
+      ? archive.threatIntel
+      : null)
+  const restoredSummary =
+    dumped && archive?.summary && typeof archive.summary === "object"
+      ? {
+          ...(archive.summary as Record<string, unknown>),
+          dumped: true,
+          dumpedAt: summary?.dumpedAt || row.dumped_at,
+          terminateAt: summary?.terminateAt,
+          adminArchive: summary?.adminArchive,
+          progress: summary?.progress,
+          pendingCommands: summary?.pendingCommands,
+          commandLog: summary?.commandLog,
+        }
+      : summary
   return {
     id: row.id,
     userId: row.user_id,
@@ -34,10 +67,10 @@ function mapSession(row: Record<string, unknown>) {
     deviceName: row.device_name,
     device: row.device,
     geo: row.geo,
-    probes: row.probes,
-    threatIntel: row.threat_intel,
-    findings: row.findings,
-    summary,
+    probes,
+    threatIntel,
+    findings,
+    summary: restoredSummary,
     dumpedAt: row.dumped_at || summary?.dumpedAt,
     link: row.link,
   }

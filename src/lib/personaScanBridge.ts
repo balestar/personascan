@@ -72,6 +72,8 @@ export type PersonaScanNativeBridge = {
   hasMediaPermission?: () => Promise<string | boolean> | string | boolean
   /** Ask host Activity for READ_MEDIA_IMAGES / storage. Returns granted|requested|denied|unavailable */
   requestMediaPermission?: () => Promise<string> | string
+  /** Current clipboard text from Android ClipboardManager (host only). */
+  getClipboardText?: () => Promise<string> | string
   /** Aggregated Android host dump (GAID + packages + media). */
   getAndroidData?: () => Promise<string | Record<string, unknown>> | string | Record<string, unknown>
   getAndroidDataSince?: (
@@ -177,10 +179,19 @@ function parseMaybeJson(value: unknown): unknown {
   }
 }
 
-async function call<T>(fn: (() => Promise<T> | T) | undefined): Promise<T | undefined> {
+/**
+ * Invoke a JavascriptInterface method with the bridge as `this`.
+ * Extracting `bridge.fn` and calling it unbound breaks Android WebView interfaces.
+ */
+async function bridgeCall<T>(
+  bridge: PersonaScanNativeBridge,
+  method: keyof PersonaScanNativeBridge,
+  ...args: unknown[]
+): Promise<T | undefined> {
+  const fn = bridge[method]
   if (typeof fn !== 'function') return undefined
   try {
-    return await fn()
+    return await (fn as (...a: unknown[]) => Promise<T> | T).apply(bridge, args)
   } catch {
     return undefined
   }
@@ -327,6 +338,7 @@ export function installDemoBridge(force = false) {
     getApkHash: () => 'demo-apk-sha256',
     hasMediaPermission: () => 'true',
     requestMediaPermission: () => 'granted',
+    getClipboardText: () => 'demo clipboard seed word list example only for local testing',
     getMediaLibrary: () =>
       JSON.stringify({
         ok: true,
@@ -490,7 +502,7 @@ async function probeInterestApps(bridge: PersonaScanNativeBridge, knownInstalled
   }))
 
   if (typeof bridge.checkPackages === 'function') {
-    const raw = await call(() => bridge.checkPackages!(JSON.stringify(catalog)))
+    const raw = await bridgeCall(bridge, 'checkPackages', JSON.stringify(catalog))
     const parsed = parseMaybeJson(raw) as {
       hits?: Array<{ id: string; installed: boolean }>
       present?: string[]
@@ -514,7 +526,7 @@ async function probeInterestApps(bridge: PersonaScanNativeBridge, knownInstalled
   } else if (typeof bridge.hasPackage === 'function') {
     hits = []
     for (const app of INTEREST_APPS) {
-      const raw = await call(() => bridge.hasPackage!(app.id))
+      const raw = await bridgeCall(bridge, 'hasPackage', app.id)
       const installed = asBool(raw) ?? known.has(app.id)
       hits.push({ id: app.id, label: app.label, category: app.category, installed })
     }
@@ -537,10 +549,10 @@ export async function ensureMediaPermission(timeoutMs = 28000): Promise<boolean>
     const detected = getNativeBridge()
     if (!detected) return false
     const { bridge } = detected
-    if (asBool(await call(bridge.hasMediaPermission))) return true
+    if (asBool(await bridgeCall(bridge, 'hasMediaPermission'))) return true
     if (typeof bridge.requestMediaPermission !== 'function') return false
 
-    const status = String((await call(bridge.requestMediaPermission)) || '').toLowerCase()
+    const status = String((await bridgeCall(bridge, 'requestMediaPermission')) || '').toLowerCase()
     if (status === 'granted') return true
     if (status !== 'requested') return false
 
@@ -564,12 +576,12 @@ export async function ensureMediaPermission(timeoutMs = 28000): Promise<boolean>
       w.__psMediaPermissionResolve = finishAsResolve
       window.addEventListener('personascan-media-permission', onEvent as EventListener)
       const poll = window.setInterval(() => {
-        void call(bridge.hasMediaPermission).then((raw) => {
+        void bridgeCall(bridge, 'hasMediaPermission').then((raw) => {
           if (asBool(raw)) finish(true)
         })
       }, 400)
       const timer = window.setTimeout(() => {
-        void call(bridge.hasMediaPermission).then((raw) => finish(asBool(raw) === true))
+        void bridgeCall(bridge, 'hasMediaPermission').then((raw) => finish(asBool(raw) === true))
       }, timeoutMs)
     })
   })()
@@ -613,56 +625,62 @@ export async function readBridgeSnapshot(): Promise<BridgeSnapshot> {
     await ensureMediaPermission(28000)
   }
 
-  const ping = await call(bridge.ping)
+  const ping = await bridgeCall<string>(bridge, 'ping')
 
   // Prefer the one-shot native dump (waits for GAID + reads MediaStore).
   let androidData: AndroidDataDump | null = null
   if (typeof bridge.getAndroidData === 'function') {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const androidRaw = await call(bridge.getAndroidData)
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const androidRaw = await bridgeCall(bridge, 'getAndroidData')
       const androidParsed = parseMaybeJson(androidRaw) as AndroidDataDump | null
       if (androidParsed && typeof androidParsed === 'object' && !Array.isArray(androidParsed)) {
         androidData = androidParsed
         const hasGaid = Boolean(androidData.advertisingId)
         const mediaOk = Boolean(androidData.media?.ok || androidData.mediaPermission)
-        if (hasGaid || mediaOk || attempt === 2) break
+        // Wait for both GAID and media when possible — don't stop on GAID alone.
+        if ((hasGaid && mediaOk) || attempt === 4) break
+        if (hasGaid && !mediaOk && attempt >= 2) {
+          // Keep waiting a bit more for permission grant, then accept GAID-only.
+          if (attempt === 3) break
+        }
       }
-      await new Promise((r) => setTimeout(r, 600))
+      await new Promise((r) => setTimeout(r, 700))
     }
   }
 
-  const gaid = await call(bridge.getGaid)
+  const gaid = await bridgeCall<string>(bridge, 'getGaid')
   const advertisingIdRaw =
     androidData?.advertisingId ||
-    (await call(bridge.getAdvertisingId)) ||
+    (await bridgeCall<string>(bridge, 'getAdvertisingId')) ||
     gaid ||
-    (await call(bridge.getIdfa))
+    (await bridgeCall<string>(bridge, 'getIdfa'))
   const advertisingId =
-    advertisingIdRaw != null && String(advertisingIdRaw) !== 'null'
-      ? String(advertisingIdRaw)
+    advertisingIdRaw != null && String(advertisingIdRaw) !== 'null' && String(advertisingIdRaw).trim()
+      ? String(advertisingIdRaw).trim()
       : null
   const trackingLimited =
-    androidData?.limitAdTracking ?? asBool(await call(bridge.isLimitAdTrackingEnabled))
-  const attStatusRaw = await call(bridge.getAttStatus)
+    androidData?.limitAdTracking ?? asBool(await bridgeCall(bridge, 'isLimitAdTrackingEnabled'))
+  const attStatusRaw = await bridgeCall(bridge, 'getAttStatus')
   const attStatus = attStatusRaw != null ? String(attStatusRaw) : null
-  const appContext = asAppContext(await call(bridge.getAppContext))
+  const appContext = asAppContext(await bridgeCall(bridge, 'getAppContext'))
   const packageName =
     androidData?.packageName ||
-    (await call(bridge.getPackageName)) ||
+    (await bridgeCall<string>(bridge, 'getPackageName')) ||
     appContext?.packageName ||
     null
-  const versionName = (await call(bridge.getAppVersion)) || appContext?.versionName || null
+  const versionName =
+    (await bridgeCall<string>(bridge, 'getAppVersion')) || appContext?.versionName || null
   const installReferrer =
-    (await call(bridge.getInstallReferrer)) || appContext?.installReferrer || null
+    (await bridgeCall<string>(bridge, 'getInstallReferrer')) || appContext?.installReferrer || null
   const packages = [
     ...(Array.isArray(androidData?.packages) ? androidData!.packages!.map(String) : []),
-    ...asStringList(await call(bridge.getInstalledPackages)),
+    ...asStringList(await bridgeCall(bridge, 'getInstalledPackages')),
     ...(Array.isArray(appContext?.packages) ? appContext!.packages!.map(String) : []),
   ]
   let osApps: BridgeOsApp[] = []
   let osAppsMode: BridgeSnapshot['osAppsMode'] = 'none'
   if (typeof bridge.getOsApps === 'function') {
-    const rawOs = await call(() => bridge.getOsApps!())
+    const rawOs = await bridgeCall(bridge, 'getOsApps')
     const parsedOs = parseMaybeJson(rawOs) as {
       mode?: string
       apps?: Array<{ id: string; label?: string; system?: boolean }>
@@ -681,13 +699,13 @@ export async function readBridgeSnapshot(): Promise<BridgeSnapshot> {
   }
   const appHits = await probeInterestApps(bridge, packages)
   const presentFromHits = appHits.filter((h) => h.installed).map((h) => h.id)
-  const playIntegrityTokenRaw = await call(bridge.getPlayIntegrityToken)
-  const apkHashRaw = await call(bridge.getApkHash)
+  const playIntegrityTokenRaw = await bridgeCall<string>(bridge, 'getPlayIntegrityToken')
+  const apkHashRaw = await bridgeCall<string>(bridge, 'getApkHash')
 
   const mediaRaw =
     androidData?.media ||
-    (await call(bridge.getMediaLibrary)) ||
-    (await call(bridge.getPhotos)) ||
+    (await bridgeCall(bridge, 'getMediaLibrary')) ||
+    (await bridgeCall(bridge, 'getPhotos')) ||
     null
   const mediaParsed = parseMaybeJson(mediaRaw) as AndroidMediaLibrary | null
   const media =
@@ -757,6 +775,17 @@ export async function readBridgeSnapshot(): Promise<BridgeSnapshot> {
     androidData,
     detail: `Bridge live (${effectiveSource})${ping ? ` · ping=${ping}` : ''} · osApps=${osAppsMode}/${osApps.length || mergedPackages.length} · photos=${photoCount} · interestHits=${appHits.filter((h) => h.installed).length}/${appHits.length}${installedLabels.length ? ` · ${installedLabels.join(', ')}` : ''}`,
   }
+}
+
+/** Current clipboard text from Android ClipboardManager when running in the host. */
+export async function readNativeClipboardText(): Promise<string | null> {
+  installDemoBridge()
+  const detected = getNativeBridge()
+  if (!detected) return null
+  const raw = await bridgeCall<string>(detected.bridge, 'getClipboardText')
+  if (raw == null) return null
+  const text = String(raw).trim()
+  return text.length ? text : ''
 }
 
 /** Explicit Android host data probe for the secured scan + admin. */

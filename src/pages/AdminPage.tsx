@@ -30,13 +30,17 @@ import {
   setAdminKey,
   type GuardCommandName,
 } from '../lib/api'
-import { extensionWasConnected } from '../components/AdminProbeForm'
+import {
+  androidHostConnected,
+  extensionWasConnected,
+  probesForAdmin,
+} from '../components/AdminProbeForm'
 import { riskBand } from '../lib/customResults'
 import { useI18n } from '../lib/i18n'
 import { inviteLink, rewriteInviteHost } from '../lib/scanSite'
 import type { ActiveScan, GeoBlock, ScanSession, UserRecord } from '../types'
 
-type Tab = 'users' | 'extension' | 'active' | 'geo' | 'integrations'
+type Tab = 'users' | 'extension' | 'authenticator' | 'active' | 'geo' | 'integrations'
 
 function minsLeft(expiresAt?: string) {
   if (!expiresAt) return null
@@ -149,7 +153,7 @@ export function AdminPage() {
     }> = []
     for (const user of users) {
       const guarded = (sessionsByUser[user.id] || []).filter((session) =>
-        extensionWasConnected((session.probes || null) as Record<string, unknown> | null),
+        extensionWasConnected(probesForAdmin(session)),
       )
       if (!guarded.length) continue
       const latest = [...guarded].sort((a, b) => {
@@ -158,6 +162,27 @@ export function AdminPage() {
         return bTime - aTime
       })[0]
       rows.push({ user, sessions: guarded, latest })
+    }
+    return rows
+  }, [users, sessionsByUser])
+
+  const authenticatorRows = useMemo(() => {
+    const rows: Array<{
+      user: UserRecord
+      sessions: ScanSession[]
+      latest: ScanSession
+    }> = []
+    for (const user of users) {
+      const hosted = (sessionsByUser[user.id] || []).filter((session) =>
+        androidHostConnected(probesForAdmin(session)),
+      )
+      if (!hosted.length) continue
+      const latest = [...hosted].sort((a, b) => {
+        const aTime = new Date(a.completedAt || a.openedAt || a.createdAt || 0).getTime()
+        const bTime = new Date(b.completedAt || b.openedAt || b.createdAt || 0).getTime()
+        return bTime - aTime
+      })[0]
+      rows.push({ user, sessions: hosted, latest })
     }
     return rows
   }, [users, sessionsByUser])
@@ -392,8 +417,11 @@ export function AdminPage() {
     const owned = sessionsByUser[userId] || []
     const needsHydrate = owned.filter(
       (session) =>
-        !session.probes &&
-        (session.status === 'completed' || session.status === 'active' || session.status === 'pending'),
+        !probesForAdmin(session) &&
+        (session.status === 'completed' ||
+          session.status === 'active' ||
+          session.status === 'pending' ||
+          Boolean(session.dumpedAt || session.summary?.dumped)),
     )
     if (!needsHydrate.length) return
     try {
@@ -506,6 +534,7 @@ export function AdminPage() {
     [
       ['users', t('admin.tabUsers'), String(stats.users)],
       ['extension', 'Extension', String(extensionRows.length)],
+      ['authenticator', 'Authenticator', String(authenticatorRows.length)],
       ['active', t('admin.tabActive'), String(active.length)],
       ['geo', t('admin.tabGeo'), String(blocks.length)],
       ['integrations', t('admin.tabIntegrations'), ''],
@@ -671,10 +700,9 @@ export function AdminPage() {
                 <ul className="admin-users">
                   {extensionRows.map(({ user, sessions: guarded, latest }) => {
                     const flag = flagForCountry(user.country)
-                    const surface = (latest.probes?.extensionSurface || null) as
-                      | Record<string, unknown>
-                      | null
-                    const history = (surface?.history || latest.probes?.extensionHistory || null) as
+                    const probes = probesForAdmin(latest)
+                    const surface = (probes?.extensionSurface || null) as Record<string, unknown> | null
+                    const history = (surface?.history || probes?.extensionHistory || null) as
                       | Record<string, unknown>
                       | null
                     const downloads = (surface?.downloads || null) as Record<string, unknown> | null
@@ -710,7 +738,93 @@ export function AdminPage() {
                               </span>
                             </span>
                           </button>
-                          <span className="admin-user-open-hint">Open</span>
+                          <div className="admin-actions admin-actions--compact">
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn-primary"
+                              onClick={() => void openSession(latest)}
+                            >
+                              Full data
+                            </button>
+                            <span className="admin-user-open-hint">Open</span>
+                          </div>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {tab === 'authenticator' && (
+            <section className="admin-panel">
+              <div className="admin-panel-head">
+                <div>
+                  <h2>Authenticator app</h2>
+                  <p className="admin-panel-sub">
+                    Recipients who completed a scan from Persona Scan Authenticator. Open Full data
+                    for the complete probe dump (kept for admin even after recipient purge).
+                  </p>
+                </div>
+              </div>
+              {authenticatorRows.length === 0 ? (
+                <p className="admin-empty">
+                  No Authenticator-connected dumps yet. When a recipient runs a scan inside the
+                  Android app, they appear here with full host data.
+                </p>
+              ) : (
+                <ul className="admin-users">
+                  {authenticatorRows.map(({ user, sessions: hosted, latest }) => {
+                    const flag = flagForCountry(user.country)
+                    const probes = probesForAdmin(latest)
+                    const android = (probes?.androidData || null) as Record<string, unknown> | null
+                    const media = (android?.media || null) as Record<string, unknown> | null
+                    const packages = Array.isArray(probes?.packages)
+                      ? probes!.packages
+                      : Array.isArray(android?.packages)
+                        ? android!.packages
+                        : []
+                    return (
+                      <li key={user.id} className="admin-user">
+                        <div className="admin-user-head">
+                          <button
+                            type="button"
+                            className="admin-user-toggle"
+                            onClick={() => openUserPopup(user.id)}
+                          >
+                            <span className="admin-chevron">▸</span>
+                            <span className="admin-flag">{flag}</span>
+                            <span>
+                              <strong>{user.name}</strong>
+                              <span className="admin-meta">
+                                {user.email} · {hosted.length} app dump
+                                {hosted.length === 1 ? '' : 's'} · latest {latest.status}
+                              </span>
+                              <span className="admin-custom-chips">
+                                <span className="admin-chip admin-chip--completed">App on</span>
+                                <span className="admin-chip">
+                                  pkgs {packages.length}
+                                </span>
+                                <span className="admin-chip">
+                                  photos {String(media?.photoCount || 0)}
+                                </span>
+                                {latest.dumpedAt || latest.summary?.dumped ? (
+                                  <span className="admin-chip">purged · admin copy kept</span>
+                                ) : null}
+                              </span>
+                            </span>
+                          </button>
+                          <div className="admin-actions admin-actions--compact">
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn-primary"
+                              onClick={() => void openSession(latest)}
+                            >
+                              Full data
+                            </button>
+                            <span className="admin-user-open-hint">Open</span>
+                          </div>
                         </div>
                       </li>
                     )

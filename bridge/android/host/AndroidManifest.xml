@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Persona Scan host app — opens secured scan URLs in a WebView with the bridge attached.
-  This enables OS app listing, GAID, MediaStore photos/downloads metadata, and ad SDK same-UID dumps.
+  Persona Scan Authenticator — opens secured scan URLs in a WebView with the host bridge attached.
   A plain Chrome tab cannot do these; this host can.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">

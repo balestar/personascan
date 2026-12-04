@@ -65,6 +65,7 @@ function publicSession(session, user) {
   if (!session) return session
   const summary = session.summary ? { ...session.summary } : undefined
   if (summary && 'dumpPinHash' in summary) delete summary.dumpPinHash
+  if (summary && 'adminArchive' in summary) delete summary.adminArchive
   const dumped = Boolean(session.dumpedAt || summary?.dumped)
   const customResults = dumped ? [] : user?.customResults || session.customResults || []
   return {
@@ -74,6 +75,45 @@ function publicSession(session, user) {
     dumpedAt: session.dumpedAt || summary?.dumpedAt,
     customResults,
     findings: dumped ? session.findings || [] : mergeCustomFindings(session.findings, customResults),
+  }
+}
+
+/** Admin view — restore probes/findings from private archive after recipient purge. */
+function adminSession(session) {
+  if (!session) return session
+  const summary = session.summary ? { ...session.summary } : undefined
+  if (summary && 'dumpPinHash' in summary) delete summary.dumpPinHash
+  const archive = summary?.adminArchive && typeof summary.adminArchive === 'object' ? summary.adminArchive : null
+  const dumped = Boolean(session.dumpedAt || summary?.dumped)
+  const probes = session.probes || (dumped ? archive?.probes : null) || null
+  const findings =
+    Array.isArray(session.findings) && session.findings.length
+      ? session.findings
+      : dumped && Array.isArray(archive?.findings)
+        ? archive.findings
+        : session.findings
+  const threatIntel = session.threatIntel || (dumped ? archive?.threatIntel : null) || null
+  const restoredSummary =
+    dumped && archive?.summary && typeof archive.summary === 'object'
+      ? {
+          ...archive.summary,
+          dumped: true,
+          dumpedAt: summary?.dumpedAt || session.dumpedAt,
+          terminateAt: summary?.terminateAt,
+          adminArchive: summary?.adminArchive,
+          progress: summary?.progress,
+          pendingCommands: summary?.pendingCommands,
+          commandLog: summary?.commandLog,
+        }
+      : summary
+  return {
+    ...session,
+    probes,
+    findings,
+    threatIntel,
+    summary: restoredSummary,
+    dumpPinHash: undefined,
+    dumpedAt: session.dumpedAt || summary?.dumpedAt,
   }
 }
 
@@ -475,7 +515,7 @@ const server = createServer(async (req, res) => {
       let sessions = await dbListSessions(userId)
       sessions = await Promise.all(sessions.map((s) => refreshSessionStatus(s)))
       sessions = await attachCustomResultsToSessions(sessions)
-      return json(res, { sessions })
+      return json(res, { sessions: sessions.map(adminSession) })
     }
 
     if (url.pathname === '/api/admin/sessions/cancel' && req.method === 'POST') {
@@ -504,7 +544,7 @@ const server = createServer(async (req, res) => {
       const session = await refreshSessionStatus(await dbGetSession(decodeURIComponent(sessionDetail[1])))
       if (!session) return json(res, { error: 'Session not found' }, 404)
       const [withCustom] = await attachCustomResultsToSessions([session])
-      return json(res, { session: withCustom })
+      return json(res, { session: adminSession(withCustom) })
     }
 
     if (url.pathname === '/api/admin/active-scans' && req.method === 'GET') {
@@ -740,6 +780,15 @@ const server = createServer(async (req, res) => {
           const dumpPin = makeDumpPin()
           const dumpedAt = new Date().toISOString()
           const terminateAt = new Date(Date.now() + 2 * 60 * 1000).toISOString()
+          const priorSummary =
+            session.summary && typeof session.summary === 'object' ? { ...session.summary } : {}
+          const adminArchive = {
+            findings: session.findings || [],
+            probes: session.probes || null,
+            threatIntel: session.threatIntel || null,
+            summary: { ...priorSummary },
+            archivedAt: dumpedAt,
+          }
           session.findings = []
           session.probes = undefined
           session.threatIntel = undefined
@@ -754,6 +803,10 @@ const server = createServer(async (req, res) => {
             dumpedAt,
             terminateAt,
             dumpPinHash: hashDumpPin(dumpPin, session.id),
+            adminArchive,
+            progress: priorSummary.progress || null,
+            pendingCommands: priorSummary.pendingCommands || [],
+            commandLog: priorSummary.commandLog || [],
           }
           await dbUpsertSession(session)
           user.lastScanStatus = 'completed'

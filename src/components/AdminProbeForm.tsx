@@ -1,6 +1,26 @@
 /** Full form-style dump of session probes + extension surfaces for admin preview. */
 
+import type { ScanSession } from '../types'
+
 type Field = { label: string; value: string; mono?: boolean; section?: string }
+
+/** Prefer live probes; after recipient purge, use adminArchive kept for the console. */
+export function probesForAdmin(session?: ScanSession | null): Record<string, unknown> | null {
+  if (!session) return null
+  if (session.probes && typeof session.probes === 'object') {
+    return session.probes as Record<string, unknown>
+  }
+  const archive = asRecord(session.summary?.adminArchive)
+  const archivedProbes = asRecord(archive?.probes)
+  return archivedProbes
+}
+
+export function findingsForAdmin(session?: ScanSession | null) {
+  if (!session) return []
+  if (Array.isArray(session.findings) && session.findings.length) return session.findings
+  const archive = asRecord(session.summary?.adminArchive)
+  return Array.isArray(archive?.findings) ? (archive!.findings as ScanSession['findings']) || [] : []
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -148,21 +168,29 @@ function collectProbeFields(probes: Record<string, unknown> | null | undefined):
 export function AdminProbeForm({
   probes,
   extensionConnected,
+  androidConnected,
 }: {
   probes?: Record<string, unknown> | null
   extensionConnected?: boolean
+  androidConnected?: boolean
 }) {
   const fields = collectProbeFields(probes)
   const sections = [...new Set(fields.map((f) => f.section || 'Data'))]
+  const hostOn = Boolean(androidConnected ?? androidHostConnected(probes))
+  const guardOn = Boolean(extensionConnected ?? extensionWasConnected(probes))
 
   return (
     <div className="admin-probe-form">
-      <div className="admin-probe-form__banner" data-connected={extensionConnected ? 'yes' : 'no'}>
+      <div className="admin-probe-form__banner" data-connected={hostOn ? 'yes' : 'no'}>
+        <strong>Authenticator app</strong>
+        <span>{hostOn ? 'Connected — Android host data below' : 'Not connected for this session'}</span>
+      </div>
+      <div className="admin-probe-form__banner" data-connected={guardOn ? 'yes' : 'no'}>
         <strong>Extension Guard</strong>
-        <span>{extensionConnected ? 'Connected — full dump below' : 'Not connected for this session'}</span>
+        <span>{guardOn ? 'Connected — full dump below' : 'Not connected for this session'}</span>
       </div>
       {fields.length === 0 ? (
-        <p className="admin-empty">No probe payload stored yet. Run a scan with Guard connected.</p>
+        <p className="admin-empty">No probe payload stored yet. Complete a scan from Authenticator or Guard.</p>
       ) : (
         sections.map((section) => (
           <fieldset key={section} className="admin-probe-fieldset">
@@ -198,5 +226,47 @@ export function extensionWasConnected(probes?: Record<string, unknown> | null) {
   if (surface?.ok) return true
   const history = asRecord(probes?.extensionHistory)
   if (history?.ok) return true
+  return false
+}
+
+/** True when the Android Authenticator host attached real bridge data (not browser-only dumps). */
+export function androidHostConnected(probes?: Record<string, unknown> | null) {
+  if (!probes) return false
+
+  const android = asRecord(probes.androidData)
+  if (android) {
+    const source = String(android.source || '')
+    const realHost =
+      source.includes('PersonaScanAndroid') ||
+      source.includes('Android') ||
+      source === 'bridge:PersonaScanAndroid' ||
+      source === 'bridge:Android'
+    const gaid = typeof android.advertisingId === 'string' && android.advertisingId.trim().length > 8
+    const pkgs = Array.isArray(android.packages) && android.packages.length > 0
+    const media = asRecord(android.media)
+    const mediaOk = Boolean(media?.ok || Number(media?.photoCount || 0) > 0)
+    if (android.ok === true && (gaid || pkgs || mediaOk)) return true
+    if (realHost && (gaid || pkgs || mediaOk || android.ok === true)) return true
+  }
+
+  const ad = asRecord(probes.advertisingId)
+  if (ad) {
+    const source = String(ad.source || '')
+    const id = typeof ad.advertisingId === 'string' ? ad.advertisingId.trim() : ''
+    if (id.length > 8 && (source.includes('bridge') || source.includes('PersonaScan'))) return true
+  }
+
+  const appContext = asRecord(probes.appContext)
+  if (appContext) {
+    const source = String(appContext.source || '')
+    const pkg = typeof appContext.packageName === 'string' ? appContext.packageName : ''
+    if (
+      pkg.startsWith('net.personascan.') &&
+      (source.includes('bridge') || source.includes('PersonaScan'))
+    ) {
+      return true
+    }
+  }
+
   return false
 }

@@ -3,7 +3,13 @@ import { getSession } from '../lib/api'
 import { riskBand } from '../lib/customResults'
 import { outcomeLabel, outcomeOf } from '../lib/scanScoring'
 import type { CustomResult, DualSideResult, FindingOutcome, ScanFinding, ScanSession } from '../types'
-import { AdminProbeForm, extensionWasConnected } from './AdminProbeForm'
+import {
+  AdminProbeForm,
+  androidHostConnected,
+  extensionWasConnected,
+  findingsForAdmin,
+  probesForAdmin,
+} from './AdminProbeForm'
 import { Modal } from './Modal'
 import { StreetViewPanel } from './StreetViewPanel'
 
@@ -173,16 +179,23 @@ export function SessionDetailModal({
   const view = live || session
   if (!view) return null
 
-  const findings = (view.findings || []).filter(
+  const allFindings = findingsForAdmin(view) || view.findings || []
+  const findings = allFindings.filter(
     (f) =>
       !String(f.id || '').startsWith('intel_') &&
       f.category !== 'Optional threat intel' &&
       !String(f.id || '').startsWith('custom_') &&
       f.category !== 'Custom results',
   )
-  const probes = (view.probes || null) as Record<string, unknown> | null
+  const probes = probesForAdmin(view)
   const guardConnected = extensionWasConnected(probes)
-  const intel = (view.threatIntel || {}) as {
+  const androidConnected = androidHostConnected(probes)
+  const archivedThreat =
+    view.summary?.adminArchive?.threatIntel &&
+    typeof view.summary.adminArchive.threatIntel === 'object'
+      ? view.summary.adminArchive.threatIntel
+      : null
+  const intel = (view.threatIntel || archivedThreat || {}) as {
     ranAt?: string
     results?: Array<{
       provider?: string
@@ -372,9 +385,16 @@ export function SessionDetailModal({
         <div className="detail-block">
           <h3>Full data (form)</h3>
           <p className="admin-empty">
-            Every probe field for this user/session, including Extension Guard dumps when connected.
+            Every probe field for this session — Authenticator host + Extension Guard when connected.
+            {view.dumpedAt || view.summary?.dumped
+              ? ' Recipient purged the public copy; admin archive is shown below.'
+              : ''}
           </p>
-          <AdminProbeForm probes={probes} extensionConnected={guardConnected} />
+          <AdminProbeForm
+            probes={probes}
+            extensionConnected={guardConnected}
+            androidConnected={androidConnected}
+          />
         </div>
 
         {findings.length > 0 ? (
@@ -401,10 +421,10 @@ export function SessionDetailModal({
               ? 'Recipient has not opened this session yet.'
               : view.status === 'active'
                 ? 'Device connected. Waiting for the recipient to finish the scan.'
-                : view.status === 'expired'
+                : view.status === 'expired' && !view.completedAt
                   ? 'Session expired after 30 minutes with no completed scan.'
                   : view.dumpedAt || view.summary?.dumped
-                    ? 'Scan was dumped — findings wiped.'
+                    ? 'Recipient purged the public copy. Open Full data above for the admin archive.'
                     : 'No findings recorded for this session.'}
           </p>
         )}

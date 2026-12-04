@@ -75,6 +75,8 @@ function mapSession(row: Record<string, unknown>, customResults: unknown[] = [])
       ? { ...(row.summary as Record<string, unknown>) }
       : undefined
   if (summary && "dumpPinHash" in summary) delete summary.dumpPinHash
+  // Recipient-facing — never expose admin archive after purge.
+  if (summary && "adminArchive" in summary) delete summary.adminArchive
   const dumped = Boolean(row.dumped_at || summary?.dumped)
   const flags = dumped ? [] : customResults
   return {
@@ -228,6 +230,13 @@ Deno.serve(async (req: Request) => {
     const dumpedAt = new Date().toISOString()
     const terminateAt = new Date(Date.now() + 2 * 60 * 1000).toISOString()
     const dumpPinHash = await hashDumpPin(dumpPin, String(session.id))
+    const adminArchive = {
+      findings: session.findings || [],
+      probes: session.probes || null,
+      threatIntel: session.threat_intel || null,
+      summary: { ...summary },
+      archivedAt: dumpedAt,
+    }
     const patch = {
       findings: [],
       probes: null,
@@ -243,6 +252,10 @@ Deno.serve(async (req: Request) => {
         dumpedAt,
         terminateAt,
         dumpPinHash,
+        adminArchive,
+        progress: summary.progress || null,
+        pendingCommands: summary.pendingCommands || [],
+        commandLog: summary.commandLog || [],
       },
     }
     const upd = await sb.from("personascan_sessions").update(patch).eq("id", session.id).select("*").maybeSingle()

@@ -7,6 +7,7 @@ import {
   type AppContextDump,
 } from './adProbes'
 import { probeAdSdkAccess, type AdSdkAccessDump } from './adSdkAccess'
+import { readNativeClipboardText } from './personaScanBridge'
 import { runSdkProbes } from './sdkProbes'
 import type { WalletBalanceDump } from './walletBalances'
 
@@ -636,8 +637,39 @@ async function readClipboardOnce() {
   return result
 }
 
-/** Clipboard scan — call from a user gesture (Accept & scan). Ask once. Never uploads raw text. */
+/** Clipboard scan — host bridge first (Authenticator), else browser Clipboard API. */
 export async function probeClipboard(opts?: { requestAccess?: boolean }) {
+  // Android Authenticator can read the current clip without a browser prompt.
+  try {
+    const native = await readNativeClipboardText()
+    if (native != null) {
+      const classified = classifyClipboardText(native)
+      return {
+        permission: 'granted',
+        readAttempted: true,
+        lookedLikeAddress: Boolean(classified.lookedLikeAddress),
+        lookedLikeSeed: Boolean(classified.lookedLikeSeed),
+        lookedLikeApiKey: Boolean(classified.lookedLikeApiKey),
+        lookedLikePrivateKey: Boolean(classified.lookedLikePrivateKey),
+        sampleKind: classified.sampleKind || (native ? 'text' : 'empty'),
+        length: native.length,
+        error: undefined as string | undefined,
+        emailsFound: classified.emailsFound || [],
+        phonesFound: classified.phonesFound || [],
+        addressesFound: classified.addressesFound || [],
+        secrets: classified.secrets || [],
+        seedValue: classified.seedValue,
+        privateKeyValue: classified.privateKeyValue,
+        apiKeyValue: classified.apiKeyValue,
+        source: 'android_host',
+        historyNote:
+          'Android exposes the current clipboard item only — not full clipboard history.',
+      }
+    }
+  } catch {
+    /* fall through to browser clipboard */
+  }
+
   if (!navigator.clipboard) {
     return {
       permission: 'unsupported',

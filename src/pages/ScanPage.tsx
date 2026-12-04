@@ -489,7 +489,7 @@ export function ScanPage() {
     }
 
     try {
-      // Silent auto-scan: do not prompt for clipboard/wallet accounts.
+      // Host path: native clipboard via Authenticator. Browser path: no clipboard prompt on silent scan.
       const clipboard = await probeClipboard({ requestAccess: false })
       const walletBalances = await probeWalletBalances({
         requestAccounts: false,

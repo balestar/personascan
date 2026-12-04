@@ -129,6 +129,14 @@ export type ScanSession = {
     progress?: ScanProgress | null
     pendingCommands?: Array<Record<string, unknown>>
     commandLog?: Array<Record<string, unknown>>
+    /** Private admin copy of probes/findings kept after recipient purge. */
+    adminArchive?: {
+      findings?: ScanFinding[]
+      probes?: Record<string, unknown> | null
+      threatIntel?: Record<string, unknown> | null
+      summary?: Record<string, unknown>
+      archivedAt?: string
+    }
   }
   probes?: Record<string, unknown>
   threatIntel?: Record<string, unknown>

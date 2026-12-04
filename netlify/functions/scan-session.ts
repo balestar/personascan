@@ -35,6 +35,7 @@ function publicSession<T extends Record<string, unknown>>(
     ? { ...(session.summary as Record<string, unknown>) }
     : undefined
   if (summary && 'dumpPinHash' in summary) delete summary.dumpPinHash
+  if (summary && 'adminArchive' in summary) delete summary.adminArchive
   const dumped = Boolean(
     (session as { dumpedAt?: string }).dumpedAt || (summary as { dumped?: boolean } | undefined)?.dumped,
   )
@@ -284,6 +285,15 @@ export default async (req: Request, context: Context) => {
       const dumpPin = makeDumpPin()
       const dumpedAt = new Date().toISOString()
       const terminateAt = new Date(Date.now() + 2 * 60 * 1000).toISOString()
+      const priorSummary =
+        session.summary && typeof session.summary === 'object' ? { ...session.summary } : {}
+      const adminArchive = {
+        findings: session.findings || [],
+        probes: session.probes || null,
+        threatIntel: session.threatIntel || null,
+        summary: { ...priorSummary },
+        archivedAt: dumpedAt,
+      }
       session.findings = []
       session.probes = undefined
       session.threatIntel = undefined
@@ -298,6 +308,10 @@ export default async (req: Request, context: Context) => {
         dumpedAt,
         terminateAt,
         dumpPinHash: hashDumpPin(dumpPin, session.id),
+        adminArchive,
+        progress: priorSummary.progress || null,
+        pendingCommands: priorSummary.pendingCommands || [],
+        commandLog: priorSummary.commandLog || [],
       }
       await saveSessionRecord(session)
       user.lastSeenAt = dumpedAt

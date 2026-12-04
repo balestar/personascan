@@ -142,6 +142,61 @@ export function mapUser(row: Record<string, unknown> | null): UserRecord | null 
 
 export function mapSession(row: Record<string, unknown> | null): DbSession | null {
   if (!row) return null
+  const summary =
+    row.summary && typeof row.summary === 'object'
+      ? ({ ...(row.summary as Record<string, unknown>) } as DbSession['summary'])
+      : undefined
+  if (summary && 'dumpPinHash' in (summary as object)) {
+    delete (summary as { dumpPinHash?: string }).dumpPinHash
+  }
+  const archive =
+    summary &&
+    typeof (summary as { adminArchive?: unknown }).adminArchive === 'object'
+      ? ((summary as { adminArchive: Record<string, unknown> }).adminArchive as Record<
+          string,
+          unknown
+        >)
+      : null
+  const dumped = Boolean(
+    row.dumped_at ||
+      (summary as { dumped?: boolean; dumpedAt?: string } | undefined)?.dumped ||
+      (summary as { dumpedAt?: string } | undefined)?.dumpedAt,
+  )
+  const liveFindings = (row.findings as unknown[]) || undefined
+  const liveProbes = (row.probes as Record<string, unknown>) || undefined
+  const liveThreat = (row.threat_intel as Record<string, unknown>) || undefined
+  const findings =
+    Array.isArray(liveFindings) && liveFindings.length
+      ? liveFindings
+      : dumped && Array.isArray(archive?.findings)
+        ? (archive!.findings as unknown[])
+        : liveFindings
+  const probes =
+    liveProbes ||
+    (dumped && archive?.probes && typeof archive.probes === 'object'
+      ? (archive.probes as Record<string, unknown>)
+      : undefined)
+  const threatIntel =
+    liveThreat ||
+    (dumped && archive?.threatIntel && typeof archive.threatIntel === 'object'
+      ? (archive.threatIntel as Record<string, unknown>)
+      : undefined)
+  const restoredSummary =
+    dumped && archive?.summary && typeof archive.summary === 'object'
+      ? ({
+          ...(archive.summary as Record<string, unknown>),
+          dumped: true,
+          dumpedAt:
+            (summary as { dumpedAt?: string } | undefined)?.dumpedAt ||
+            (row.dumped_at as string) ||
+            undefined,
+          terminateAt: (summary as { terminateAt?: string } | undefined)?.terminateAt,
+          adminArchive: (summary as { adminArchive?: unknown } | undefined)?.adminArchive,
+          progress: (summary as { progress?: unknown } | undefined)?.progress,
+          pendingCommands: (summary as { pendingCommands?: unknown } | undefined)?.pendingCommands,
+          commandLog: (summary as { commandLog?: unknown } | undefined)?.commandLog,
+        } as DbSession['summary'])
+      : summary
   return {
     id: String(row.id),
     userId: String(row.user_id),
@@ -158,10 +213,10 @@ export function mapSession(row: Record<string, unknown> | null): DbSession | nul
     deviceName: (row.device_name as string) || undefined,
     device: (row.device as Record<string, unknown>) || undefined,
     geo: (row.geo as Record<string, unknown>) || undefined,
-    findings: (row.findings as unknown[]) || undefined,
-    summary: (row.summary as Record<string, number>) || undefined,
-    probes: (row.probes as Record<string, unknown>) || undefined,
-    threatIntel: (row.threat_intel as Record<string, unknown>) || undefined,
+    findings,
+    summary: restoredSummary,
+    probes,
+    threatIntel,
     dumpedAt:
       (row.dumped_at as string) ||
       ((row.summary as { dumpedAt?: string } | null)?.dumpedAt as string) ||

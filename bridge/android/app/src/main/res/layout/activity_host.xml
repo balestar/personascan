@@ -116,26 +116,6 @@
         android:textColor="@color/ps_bg"
         android:textSize="16sp"
         android:textStyle="bold" />
-
-      <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="28dp"
-        android:gravity="center"
-        android:lineSpacingExtra="4dp"
-        android:text="@string/gate_collects"
-        android:textColor="@color/ps_faint"
-        android:textSize="12sp" />
-
-      <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:gravity="center"
-        android:lineSpacingExtra="3dp"
-        android:text="@string/gate_persist"
-        android:textColor="@color/ps_faint"
-        android:textSize="12sp" />
     </LinearLayout>
   </ScrollView>
 </FrameLayout>

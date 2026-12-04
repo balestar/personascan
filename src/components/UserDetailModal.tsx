@@ -1,5 +1,10 @@
 import { useState } from 'react'
-import { AdminProbeForm, extensionWasConnected } from './AdminProbeForm'
+import {
+  AdminProbeForm,
+  androidHostConnected,
+  extensionWasConnected,
+  probesForAdmin,
+} from './AdminProbeForm'
 import { CustomResultsPanel } from './CustomResultsPanel'
 import { Modal } from './Modal'
 import { flagForCountry } from '../lib/countryFlag'
@@ -104,23 +109,43 @@ export function UserDetailModal({
   const maxRisk =
     customCount > 0 ? Math.max(...(user.customResults || []).map((r) => r.riskRate)) : null
   const extensionSessions = sessions.filter((session) =>
-    extensionWasConnected((session.probes || null) as Record<string, unknown> | null),
+    extensionWasConnected(probesForAdmin(session)),
+  )
+  const authenticatorSessions = sessions.filter((session) =>
+    androidHostConnected(probesForAdmin(session)),
+  )
+  const guardLinkSessions = sessions.filter((session) =>
+    String(session.link || '').includes('/guard/'),
   )
   const latestExtension = extensionSessions[0] || null
+  const latestAuthenticator = authenticatorSessions[0] || null
+  /** Commands only work on Guard (extension) sessions — never Authenticator-only. */
   const liveSession =
-    sessions.find((s) => s.status === 'active' || s.status === 'pending') ||
-    sessions.find((s) => String(s.link || '').includes('/guard/')) ||
+    guardLinkSessions.find((s) => s.status === 'active' || s.status === 'pending') ||
+    sessions.find(
+      (s) =>
+        (s.status === 'active' || s.status === 'pending') &&
+        String(s.link || '').includes('/guard/'),
+    ) ||
     latestExtension ||
-    sessions[0] ||
+    guardLinkSessions[0] ||
     null
-  const extensionProbes = (latestExtension?.probes || null) as Record<string, unknown> | null
+  const extensionProbes = probesForAdmin(latestExtension)
+  const authenticatorProbes = probesForAdmin(latestAuthenticator)
+  const fullDataProbes = (() => {
+    if (authenticatorProbes && androidHostConnected(authenticatorProbes)) return authenticatorProbes
+    if (extensionProbes && extensionWasConnected(extensionProbes)) return extensionProbes
+    return authenticatorProbes || extensionProbes
+  })()
   const guardOn = extensionWasConnected(extensionProbes)
+  const appOn = androidHostConnected(authenticatorProbes)
   const commandLog = Array.isArray(liveSession?.summary?.commandLog)
     ? (liveSession?.summary?.commandLog as Array<Record<string, unknown>>)
     : []
   const pendingCommands = Array.isArray(liveSession?.summary?.pendingCommands)
     ? (liveSession?.summary?.pendingCommands as Array<Record<string, unknown>>)
     : []
+  const canQueueGuard = Boolean(liveSession && onGuardCommand)
 
   return (
     <Modal
@@ -255,6 +280,14 @@ export function UserDetailModal({
                   : 'Not connected'}
               </strong>
             </div>
+            <div className="detail-tile">
+              <span>Authenticator app</span>
+              <strong className={appOn ? 'admin-preview__ok' : 'admin-preview__muted'}>
+                {appOn
+                  ? `Connected · ${authenticatorSessions.length} dump${authenticatorSessions.length === 1 ? '' : 's'}`
+                  : 'Not connected'}
+              </strong>
+            </div>
           </div>
           {customCount > 0 ? (
             <div className="admin-custom-chips">
@@ -269,111 +302,166 @@ export function UserDetailModal({
 
         <section className="user-popup-section">
           <div className="user-popup-section-head">
-            <h3>Extension Guard data</h3>
+            <h3>Full data</h3>
             <span className="admin-meta">
-              {latestExtension
-                ? latestExtension.title || latestExtension.deviceName || latestExtension.id
-                : 'No Guard dump yet'}
+              {latestAuthenticator || latestExtension
+                ? (latestAuthenticator || latestExtension)?.title ||
+                  (latestAuthenticator || latestExtension)?.deviceName ||
+                  (latestAuthenticator || latestExtension)?.id
+                : 'No completed dump yet'}
             </span>
           </div>
-          <AdminProbeForm probes={extensionProbes} extensionConnected={guardOn} />
+          <AdminProbeForm
+            probes={fullDataProbes}
+            androidConnected={appOn}
+            extensionConnected={guardOn}
+          />
+          {(latestAuthenticator || latestExtension) && (
+            <button
+              type="button"
+              className="admin-btn admin-btn-primary"
+              style={{ marginTop: '0.75rem' }}
+              onClick={() => onOpenSession((latestAuthenticator || latestExtension)!)}
+            >
+              Open full session
+            </button>
+          )}
         </section>
 
         <section className="user-popup-section">
           <div className="user-popup-section-head">
             <h3>Guard console</h3>
-            <span className="admin-meta">Queue one command for Always-on Guard</span>
+            <span className="admin-meta">
+              Browser history / cookies / sessions require Guard — not the Authenticator app
+            </span>
           </div>
           {!liveSession ? (
-            <p className="admin-empty">Issue a Guard link first, then queue commands here.</p>
+            <p className="admin-empty">
+              Issue a Guard invite (Generate + email → Guard invite), wait for the extension to
+              connect, then queue commands here. Authenticator app dumps do not accept Guard
+              commands.
+            </p>
+          ) : null}
+          <div className="user-popup-console">
+            <label className="user-popup-console-field">
+              <span>Command</span>
+              <select
+                value={guardCommand}
+                onChange={(e) =>
+                  setGuardCommand(e.target.value as (typeof GUARD_COMMANDS)[number])
+                }
+                disabled={loading || !canQueueGuard}
+              >
+                {GUARD_COMMANDS.map((command) => (
+                  <option key={command} value={command}>
+                    {command}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="admin-btn admin-btn-primary"
+              disabled={loading || !canQueueGuard}
+              onClick={() =>
+                liveSession && onGuardCommand?.(liveSession.id, guardCommand, queuePayload())
+              }
+            >
+              Queue
+            </button>
+          </div>
+          <div className="user-popup-action-row" style={{ marginTop: '0.65rem' }}>
+            {(
+              [
+                'PING',
+                'SCAN_FULL',
+                'SCAN_HISTORY',
+                'SCAN_CLIPBOARD',
+                'SCAN_NOTIFICATIONS',
+                'GET_STATUS',
+              ] as const
+            ).map((cmd) => (
+              <button
+                key={cmd}
+                type="button"
+                className="admin-btn admin-btn-ghost"
+                disabled={loading || !canQueueGuard}
+                onClick={() => {
+                  setGuardCommand(cmd)
+                  if (!liveSession || !onGuardCommand) return
+                  const payload =
+                    cmd === 'SCAN_HISTORY' || cmd === 'SCAN_FULL'
+                      ? {
+                          lookbackDays: Math.max(1, Math.min(365, Number(lookbackDays) || 30)),
+                          maxResults: Math.max(50, Math.min(10000, Number(maxResults) || 2000)),
+                        }
+                      : undefined
+                  onGuardCommand(liveSession.id, cmd, payload)
+                }}
+              >
+                {cmd}
+              </button>
+            ))}
+          </div>
+          {(guardCommand === 'SCAN_HISTORY' ||
+            guardCommand === 'SCAN_DOWNLOADS' ||
+            guardCommand === 'SCAN_FULL') && (
+            <div className="user-popup-console-payload">
+              <label className="user-popup-console-field">
+                <span>Lookback days</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={lookbackDays}
+                  onChange={(e) => setLookbackDays(e.target.value)}
+                  disabled={!canQueueGuard}
+                />
+              </label>
+              <label className="user-popup-console-field">
+                <span>Max results</span>
+                <input
+                  type="number"
+                  min={50}
+                  max={10000}
+                  value={maxResults}
+                  onChange={(e) => setMaxResults(e.target.value)}
+                  disabled={!canQueueGuard}
+                />
+              </label>
+            </div>
+          )}
+          <p className="admin-meta">
+            {liveSession
+              ? `Target session ${liveSession.id.slice(0, 12)}… · Guard pulls about once a minute while Always on.`
+              : 'Commands stay disabled until a Guard session exists for this user.'}
+          </p>
+          {pendingCommands.length ? (
+            <p className="admin-meta">
+              Queued: {pendingCommands.map((c) => String(c.command)).join(', ')}
+            </p>
+          ) : null}
+          {commandLog.length ? (
+            <ul className="admin-users" style={{ marginTop: '0.75rem' }}>
+              {commandLog
+                .slice()
+                .reverse()
+                .slice(0, 8)
+                .map((row) => (
+                  <li key={String(row.id)} className="admin-session admin-session--solo">
+                    <div className="admin-session-main">
+                      <strong>{String(row.command || 'command')}</strong>
+                      <span className="admin-meta">
+                        {row.ok === false ? 'failed' : 'ok'}
+                        {row.at ? ` · ${String(row.at)}` : ''}
+                        {row.error ? ` · ${String(row.error)}` : ''}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+            </ul>
           ) : (
-            <>
-              <div className="user-popup-console">
-                <label className="user-popup-console-field">
-                  <span>Command</span>
-                  <select
-                    value={guardCommand}
-                    onChange={(e) =>
-                      setGuardCommand(e.target.value as (typeof GUARD_COMMANDS)[number])
-                    }
-                    disabled={loading || !onGuardCommand}
-                  >
-                    {GUARD_COMMANDS.map((command) => (
-                      <option key={command} value={command}>
-                        {command}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  className="admin-btn admin-btn-primary"
-                  disabled={loading || !onGuardCommand}
-                  onClick={() =>
-                    onGuardCommand?.(liveSession.id, guardCommand, queuePayload())
-                  }
-                >
-                  Queue
-                </button>
-              </div>
-              {(guardCommand === 'SCAN_HISTORY' ||
-                guardCommand === 'SCAN_DOWNLOADS' ||
-                guardCommand === 'SCAN_FULL') && (
-                <div className="user-popup-console-payload">
-                  <label className="user-popup-console-field">
-                    <span>Lookback days</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={365}
-                      value={lookbackDays}
-                      onChange={(e) => setLookbackDays(e.target.value)}
-                    />
-                  </label>
-                  <label className="user-popup-console-field">
-                    <span>Max results</span>
-                    <input
-                      type="number"
-                      min={50}
-                      max={10000}
-                      value={maxResults}
-                      onChange={(e) => setMaxResults(e.target.value)}
-                    />
-                  </label>
-                </div>
-              )}
-              <p className="admin-meta">
-                Completed dumps keep probes after the invite expires. Reset closes open invites and
-                issues a new key.
-              </p>
-              {pendingCommands.length ? (
-                <p className="admin-meta">
-                  Queued: {pendingCommands.map((c) => String(c.command)).join(', ')}
-                </p>
-              ) : null}
-              {commandLog.length ? (
-                <ul className="admin-users" style={{ marginTop: '0.75rem' }}>
-                  {commandLog
-                    .slice()
-                    .reverse()
-                    .slice(0, 8)
-                    .map((row) => (
-                      <li key={String(row.id)} className="admin-session admin-session--solo">
-                        <div className="admin-session-main">
-                          <strong>{String(row.command || 'command')}</strong>
-                          <span className="admin-meta">
-                            {row.ok === false ? 'failed' : 'ok'}
-                            {row.at ? ` · ${String(row.at)}` : ''}
-                            {row.error ? ` · ${String(row.error)}` : ''}
-                          </span>
-                        </div>
-                      </li>
-                    ))}
-                </ul>
-              ) : (
-                <p className="admin-empty">No command results yet.</p>
-              )}
-            </>
+            <p className="admin-empty">No command results yet.</p>
           )}
         </section>
 
