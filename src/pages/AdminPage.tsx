@@ -189,7 +189,13 @@ export function AdminPage() {
       setSelectedUserId(result.user.id)
       setUserPopupOpen(true)
       setEmailUser(result.user)
-      setEmailLink(result.link)
+      setEmailScanInvite({
+        link: rewriteInviteHost(result.link),
+        expiresAt: result.session.expiresAt || result.user.linkExpiresAt,
+        authKey: result.session.token || result.user.linkToken,
+      })
+      setEmailGuardInvite(null)
+      setEmailMode('template')
       setEmailDevice('')
       setEmailOpen(true)
       await refresh()

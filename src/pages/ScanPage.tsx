@@ -953,15 +953,6 @@ export function ScanPage() {
         </main>
       )}
 
-      {phase === 'terminated' && (
-        <main className="vault-shell vault-center">
-          <BrandMark size="lg" />
-          <p className="vault-kicker">{t('scan.ended')}</p>
-          <h1 className="vault-display">{t('scan.terminated')}</h1>
-          <p className="vault-lede">{t('scan.terminatedLede')}</p>
-        </main>
-      )}
-
       <Sheet
         open={Boolean(detail)}
         onClose={closeDetail}

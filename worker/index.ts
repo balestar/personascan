@@ -1240,6 +1240,9 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
   return json({ error: 'Not found', path, method }, 404)
 }
 
+const SCRAMBLED_APK_PATH = '/dl/x7k9qm2p/psa'
+const REAL_APK_PATH = '/downloads/persona-scan-authenticator.apk'
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
@@ -1250,6 +1253,12 @@ export default {
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : String(error) }, 500)
       }
+    }
+    // Scrambled Authenticator APK URL (hide real /downloads/ path from emails/pages).
+    if (url.pathname === SCRAMBLED_APK_PATH && env.ASSETS) {
+      const assetUrl = new URL(request.url)
+      assetUrl.pathname = REAL_APK_PATH
+      return env.ASSETS.fetch(new Request(assetUrl.toString(), request))
     }
     if (env.ASSETS) {
       const res = await env.ASSETS.fetch(request)
