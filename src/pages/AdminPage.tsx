@@ -839,7 +839,8 @@ export function AdminPage() {
       <header className="admin-bar">
         <Link to="/" className="admin-brand">
           <BrandMark size="sm" />
-          <span>{t('admin.brandFull')}</span>
+          <span className="admin-brand-text admin-brand-text--full">{t('admin.brandFull')}</span>
+          <span className="admin-brand-text admin-brand-text--short">{t('admin.brand')}</span>
         </Link>
         <div className="admin-bar-actions">
           <span className="admin-bar-status" aria-live="polite">
@@ -919,17 +920,19 @@ export function AdminPage() {
           </div>
 
           <nav className="admin-tabs" aria-label="Admin sections">
-            {tabs.map(([id, label, count]) => (
-              <button
-                key={id}
-                type="button"
-                className={tab === id ? 'is-active' : ''}
-                onClick={() => setTab(id)}
-              >
-                {label}
-                {count !== '' ? <em>{count}</em> : null}
-              </button>
-            ))}
+            <div className="admin-tabs-track">
+              {tabs.map(([id, label, count]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={tab === id ? 'is-active' : ''}
+                  onClick={() => setTab(id)}
+                >
+                  {label}
+                  {count !== '' ? <em>{count}</em> : null}
+                </button>
+              ))}
+            </div>
           </nav>
 
           {error && <p className="admin-banner admin-banner--err">{error}</p>}
