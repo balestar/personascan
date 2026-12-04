@@ -732,8 +732,8 @@ async function probeBattery() {
   }
 }
 
-/** Hold between probe stages so the scan reads as real work, not an instant checklist. */
-async function paceStage(ms = 2200) {
+/** Hold between probe stages — real pacing, but keep the whole run under ~1 minute. */
+async function paceStage(ms = 900) {
   await new Promise((resolve) => window.setTimeout(resolve, ms))
 }
 
@@ -751,11 +751,12 @@ export async function runRealDeviceScan(
     ok: boolean,
     data: Record<string, unknown>,
     pct: number,
-    holdMs = 2200,
+    holdMs = 900,
   ) => {
     steps.push({ id, label, ok, data })
     onProgress?.(label, pct)
-    await paceStage(holdMs)
+    // Scale legacy holds down so progress keeps moving (target: full scan < 60s).
+    await paceStage(Math.max(350, Math.round(holdMs * 0.4)))
   }
 
   onProgress?.('Secure context', 4)
@@ -1012,7 +1013,7 @@ export async function runRealDeviceScan(
   )
 
   onProgress?.('Finishing', 99)
-  await paceStage(2000)
+  await paceStage(500)
 
   const packages = [
     ...new Set([

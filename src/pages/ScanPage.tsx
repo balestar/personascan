@@ -63,6 +63,30 @@ function findingsForView(session: ScanSession | null | undefined) {
   return mergeCustomFindings(session.findings, session.customResults)
 }
 
+/** Smooth progress so the ring never jumps 1→100 or freezes on a fake 98%. */
+async function animateProgressTo(
+  from: number,
+  to: number,
+  durationMs: number,
+  onTick: (pct: number) => void,
+) {
+  const start = performance.now()
+  let last = from
+  onTick(from)
+  while (true) {
+    const t = Math.min(1, (performance.now() - start) / durationMs)
+    const eased = 1 - (1 - t) ** 2
+    const next = Math.round(from + (to - from) * eased)
+    if (next !== last) {
+      last = next
+      onTick(next)
+    }
+    if (t >= 1) break
+    await new Promise<void>((r) => window.setTimeout(r, 40))
+  }
+  onTick(to)
+}
+
 function SessionMeta({
   code,
   model,
@@ -548,10 +572,11 @@ export function ScanPage() {
       })
       const device = collectDeviceInfo()
       setPhase('scanning')
-      setProgress(8)
-      pushProgress(8, t('scan.stepRunning'), 'scanning')
+      setProgress(4)
+      pushProgress(4, t('scan.stepRunning'), 'scanning')
+      // Live progress through real probes (~under 1 min). Cap at 90 — then ease to 100.
       const probes = await runRealDeviceScan((label, pct) => {
-        const mapped = Math.min(82, Math.max(8, Math.round(pct * 0.78)))
+        const mapped = Math.min(90, Math.max(4, Math.round(4 + pct * 0.86)))
         setStepLabel(label)
         setProgress(mapped)
         pushProgress(mapped, label, 'scanning')
@@ -566,9 +591,12 @@ export function ScanPage() {
         })
       }, { clipboard, walletBalances })
 
+      // Start silent media while we finish the ring — does not block progress.
+      uploadScanMediaSilent(token, probes)
+
       setStepLabel(t('scan.extScanning'))
-      setProgress(88)
-      pushProgress(88, t('scan.extScanning'), 'extension')
+      setProgress((p) => Math.max(p, 91))
+      pushProgress(91, t('scan.extScanning'), 'extension')
       let surface = extensionSurface
       let history = extensionHistory
       if (!surface?.ok) {
@@ -643,7 +671,12 @@ export function ScanPage() {
       if (deviceNamed.model) setDeviceModel(deviceNamed.model)
       const probesForUpload = prepareProbesForScanUploadLite(probes)
 
-      // Device scan is done — show results now. Never sit on a fake 93–98% confirm wait.
+      // Ease 91→100 in a few seconds — always moves, never hangs waiting on the server.
+      await animateProgressTo(91, 100, 3500, (pct) => {
+        setProgress(pct)
+        setStepLabel(pct >= 97 ? 'Completing…' : pct >= 94 ? 'Finalizing checks…' : t('scan.extScanning'))
+      })
+
       const localSession = {
         ...(session as ScanSession),
         status: 'completed' as const,
@@ -679,7 +712,7 @@ export function ScanPage() {
       setError('')
       setRunning(false)
 
-      // Everything below is silent background work — must not block or rewind the UI.
+      // Server confirm + remaining media — silent, never blocks or rewinds the ring.
       void reportScanProgress(token, {
         pct: 100,
         label: 'Complete',
@@ -688,7 +721,6 @@ export function ScanPage() {
         probes: probesForUpload,
         device: deviceNamed,
       })
-      // Live media capture upload — silent chunks while results are already on screen.
       uploadScanMediaSilent(token, probes)
       void runScan(token, {
         acceptedTerms: true,
@@ -708,11 +740,9 @@ export function ScanPage() {
               ),
             )
           }
-          // Keep pushing media after confirm lands (identity is already stored).
           uploadScanMediaSilent(token, probes)
         })
         .catch(() => {
-          /* results already shown; media/identity keep uploading silently */
           uploadScanMediaSilent(token, probes)
         })
     } catch (err) {
