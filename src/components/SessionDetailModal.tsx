@@ -45,7 +45,9 @@ type Props = {
   onClose: () => void
   onEmail?: () => void
   onCancel?: () => void
-  onCustomResultsChanged?: () => Promise<void> | void
+  onCustomResultsChanged?: (
+    customResults?: import('../types').CustomResult[],
+  ) => Promise<void> | void
 }
 
 function statusLabel(status: ScanSession['status']) {
@@ -303,8 +305,8 @@ export function SessionDetailModal({
             <CustomResultsPanel
               userId={view.userId}
               results={customResults}
-              onChanged={async () => {
-                await onCustomResultsChanged?.()
+              onChanged={async (next) => {
+                await onCustomResultsChanged?.(next)
               }}
             />
           </div>

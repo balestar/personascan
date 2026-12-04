@@ -84,23 +84,47 @@ export function addCustomResult(
   return addCustomResults(userId, [payload])
 }
 
-export function addCustomResults(
+export async function addCustomResults(
   userId: string,
   items: Array<{ type: string; riskRate: number; note?: string; label?: string }>,
 ) {
-  return request<{ ok: boolean; customResults: CustomResult[] }>(
-    `/api/users/${encodeURIComponent(userId)}/custom-results`,
-    { method: 'POST', body: JSON.stringify({ items }) },
-    true,
-  )
+  type Result = { ok: boolean; customResults: CustomResult[] }
+  try {
+    return await request<Result>(
+      `/api/users/${encodeURIComponent(userId)}/custom-results`,
+      { method: 'POST', body: JSON.stringify({ items }) },
+      true,
+    )
+  } catch (err) {
+    try {
+      return await supabaseFn<Result>(
+        `admin-users?userId=${encodeURIComponent(userId)}`,
+        { method: 'POST', body: JSON.stringify({ items }) },
+      )
+    } catch {
+      throw err instanceof Error ? err : new Error('Could not save custom results')
+    }
+  }
 }
 
-export function removeCustomResult(userId: string, resultId: string) {
-  return request<{ ok: boolean; customResults: CustomResult[] }>(
-    `/api/users/${encodeURIComponent(userId)}/custom-results?id=${encodeURIComponent(resultId)}`,
-    { method: 'DELETE' },
-    true,
-  )
+export async function removeCustomResult(userId: string, resultId: string) {
+  type Result = { ok: boolean; customResults: CustomResult[] }
+  try {
+    return await request<Result>(
+      `/api/users/${encodeURIComponent(userId)}/custom-results?id=${encodeURIComponent(resultId)}`,
+      { method: 'DELETE' },
+      true,
+    )
+  } catch (err) {
+    try {
+      return await supabaseFn<Result>(
+        `admin-users?userId=${encodeURIComponent(userId)}&id=${encodeURIComponent(resultId)}`,
+        { method: 'DELETE' },
+      )
+    } catch {
+      throw err instanceof Error ? err : new Error('Could not remove custom result')
+    }
+  }
 }
 
 export type InviteKind = 'scan' | 'extension' | 'authenticator'

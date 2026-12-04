@@ -4522,6 +4522,11 @@ button.vault-session-cell:focus-visible {
 
 .admin-type-picker { display: grid; gap: 0.3rem; }
 
+.admin-type-menu--inline {
+  max-height: min(18rem, 46vh);
+  margin-top: 0.35rem;
+}
+
 .admin-type-label {
   font-weight: 650;
   font-size: 0.82rem;

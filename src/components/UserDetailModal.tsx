@@ -9,7 +9,7 @@ import { CustomResultsPanel } from './CustomResultsPanel'
 import { Modal } from './Modal'
 import { flagForCountry } from '../lib/countryFlag'
 import { riskBand } from '../lib/customResults'
-import type { ScanSession, UserRecord } from '../types'
+import type { CustomResult, ScanSession, UserRecord } from '../types'
 
 type Props = {
   open: boolean
@@ -35,7 +35,7 @@ type Props = {
   onOpenSession: (session: ScanSession) => void
   onCopyLink: (session: ScanSession) => void
   onCancelSession: (sessionId: string) => void
-  onChanged: () => void | Promise<void>
+  onChanged: (customResults?: CustomResult[]) => void | Promise<void>
 }
 
 const GUARD_COMMANDS = [
@@ -301,6 +301,16 @@ export function UserDetailModal({
         </section>
 
         <section className="user-popup-section">
+          <CustomResultsPanel
+            userId={user.id}
+            results={user.customResults || []}
+            onChanged={async (next) => {
+              await onChanged(next)
+            }}
+          />
+        </section>
+
+        <section className="user-popup-section">
           <div className="user-popup-section-head">
             <h3>Full data</h3>
             <span className="admin-meta">
@@ -463,16 +473,6 @@ export function UserDetailModal({
           ) : (
             <p className="admin-empty">No command results yet.</p>
           )}
-        </section>
-
-        <section className="user-popup-section">
-          <CustomResultsPanel
-            userId={user.id}
-            results={user.customResults || []}
-            onChanged={async () => {
-              await onChanged()
-            }}
-          />
         </section>
 
         <section className="user-popup-section">

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { addCustomResults, removeCustomResult } from '../lib/api'
 import { CUSTOM_RESULT_TYPES, riskBand } from '../lib/customResults'
@@ -7,7 +7,7 @@ import type { CustomResult } from '../types'
 type Props = {
   userId: string
   results: CustomResult[]
-  onChanged: () => Promise<void>
+  onChanged: (next?: CustomResult[]) => void | Promise<void>
 }
 
 function clampRisk(value: number) {
@@ -16,17 +16,19 @@ function clampRisk(value: number) {
 }
 
 export function CustomResultsPanel({ userId, results, onChanged }: Props) {
-  const [open, setOpen] = useState(false)
+  const [localResults, setLocalResults] = useState<CustomResult[]>(results || [])
   const [selected, setSelected] = useState<Record<string, number>>({})
   const [note, setNote] = useState('')
   const [customLabel, setCustomLabel] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    setLocalResults(results || [])
+  }, [results])
 
   const selectedIds = useMemo(() => Object.keys(selected), [selected])
-  const selectedLabels = CUSTOM_RESULT_TYPES.filter((item) => item.id in selected).map(
-    (item) => item.label,
-  )
 
   function toggleType(id: string) {
     setSelected((prev) => {
@@ -47,14 +49,18 @@ export function CustomResultsPanel({ userId, results, onChanged }: Props) {
   async function onAdd(e: FormEvent) {
     e.preventDefault()
     setError('')
+    setNotice('')
+    if (!userId) {
+      setError('User id missing — reopen this recipient and try again.')
+      return
+    }
     if (!selectedIds.length) {
       setError('Check at least one result type.')
-      setOpen(true)
       return
     }
     setBusy(true)
     try {
-      await addCustomResults(
+      const saved = await addCustomResults(
         userId,
         selectedIds.map((type) => ({
           type,
@@ -63,11 +69,17 @@ export function CustomResultsPanel({ userId, results, onChanged }: Props) {
           label: customLabel.trim() || undefined,
         })),
       )
+      const next = saved.customResults || []
+      setLocalResults(next)
       setSelected({})
       setNote('')
       setCustomLabel('')
-      setOpen(false)
-      await onChanged()
+      setNotice(
+        next.length
+          ? 'Saved on this user. New and existing sessions will show these flags.'
+          : 'Saved.',
+      )
+      await onChanged(next)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not add custom results')
     } finally {
@@ -77,10 +89,13 @@ export function CustomResultsPanel({ userId, results, onChanged }: Props) {
 
   async function onRemove(id: string) {
     setError('')
+    setNotice('')
     setBusy(true)
     try {
-      await removeCustomResult(userId, id)
-      await onChanged()
+      const saved = await removeCustomResult(userId, id)
+      const next = saved.customResults || []
+      setLocalResults(next)
+      await onChanged(next)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not remove custom result')
     } finally {
@@ -93,73 +108,55 @@ export function CustomResultsPanel({ userId, results, onChanged }: Props) {
       <div className="admin-custom-head">
         <h3>Custom red flags</h3>
         <p>
-          Tied to this user across every session (example: Ads risk at 80). Recipients see them as
-          priority findings.
+          Saved on this user before any invite is issued. Every new session inherits these flags and
+          recipients see them as priority findings.
         </p>
       </div>
 
       <form className="admin-custom-form" onSubmit={onAdd}>
-        <div className="admin-type-picker">
+        <div className="admin-type-picker admin-type-picker--open">
           <span className="admin-type-label">Result type</span>
-          <button
-            type="button"
-            className="admin-type-trigger"
-            aria-expanded={open}
-            disabled={busy}
-            onClick={() => setOpen((prev) => !prev)}
-          >
-            <span>
-              {selectedLabels.length === 0
-                ? 'Select one or more types'
-                : selectedLabels.length <= 2
-                  ? selectedLabels.join(', ')
-                  : `${selectedLabels.length} types selected`}
-            </span>
-            <em>{open ? '▴' : '▾'}</em>
-          </button>
-          {open && (
-            <ul className="admin-type-menu">
-              {CUSTOM_RESULT_TYPES.map((item) => {
-                const checked = item.id in selected
-                const rate = selected[item.id] ?? 50
-                return (
-                  <li key={item.id} className={checked ? 'is-checked' : ''}>
-                    <label className="admin-type-check">
+          <ul className="admin-type-menu admin-type-menu--inline">
+            {CUSTOM_RESULT_TYPES.map((item) => {
+              const checked = item.id in selected
+              const rate = selected[item.id] ?? 50
+              return (
+                <li key={item.id} className={checked ? 'is-checked' : ''}>
+                  <label className="admin-type-check">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={busy}
+                      onChange={() => toggleType(item.id)}
+                    />
+                    <span>{item.label}</span>
+                  </label>
+                  {checked ? (
+                    <div className="admin-risk-row">
                       <input
-                        type="checkbox"
-                        checked={checked}
+                        type="range"
+                        min={1}
+                        max={100}
+                        value={rate}
                         disabled={busy}
-                        onChange={() => toggleType(item.id)}
+                        aria-label={`${item.label} risk rate`}
+                        onChange={(e) => setRisk(item.id, Number(e.target.value))}
                       />
-                      <span>{item.label}</span>
-                    </label>
-                    {checked && (
-                      <div className="admin-risk-row">
-                        <input
-                          type="range"
-                          min={1}
-                          max={100}
-                          value={rate}
-                          disabled={busy}
-                          aria-label={`${item.label} risk rate`}
-                          onChange={(e) => setRisk(item.id, Number(e.target.value))}
-                        />
-                        <input
-                          type="number"
-                          min={1}
-                          max={100}
-                          value={rate}
-                          disabled={busy}
-                          aria-label={`${item.label} risk value`}
-                          onChange={(e) => setRisk(item.id, Number(e.target.value))}
-                        />
-                      </div>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          )}
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={rate}
+                        disabled={busy}
+                        aria-label={`${item.label} risk value`}
+                        onChange={(e) => setRisk(item.id, Number(e.target.value))}
+                      />
+                    </div>
+                  ) : null}
+                </li>
+              )
+            })}
+          </ul>
         </div>
         <label>
           Custom label (optional)
@@ -196,12 +193,16 @@ export function CustomResultsPanel({ userId, results, onChanged }: Props) {
         </button>
       </form>
       {error ? <p className="admin-banner admin-banner--err">{error}</p> : null}
+      {notice ? <p className="admin-banner">{notice}</p> : null}
 
-      {results.length === 0 ? (
-        <p className="admin-empty">No custom results yet. Check types in the dropdown and set each risk rate.</p>
+      {localResults.length === 0 ? (
+        <p className="admin-empty">
+          No custom results yet. Check types above, set each risk rate, then add — before generating
+          a session.
+        </p>
       ) : (
         <ul className="admin-custom-list">
-          {results.map((item) => (
+          {localResults.map((item) => (
             <li key={item.id} className="admin-custom-item" data-risk={riskBand(item.riskRate)}>
               <div>
                 <strong>{item.label}</strong>

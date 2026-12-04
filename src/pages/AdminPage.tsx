@@ -1693,7 +1693,14 @@ export function AdminPage() {
           toasts.success('Session link copied')
         }}
         onCancelSession={(sessionId) => void onCancelSession(sessionId)}
-        onChanged={async () => {
+        onChanged={async (customResults) => {
+          if (selectedUserId && customResults) {
+            setUsers((prev) =>
+              prev.map((user) =>
+                user.id === selectedUserId ? { ...user, customResults } : user,
+              ),
+            )
+          }
           await refresh({ quiet: true })
         }}
       />
@@ -1733,7 +1740,13 @@ export function AdminPage() {
             ? () => void onCancelSession(selectedSession.id)
             : undefined
         }
-        onCustomResultsChanged={async () => {
+        onCustomResultsChanged={async (customResults) => {
+          if (selectedSession?.userId && customResults) {
+            const uid = selectedSession.userId
+            setUsers((prev) =>
+              prev.map((user) => (user.id === uid ? { ...user, customResults } : user)),
+            )
+          }
           await refresh({ quiet: true })
         }}
       />
