@@ -103,18 +103,25 @@ function mergeAdminSessions(prev: ScanSession[], next: ScanSession[]): ScanSessi
       old.findings.length > 0 &&
       (!Array.isArray(incoming.findings) || incoming.findings.length === 0)
     const keepThreat = incomingSlim && Boolean(old.threatIntel) && !incoming.threatIntel
-    return {
+    const merged: ScanSession = {
       ...incoming,
       probes: keepProbes ? old.probes : incoming.probes,
       findings: keepFindings ? old.findings : incoming.findings,
       threatIntel: keepThreat ? old.threatIntel : incoming.threatIntel,
       listSlim: keepProbes || keepFindings ? false : incoming.listSlim,
-      summary: {
+    }
+    if (old.summary || incoming.summary) {
+      merged.summary = {
+        total: 0,
+        clear: 0,
+        warning: 0,
+        threat: 0,
         ...(old.summary || {}),
         ...(incoming.summary || {}),
         adminArchive: incoming.summary?.adminArchive || old.summary?.adminArchive,
-      },
+      }
     }
+    return merged
   })
 }
 
