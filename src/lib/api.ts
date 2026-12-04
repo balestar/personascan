@@ -246,6 +246,11 @@ export function removeGeoBlock(id: string) {
   )
 }
 
+function isTerminalSessionError(err: unknown) {
+  const msg = err instanceof Error ? err.message : String(err || '')
+  return /expired|invalid|terminated|closed|blocked|410|404/i.test(msg)
+}
+
 export async function getScanSession(
   token: string,
   device?: {
@@ -269,6 +274,10 @@ export async function getScanSession(
       body: JSON.stringify({ action: 'open', device }),
     })
   } catch (err) {
+    // Never fall back after a definitive closed/expired response — that reopened dead Guard keys.
+    if (isTerminalSessionError(err)) {
+      throw err instanceof Error ? err : new Error('This session has been terminated.')
+    }
     try {
       return await supabaseFn<{
         user: { name: string; email: string; country: string }
@@ -279,7 +288,12 @@ export async function getScanSession(
         method: 'POST',
         body: JSON.stringify({ token, action: 'open', device }),
       })
-    } catch {
+    } catch (fallbackErr) {
+      if (isTerminalSessionError(fallbackErr)) {
+        throw fallbackErr instanceof Error
+          ? fallbackErr
+          : new Error('This session has been terminated.')
+      }
       throw err instanceof Error ? err : new Error('Unable to open scan link')
     }
   }

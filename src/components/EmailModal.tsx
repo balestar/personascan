@@ -8,7 +8,7 @@ import {
   purgePinTemplate,
   scanAuthenticatorTemplate,
 } from '../lib/emailTemplates'
-import { hostApkUrl, inviteLink, rewriteInviteHost } from '../lib/scanSite'
+import { authenticatorInviteUrl, inviteLink, rewriteInviteHost } from '../lib/scanSite'
 import type { UserRecord } from '../types'
 import { Modal } from './Modal'
 import { ToastStack, useToasts } from './Toast'
@@ -154,9 +154,8 @@ export function EmailModal({
       if (!androidAuthKey) return null
       return scanAuthenticatorTemplate({
         name: user.name,
-        apkUrl: hostApkUrl(),
+        link: authenticatorInviteUrl(androidAuthKey),
         authKey: androidAuthKey,
-        scanLink: scan?.link,
         expiresAt: scan?.expiresAt || user.linkExpiresAt,
       })
     }
@@ -202,9 +201,8 @@ export function EmailModal({
       }
       return scanAuthenticatorTemplate({
         name: user.name,
-        apkUrl: hostApkUrl(),
+        link: authenticatorInviteUrl(key),
         authKey: key,
-        scanLink: scan?.link,
         expiresAt: scan?.expiresAt || user.linkExpiresAt,
       })
     }
@@ -370,7 +368,7 @@ export function EmailModal({
             : 'Missing Guard invite — generate Guard + key in the user popup first'
           : mode === 'android'
             ? androidAuthKey
-              ? 'Authenticator · APK + 30-minute key'
+              ? 'Authenticator · /authenticator/ install page + 30-minute key'
               : 'Missing scan key — generate Scan link first'
             : mode === 'template'
               ? scan?.link

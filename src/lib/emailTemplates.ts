@@ -193,12 +193,12 @@ Persona Scan`
   return { subject, body, html }
 }
 
-/** Android host APK — Scan Authenticator (GAID / device bridge). */
+/** Android Authenticator invite — install page (scrambled APK served from that page). */
 export function scanAuthenticatorTemplate(input: {
   name: string
-  apkUrl: string
+  /** /authenticator/:token install page — not a raw APK or admin URL */
+  link: string
   authKey: string
-  scanLink?: string
   expiresAt?: string
 }): EmailDraft {
   const first = input.name.split(' ')[0] || input.name
@@ -207,10 +207,10 @@ export function scanAuthenticatorTemplate(input: {
   const subject = 'Persona Scan Authenticator'
   const body = `Hello ${first},
 
-Install Persona Scan Authenticator on Android, paste your key, then tap Scan.
+Open your Authenticator install page on Android, download the app, paste your key, then tap Scan.
 
-Download:
-${input.apkUrl}
+Install page:
+${input.link}
 
 Authorization key:
 ${authKey}
@@ -227,13 +227,13 @@ Persona Scan`
     headline: 'Persona Scan Authenticator',
     bodyHtml: `
       <p style="margin:0 0 12px;color:#ededed;">Hello ${escapeHtml(first)},</p>
-      <p style="margin:0 0 16px;">Install the app, paste your key, then tap Scan.</p>
+      <p style="margin:0 0 16px;">Open the install page, download the Android app, paste your key, then tap Scan.</p>
       <div style="margin:0 0 18px;padding:16px;border-radius:12px;border:1px solid rgba(52,211,153,0.3);background:rgba(52,211,153,0.06);">
         <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Authorization key</div>
         <p style="margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.45;word-break:break-all;color:#fafafa;">${escapeHtml(authKey)}</p>
       </div>
       <p style="margin:0 0 18px;text-align:center;">
-        <a href="${escapeAttr(input.apkUrl)}" style="display:inline-block;background:#34d399;color:#000;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:999px;">Download Authenticator</a>
+        <a href="${escapeAttr(input.link)}" style="display:inline-block;background:#34d399;color:#000;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:999px;">Open install page</a>
       </p>
       <p style="margin:0;font-size:12px;color:#737373;">Until ${escapeHtml(expires)}</p>
     `,

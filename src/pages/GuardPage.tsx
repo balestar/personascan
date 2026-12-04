@@ -36,6 +36,7 @@ export function GuardPage() {
       .then((data) => {
         if (!alive) return
         if (
+          !data?.session ||
           data.session.status === 'expired' ||
           data.session.status === 'blocked' ||
           new Date(data.session.expiresAt).getTime() <= Date.now()
@@ -45,15 +46,10 @@ export function GuardPage() {
         }
         setPhase('ready')
       })
-      .catch((err) => {
+      .catch(() => {
+        // Fail closed — cancelled/expired/unreachable invites must not show download + key.
         if (!alive) return
-        const msg = err instanceof Error ? err.message : ''
-        if (/expired|invalid|terminated|closed|blocked|410|404/i.test(msg) || !msg) {
-          setPhase('terminated')
-          return
-        }
-        // Network blips: still allow install UI but do not claim the key is live.
-        setPhase('ready')
+        setPhase('terminated')
       })
     return () => {
       alive = false

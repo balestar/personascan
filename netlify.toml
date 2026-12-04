@@ -12,6 +12,13 @@
 # SCAN_SITE_URL=https://secure.personascan.net (generated /scan links)
 # Marketing site: personascan.net
 
+# Scrambled Authenticator APK download (hide real /downloads/ path from emails)
+[[redirects]]
+  from = "/dl/x7k9qm2p/psa"
+  to = "/downloads/persona-scan-authenticator.apk"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

@@ -4,14 +4,26 @@ export const PUBLIC_SCAN_SITE =
     (import.meta as { env?: { VITE_SCAN_SITE_URL?: string } }).env?.VITE_SCAN_SITE_URL) ||
   'https://secure.personascan.net'
 
-export function inviteLink(kind: 'scan' | 'extension', token: string) {
-  const path = kind === 'extension' ? 'guard' : 'scan'
+export type InviteKindPath = 'scan' | 'extension' | 'authenticator'
+
+export function inviteLink(kind: InviteKindPath, token: string) {
+  const path = kind === 'extension' ? 'guard' : kind === 'authenticator' ? 'authenticator' : 'scan'
   return `${PUBLIC_SCAN_SITE.replace(/\/$/, '')}/${path}/${encodeURIComponent(token)}`
 }
 
-/** Persona Scan Authenticator APK (Android sideload). */
+/** Scrambled APK path — not the real /downloads/ filename (Netlify rewrite). */
+export function scrambledApkPath() {
+  return '/dl/x7k9qm2p/psa'
+}
+
+/** Full absolute scrambled download URL (rare; prefer invite page in emails). */
 export function hostApkUrl() {
-  return `${PUBLIC_SCAN_SITE.replace(/\/$/, '')}/downloads/persona-scan-authenticator.apk`
+  return `${PUBLIC_SCAN_SITE.replace(/\/$/, '')}${scrambledApkPath()}`
+}
+
+/** Authenticator install page for a scan auth key (email CTA). */
+export function authenticatorInviteUrl(token: string) {
+  return inviteLink('authenticator', token)
 }
 
 export function rewriteInviteHost(link: string) {
