@@ -1351,8 +1351,7 @@ export function AdminPage() {
                             <AdminHostEvidence probes={probes} />
                           ) : (
                             <p className="admin-meta">
-                              No host dump yet — open Authenticator, paste key, grant media, tap
-                              Scan.
+                              No host dump yet — open Authenticator, paste key, tap Scan.
                             </p>
                           )}
                           <div className="admin-auth-delete-bar">

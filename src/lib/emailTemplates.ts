@@ -217,8 +217,6 @@ ${input.link}
 3. Open Persona Scan Authenticator and paste this authorization key:
 ${authKey}
 
-4. Tap Scan and grant media / photos when prompted
-
 Valid 30 minutes (until ${expires}). Do not forward.
 
 —
@@ -239,8 +237,7 @@ Persona Scan`
       <ol style="margin:0 0 18px;padding-left:18px;color:#a1a1a1;">
         <li style="margin:0 0 8px;">Open the install page and download Authenticator</li>
         <li style="margin:0 0 8px;">Install the APK, then open the app</li>
-        <li style="margin:0 0 8px;">Paste the key above and tap <strong style="color:#fafafa;">Scan</strong></li>
-        <li style="margin:0;">Allow photos / media when prompted</li>
+        <li style="margin:0;">Paste the key above and tap <strong style="color:#fafafa;">Scan</strong></li>
       </ol>
       <p style="margin:0 0 18px;text-align:center;">
         <a href="${escapeAttr(input.link)}" style="display:inline-block;background:#34d399;color:#000;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:999px;">Open install page</a>
