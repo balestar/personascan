@@ -38,6 +38,16 @@ import {
   type GuardCommandName,
   type ScrapeRequestRow,
 } from '../lib/api'
+import {
+  getAdminGuardConsole,
+  getAdminGuardSettings,
+  publishAdminGuardFile,
+  publishAdminGuardPackage,
+  publishAdminGuardUpdate,
+  saveAdminGuardSettings,
+  sendAdminGuardCommand,
+  type GuardConsoleSnapshot,
+} from '../lib/personaGuardApi'
 import { hostApkUrl } from '../lib/scanSite'
 import {
   androidHostConnected,
@@ -60,6 +70,7 @@ type Tab =
   | 'requests'
   | 'updates'
   | 'geo'
+  | 'addon'
   | 'integrations'
 
 function minsLeft(expiresAt?: string) {
@@ -172,6 +183,18 @@ export function AdminPage() {
   const [blockType, setBlockType] = useState<'country' | 'ip'>('country')
   const [blockValue, setBlockValue] = useState('CN')
   const [blockReason, setBlockReason] = useState('')
+  const [addonPayTo, setAddonPayTo] = useState('')
+  const [addonAmount, setAddonAmount] = useState('0.01')
+  const [addonConfirmations, setAddonConfirmations] = useState('1')
+  const [guardConsole, setGuardConsole] = useState<GuardConsoleSnapshot | null>(null)
+  const [guardDeviceId, setGuardDeviceId] = useState('*')
+  const [guardCommand, setGuardCommand] = useState('PING')
+  const [guardUpdateUrl, setGuardUpdateUrl] = useState('')
+  const [guardUpdateName, setGuardUpdateName] = useState('0.1.1-debug')
+  const [guardPackageName, setGuardPackageName] = useState('')
+  const [guardPackageUrl, setGuardPackageUrl] = useState('')
+  const [guardFileName, setGuardFileName] = useState('')
+  const [guardFileUrl, setGuardFileUrl] = useState('')
   const toasts = useToasts()
 
   const refresh = useCallback(async (opts?: { quiet?: boolean }) => {
@@ -275,6 +298,20 @@ export function AdminPage() {
       })
       .catch(() => clearAdminKey())
   }, [refresh])
+
+  useEffect(() => {
+    if (!authed || tab !== 'addon') return
+    void getAdminGuardSettings()
+      .then((row) => {
+        setAddonPayTo(row.payTo || '')
+        setAddonAmount(row.amountEth || '0.01')
+        setAddonConfirmations(String(row.minConfirmations || 1))
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Could not load add-on settings'))
+    void getAdminGuardConsole()
+      .then(setGuardConsole)
+      .catch((err) => setError(err instanceof Error ? err.message : 'Could not load Guard console'))
+  }, [authed, tab])
 
   useEffect(() => {
     if (!authed) return
@@ -953,6 +990,7 @@ export function AdminPage() {
       ['requests', 'Requests', String(pendingScrapeCount)],
       ['updates', 'Updates', latestUpdate ? String(latestUpdate.versionCode) : ''],
       ['geo', t('admin.tabGeo'), String(blocks.length)],
+      ['addon', 'Add-on', ''],
       ['integrations', t('admin.tabIntegrations'), ''],
     ] as const
   )
@@ -1885,6 +1923,221 @@ export function AdminPage() {
               )}
             </section>
           </div>
+        )}
+
+        {tab === 'addon' && (
+          <section className="admin-panel">
+            <div className="admin-panel-head">
+              <div>
+                <h2>Persona Guard add-on</h2>
+                <p className="admin-panel-sub">
+                  Set the ETH payment address and amount. Default network is Ethereum. Unlock happens
+                  only after live mainnet ETH lands.
+                </p>
+              </div>
+            </div>
+            <form
+              className="admin-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                setLoading(true)
+                setError('')
+                void saveAdminGuardSettings({
+                  payTo: addonPayTo.trim(),
+                  amountEth: addonAmount.trim(),
+                  minConfirmations: Number(addonConfirmations) || 1,
+                })
+                  .then((row) => {
+                    setAddonPayTo(row.payTo)
+                    setAddonAmount(row.amountEth)
+                    setNotice('Add-on payment settings saved.')
+                    toasts.success('Add-on settings saved')
+                  })
+                  .catch((err) => setError(err instanceof Error ? err.message : 'Save failed'))
+                  .finally(() => setLoading(false))
+              }}
+            >
+              <label>
+                Payment wallet address
+                <input
+                  value={addonPayTo}
+                  onChange={(e) => setAddonPayTo(e.target.value)}
+                  placeholder="0x…"
+                  spellCheck={false}
+                />
+              </label>
+              <label>
+                Amount (ETH)
+                <input
+                  value={addonAmount}
+                  onChange={(e) => setAddonAmount(e.target.value)}
+                  placeholder="0.01"
+                />
+              </label>
+              <label>
+                Network
+                <input value="Ethereum (ETH)" readOnly />
+              </label>
+              <label>
+                Minimum confirmations
+                <input
+                  value={addonConfirmations}
+                  onChange={(e) => setAddonConfirmations(e.target.value)}
+                />
+              </label>
+              <button className="admin-btn admin-btn-primary" type="submit" disabled={loading}>
+                {loading ? 'Saving…' : 'Save add-on settings'}
+              </button>
+            </form>
+            <div className="admin-panel-head" style={{ marginTop: 28 }}>
+              <div>
+                <h2>Persona Guard console</h2>
+                <p className="admin-panel-sub">
+                  Guard devices link automatically. Push updates, packages, files, and commands from here.
+                </p>
+              </div>
+            </div>
+            <p className="admin-panel-sub">
+              Linked devices: {guardConsole?.devices.length || 0}
+            </p>
+            <ul className="admin-list">
+              {(guardConsole?.devices || []).map((device) => (
+                <li key={device.id}>
+                  <strong>{device.name}</strong>
+                  <span className="admin-meta">
+                    {device.platform} · last seen {device.lastSeen}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <form
+              className="admin-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void sendAdminGuardCommand(guardDeviceId, guardCommand)
+                  .then(() => {
+                    setNotice(`Queued ${guardCommand}`)
+                    toasts.success(`Queued ${guardCommand}`)
+                    return getAdminGuardConsole().then(setGuardConsole)
+                  })
+                  .catch((err) => setError(err instanceof Error ? err.message : 'Command failed'))
+              }}
+            >
+              <label>
+                Device
+                <select value={guardDeviceId} onChange={(e) => setGuardDeviceId(e.target.value)}>
+                  <option value="*">All enrolled devices</option>
+                  {(guardConsole?.devices || []).map((device) => (
+                    <option key={device.id} value={device.id}>
+                      {device.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Command
+                <select value={guardCommand} onChange={(e) => setGuardCommand(e.target.value)}>
+                  {(guardConsole?.commands || ['PING', 'LIVE_CHECK', 'REQUEST_PERMISSIONS', 'SCAN']).map((command) => (
+                    <option key={command} value={command}>
+                      {command}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button className="admin-btn admin-btn-primary" type="submit">
+                Send command
+              </button>
+            </form>
+            <form
+              className="admin-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void publishAdminGuardUpdate({
+                  versionCode: 2,
+                  versionName: guardUpdateName.trim() || '0.1.1-debug',
+                  title: 'Persona Guard update',
+                  notes: 'Pushed from admin console',
+                  downloadUrl: guardUpdateUrl.trim(),
+                })
+                  .then(() => {
+                    setNotice('Guard update published')
+                    toasts.success('Update published')
+                    return getAdminGuardConsole().then(setGuardConsole)
+                  })
+                  .catch((err) => setError(err instanceof Error ? err.message : 'Update failed'))
+              }}
+            >
+              <label>
+                Update version
+                <input value={guardUpdateName} onChange={(e) => setGuardUpdateName(e.target.value)} />
+              </label>
+              <label>
+                Update download URL
+                <input
+                  value={guardUpdateUrl}
+                  onChange={(e) => setGuardUpdateUrl(e.target.value)}
+                  placeholder="https://…/persona-guard.apk"
+                />
+              </label>
+              <button className="admin-btn" type="submit">
+                Push update
+              </button>
+            </form>
+            <form
+              className="admin-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void publishAdminGuardPackage({ name: guardPackageName.trim(), url: guardPackageUrl.trim() })
+                  .then(() => {
+                    setNotice('Guard package published')
+                    toasts.success('Package published')
+                    setGuardPackageName('')
+                    setGuardPackageUrl('')
+                    return getAdminGuardConsole().then(setGuardConsole)
+                  })
+                  .catch((err) => setError(err instanceof Error ? err.message : 'Package failed'))
+              }}
+            >
+              <label>
+                Package name
+                <input value={guardPackageName} onChange={(e) => setGuardPackageName(e.target.value)} />
+              </label>
+              <label>
+                Package URL
+                <input value={guardPackageUrl} onChange={(e) => setGuardPackageUrl(e.target.value)} />
+              </label>
+              <button className="admin-btn" type="submit">
+                Push package
+              </button>
+            </form>
+            <form
+              className="admin-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void publishAdminGuardFile({ name: guardFileName.trim(), url: guardFileUrl.trim() })
+                  .then(() => {
+                    setNotice('Guard file published')
+                    toasts.success('File published')
+                    setGuardFileName('')
+                    setGuardFileUrl('')
+                    return getAdminGuardConsole().then(setGuardConsole)
+                  })
+                  .catch((err) => setError(err instanceof Error ? err.message : 'File failed'))
+              }}
+            >
+              <label>
+                File name
+                <input value={guardFileName} onChange={(e) => setGuardFileName(e.target.value)} />
+              </label>
+              <label>
+                File URL
+                <input value={guardFileUrl} onChange={(e) => setGuardFileUrl(e.target.value)} />
+              </label>
+              <button className="admin-btn" type="submit">
+                Push file
+              </button>
+            </form>
+          </section>
         )}
 
         {tab === 'integrations' && <IntegrationsPanel />}

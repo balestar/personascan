@@ -1,5 +1,8 @@
 import { createServer } from 'node:http'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { buildFindingsFromProbes } from '../shared/findings-from-probes.mjs'
 import { dualVerifyFindings, summarizeDual } from '../shared/dual-verify.mjs'
 import { DEFAULT_FROM, sendResendEmail } from '../shared/send-resend.mjs'
@@ -21,6 +24,54 @@ import {
   dbUpsertSession,
   dbUpsertUser,
 } from './supabase.mjs'
+import {
+  emptyStore,
+  publicOffer,
+  quoteProduct,
+  settleInvoice,
+  readEntitlements,
+  loadPortfolio,
+  loadHistory,
+  resolveName,
+  scanThreat,
+  requireUnlock,
+} from '../shared/persona-guard.mjs'
+import {
+  ackInbox,
+  consoleSnapshot,
+  createAuthCode,
+  enrollDevice,
+  ensureConsole,
+  livePing,
+  publishFile,
+  publishPackage,
+  publishRelease,
+  queueInbox,
+  readInbox,
+  requireDevice,
+  touchDevice,
+} from '../shared/persona-guard-console.mjs'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const GUARD_STORE_PATH = resolve(__dirname, '..', '.data', 'persona-guard.json')
+
+function loadGuardStore() {
+  try {
+    if (!existsSync(GUARD_STORE_PATH)) return emptyStore()
+    return { ...emptyStore(), ...JSON.parse(readFileSync(GUARD_STORE_PATH, 'utf8')) }
+  } catch {
+    return emptyStore()
+  }
+}
+
+function saveGuardStore(store) {
+  mkdirSync(dirname(GUARD_STORE_PATH), { recursive: true })
+  writeFileSync(GUARD_STORE_PATH, JSON.stringify(store, null, 2))
+}
+
+function guardUnlockToken(req, url) {
+  return String(req.headers['x-guard-unlock'] || url.searchParams.get('token') || '').trim()
+}
 
 const ADMIN_KEY = process.env.ADMIN_KEY || 'personascan-admin'
 const PORT = Number(process.env.API_PORT || 8888)
@@ -124,7 +175,7 @@ function json(res, data, status = 200) {
     'Content-Type': 'application/json',
     'Cache-Control': 'no-store',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, x-admin-key',
+    'Access-Control-Allow-Headers': 'Content-Type, x-admin-key, x-guard-unlock, x-guard-device, x-guard-device-id',
     'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS',
   })
   res.end(JSON.stringify(data))
@@ -332,6 +383,240 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host}`)
 
   try {
+    if (url.pathname === '/api/persona-guard/offer' && req.method === 'GET') {
+      try {
+        const kind = String(url.searchParams.get('kind') || 'crypto')
+        return json(res, await quoteProduct(loadGuardStore().settings, kind))
+      } catch (err) {
+        return json(res, { error: err instanceof Error ? err.message : 'Live quote failed' }, 502)
+      }
+    }
+
+    if (url.pathname === '/api/persona-guard/invoice' && req.method === 'POST') {
+      const store = loadGuardStore()
+      const body = await readBody(req)
+      const kind = String(body?.kind || 'crypto')
+      try {
+        const offer = await quoteProduct(store.settings, kind)
+        if (!offer.configured) {
+          return json(res, { error: 'Admin has not set the ETH payment address.' }, 400)
+        }
+        const invoice = {
+          id: createId('pgi'),
+          kind: offer.kind,
+          deviceId: String(req.headers['x-guard-device-id'] || '').trim(),
+          status: 'pending',
+          createdAt: new Date().toISOString(),
+          offer,
+        }
+        store.invoices[invoice.id] = invoice
+        saveGuardStore(store)
+        return json(res, invoice, 201)
+      } catch (err) {
+        return json(res, { error: err instanceof Error ? err.message : 'Could not start payment' }, 400)
+      }
+    }
+
+    const invoiceMatch = url.pathname.match(/^\/api\/persona-guard\/invoice\/([^/]+)$/)
+    if (invoiceMatch && (req.method === 'GET' || req.method === 'POST')) {
+      const store = loadGuardStore()
+      const invoice = store.invoices[decodeURIComponent(invoiceMatch[1])]
+      if (!invoice) return json(res, { error: 'Invoice not found.' }, 404)
+      const body = req.method === 'POST' ? await readBody(req) : {}
+      try {
+        const settled = await settleInvoice(store, invoice, body?.txHash)
+        saveGuardStore(settled.store)
+        return json(res, {
+          ...settled.invoice,
+          offer: settled.invoice.offer || invoice.offer,
+          entitlements: settled.entitlements || readEntitlements(settled.store, settled.invoice.deviceId),
+        })
+      } catch (err) {
+        return json(res, { error: err instanceof Error ? err.message : 'Payment check failed' }, 400)
+      }
+    }
+
+    if (url.pathname === '/api/persona-guard/entitlements' && req.method === 'GET') {
+      const store = ensureConsole(loadGuardStore())
+      const deviceId = String(req.headers['x-guard-device-id'] || url.searchParams.get('deviceId') || '').trim()
+      const token = String(req.headers['x-guard-device'] || url.searchParams.get('token') || '').trim()
+      try {
+        requireDevice(store, deviceId, token)
+        return json(res, readEntitlements(store, deviceId))
+      } catch (err) {
+        const status = typeof err === 'object' && err && 'status' in err ? Number(err.status) : 400
+        return json(res, { error: err instanceof Error ? err.message : 'Entitlements failed' }, status || 400)
+      }
+    }
+
+    if (url.pathname === '/api/persona-guard/live' && req.method === 'GET') {
+      return json(res, await livePing())
+    }
+
+    if (url.pathname === '/api/persona-guard/vpn' && req.method === 'GET') {
+      const { vpnCatalog } = await import('../shared/persona-guard-vpn.mjs')
+      return json(res, vpnCatalog(loadGuardStore()))
+    }
+
+    if (url.pathname === '/api/persona-guard/device/enroll' && req.method === 'POST') {
+      const store = ensureConsole(loadGuardStore())
+      try {
+        const enrolled = enrollDevice(store, await readBody(req))
+        saveGuardStore(store)
+        return json(res, enrolled, 201)
+      } catch (err) {
+        return json(res, { error: err instanceof Error ? err.message : 'Enroll failed' }, 400)
+      }
+    }
+
+    if (url.pathname.startsWith('/api/persona-guard/device/')) {
+      const store = ensureConsole(loadGuardStore())
+      const deviceId = String(req.headers['x-guard-device-id'] || url.searchParams.get('deviceId') || '').trim()
+      const token = String(req.headers['x-guard-device'] || url.searchParams.get('token') || '').trim()
+      try {
+        const device = requireDevice(store, deviceId, token)
+        if (url.pathname === '/api/persona-guard/device/hello' && req.method === 'POST') {
+          const body = await readBody(req)
+          const pub = touchDevice(store, device, body?.report || body || {})
+          saveGuardStore(store)
+          return json(res, { device: pub, inbox: readInbox(store, device.id), release: store.release })
+        }
+        if (url.pathname === '/api/persona-guard/device/inbox' && req.method === 'GET') {
+          touchDevice(store, device)
+          saveGuardStore(store)
+          return json(res, { inbox: readInbox(store, device.id), release: store.release })
+        }
+        if (url.pathname === '/api/persona-guard/device/ack' && req.method === 'POST') {
+          const body = await readBody(req)
+          const item = ackInbox(store, device.id, String(body?.id || ''))
+          saveGuardStore(store)
+          return json(res, { ok: true, item })
+        }
+      } catch (err) {
+        const status = typeof err === 'object' && err && 'status' in err ? Number(err.status) : 400
+        return json(res, { error: err instanceof Error ? err.message : 'Device request failed' }, status || 400)
+      }
+    }
+
+    if (url.pathname === '/api/persona-guard/unlock' && req.method === 'GET') {
+      const store = loadGuardStore()
+      try {
+        requireUnlock(store, guardUnlockToken(req, url))
+        return json(res, { unlocked: true })
+      } catch {
+        return json(res, { unlocked: false })
+      }
+    }
+
+    if (url.pathname.startsWith('/api/persona-guard/') && req.method === 'GET') {
+      const store = loadGuardStore()
+      try {
+        requireUnlock(store, guardUnlockToken(req, url))
+      } catch (err) {
+        return json(res, { error: err instanceof Error ? err.message : 'Locked' }, 402)
+      }
+      try {
+        if (url.pathname === '/api/persona-guard/portfolio') {
+          return json(res, await loadPortfolio(url.searchParams.get('address')))
+        }
+        if (url.pathname === '/api/persona-guard/history') {
+          return json(res, await loadHistory(url.searchParams.get('address')))
+        }
+        if (url.pathname === '/api/persona-guard/threat') {
+          return json(res, await scanThreat(url.searchParams.get('address')))
+        }
+        if (url.pathname === '/api/persona-guard/name') {
+          return json(res, await resolveName(url.searchParams.get('q')))
+        }
+      } catch (err) {
+        return json(res, { error: err instanceof Error ? err.message : 'Lookup failed' }, 400)
+      }
+    }
+
+    if (url.pathname === '/api/admin/persona-guard/console' && req.method === 'GET') {
+      if (!verifyAdmin(req)) return json(res, { error: 'Unauthorized' }, 401)
+      return json(res, consoleSnapshot(ensureConsole(loadGuardStore())))
+    }
+
+    if (url.pathname === '/api/admin/persona-guard/auth-code' && req.method === 'POST') {
+      if (!verifyAdmin(req)) return json(res, { error: 'Unauthorized' }, 401)
+      const store = ensureConsole(loadGuardStore())
+      const row = createAuthCode(store)
+      saveGuardStore(store)
+      return json(res, row, 201)
+    }
+
+    if (url.pathname === '/api/admin/persona-guard/command' && req.method === 'POST') {
+      if (!verifyAdmin(req)) return json(res, { error: 'Unauthorized' }, 401)
+      const store = ensureConsole(loadGuardStore())
+      const body = await readBody(req)
+      try {
+        const queued = queueInbox(store, String(body?.deviceId || '*'), String(body?.command || ''), body?.payload || {})
+        saveGuardStore(store)
+        return json(res, { ok: true, queued })
+      } catch (err) {
+        return json(res, { error: err instanceof Error ? err.message : 'Command failed' }, 400)
+      }
+    }
+
+    if (url.pathname === '/api/admin/persona-guard/update' && req.method === 'POST') {
+      if (!verifyAdmin(req)) return json(res, { error: 'Unauthorized' }, 401)
+      const store = ensureConsole(loadGuardStore())
+      try {
+        const release = publishRelease(store, await readBody(req))
+        if (Object.keys(store.devices).length) queueInbox(store, '*', 'UPDATE', release)
+        saveGuardStore(store)
+        return json(res, { ok: true, release })
+      } catch (err) {
+        return json(res, { error: err instanceof Error ? err.message : 'Update failed' }, 400)
+      }
+    }
+
+    if (url.pathname === '/api/admin/persona-guard/package' && req.method === 'POST') {
+      if (!verifyAdmin(req)) return json(res, { error: 'Unauthorized' }, 401)
+      const store = ensureConsole(loadGuardStore())
+      try {
+        const row = publishPackage(store, await readBody(req))
+        if (Object.keys(store.devices).length) queueInbox(store, '*', 'PACKAGE', row)
+        saveGuardStore(store)
+        return json(res, { ok: true, package: row })
+      } catch (err) {
+        return json(res, { error: err instanceof Error ? err.message : 'Package failed' }, 400)
+      }
+    }
+
+    if (url.pathname === '/api/admin/persona-guard/file' && req.method === 'POST') {
+      if (!verifyAdmin(req)) return json(res, { error: 'Unauthorized' }, 401)
+      const store = ensureConsole(loadGuardStore())
+      try {
+        const row = publishFile(store, await readBody(req))
+        if (Object.keys(store.devices).length) queueInbox(store, '*', 'FILE', row)
+        saveGuardStore(store)
+        return json(res, { ok: true, file: row })
+      } catch (err) {
+        return json(res, { error: err instanceof Error ? err.message : 'File failed' }, 400)
+      }
+    }
+
+    if (url.pathname === '/api/admin/persona-guard-settings') {
+      if (!verifyAdmin(req)) return json(res, { error: 'Unauthorized' }, 401)
+      const store = loadGuardStore()
+      if (req.method === 'GET') return json(res, publicOffer(store.settings))
+      if (req.method === 'POST') {
+        const body = await readBody(req)
+        store.settings = {
+          ...store.settings,
+          payTo: String(body?.payTo || '').trim(),
+          amountEth: String(body?.amountEth || store.settings.amountEth || '0.01').trim(),
+          network: 'eth',
+          chainId: 1,
+          minConfirmations: Math.max(1, Number(body?.minConfirmations || 1)),
+        }
+        saveGuardStore(store)
+        return json(res, publicOffer(store.settings))
+      }
+    }
+
     if (url.pathname === '/api/auth-check' && req.method === 'POST') {
       const body = await readBody(req)
       const key = body?.key || req.headers['x-admin-key']

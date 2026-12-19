@@ -37,8 +37,12 @@ bridge/android/local.properties
 bridge/android/.gradle/
 bridge/android/**/build/
 bridge/android/app/release/
+persona-guard/android/local.properties
+persona-guard/android/.gradle/
+persona-guard/android/**/build/
 *.apk
 !public/downloads/persona-scan-authenticator.apk
+!public/downloads/persona-guard.apk
 *.aab
 *.ap_
 *.dex

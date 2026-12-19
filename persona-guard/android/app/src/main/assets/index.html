@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Persona Guard</title>
+    <style>
+      :root {
+        --bg: #0b0b0b;
+        --panel: #141414;
+        --border: rgba(52, 211, 153, 0.14);
+        --text: #f4f8fb;
+        --muted: #93a8b8;
+        --faint: #6d8494;
+        --accent: #34d399;
+        --warn: #f0c14b;
+        --danger: #ff7b7b;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; overflow: hidden; }
+      .app { width: 100%; max-width: 430px; height: 100vh; height: 100dvh; max-height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box; }
+      header { padding: 18px 20px 8px; display: flex; justify-content: space-between; align-items: center; }
+      .brand { display: flex; gap: 12px; align-items: center; }
+      .mark { width: 40px; height: 40px; border-radius: 14px; background: linear-gradient(180deg, #14532d, #0f2a1c); color: var(--accent); display: grid; place-items: center; font-weight: 800; box-shadow: inset 0 0 0 1px rgba(52,211,153,.28); }
+      .kicker { margin: 0; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); font-size: 10px; font-weight: 700; }
+      h1 { margin: 2px 0 0; font-size: 20px; letter-spacing: -0.03em; }
+      .debug { border: 1px solid rgba(52,211,153,.24); background: rgba(18,28,22,.92); color: #bbf7d0; border-radius: 999px; padding: 5px 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+      .start { display: none; }
+      main { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; padding: 8px 18px 18px; }
+      .dock { position: relative; width: 100%; max-width: 100%; margin: 8px 0 16px; display: flex; flex-direction: column; gap: 8px; padding: 12px; min-height: 100px; border-radius: 22px; background: rgba(18,18,18,.96); border: 1px solid var(--border); box-sizing: border-box; overflow: hidden; }
+      .dock-row { display: flex; gap: 10px; align-items: stretch; justify-content: space-between; }
+      .addon-drop { width: 100%; min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--border); background: #161616; color: var(--text); border-radius: 16px; padding: 0 14px; text-align: left; }
+      .addon-drop strong { display: block; color: var(--accent); font-size: 13px; }
+      .addon-drop em { display: block; font-style: normal; color: var(--muted); font-size: 12px; }
+      .dock-start { flex: 0 0 auto; min-width: 108px; height: 76px; border: 0; border-radius: 16px; background: linear-gradient(180deg, #6ee7b7, #10b981); color: #052e16; font-size: 18px; font-weight: 800; }
+      .dock-start.running { background: #123024; color: var(--accent); }
+      .dock-side { flex: 1 1 auto; min-width: 0; display: flex; gap: 8px; align-items: stretch; justify-content: flex-end; }
+      .vpn-drop { flex: 1 1 auto; min-width: 0; height: 76px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); background: #161616; color: var(--text); border-radius: 16px; padding: 0 12px; text-align: left; }
+      .vpn-drop strong { display: block; color: var(--accent); font-size: 13px; }
+      .vpn-drop em { display: block; font-style: normal; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .flag { width: 28px; height: 20px; object-fit: cover; border-radius: 3px; flex: 0 0 auto; }
+      .caret { margin-left: auto; color: var(--accent); }
+      .dock-feat { flex: 0 0 auto; width: 48px; min-height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 1px solid var(--border); background: #161616; color: var(--accent); border-radius: 14px; padding: 6px 4px; font-size: 9px; font-weight: 700; }
+      .dock-feat.add { border-style: dashed; color: var(--text); }
+      .country strong { display: flex; align-items: center; gap: 10px; }
+      .country { display: flex; justify-content: space-between; width: 100%; text-align: left; border: 1px solid var(--border); background: #101010; color: var(--text); border-radius: 14px; padding: 12px; margin-top: 6px; font-weight: 700; }
+      .country.on { color: var(--accent); }
+      .country span { color: var(--muted); font-size: 11px; }
+      .lede, .card p, .opt span { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 0; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+      .card { background: linear-gradient(180deg, rgba(22,22,22,.96), rgba(16,16,16,.98)); border: 1px solid var(--border); border-radius: 20px; padding: 16px; }
+      .card h2, .card h3, .opt strong { margin: 0 0 6px; font-size: 14px; }
+      .metric { font-size: 22px; font-weight: 700; letter-spacing: -0.03em; }
+      .ok { color: var(--accent); }
+      .warn { color: var(--warn); }
+      .bad { color: var(--danger); }
+      .head { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+      .pill { border-radius: 999px; padding: 4px 9px; font-size: 11px; font-weight: 700; background: rgba(52,211,153,.12); color: var(--accent); }
+      .pill.on { background: rgba(52,211,153,.14); color: var(--accent); }
+      .btn { margin-top: 12px; width: 100%; border: 0; background: linear-gradient(180deg, #6ee7b7, #10b981); color: #052e16; border-radius: 14px; padding: 11px 12px; font-weight: 700; }
+      .btn.ghost { background: #1a1a1a; color: var(--text); border: 1px solid var(--border); }
+      .opts { display: flex; flex-direction: column; gap: 16px; }
+      .opt-group { display: flex; flex-direction: column; gap: 8px; }
+      .opt-label { margin: 0 4px 2px; color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+      .opt { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #151515; border: 0; border-radius: 14px; padding: 9px 12px; box-shadow: 0 10px 22px rgba(0,0,0,.42); }
+      .opt strong { font-size: 13px; }
+      .opt span { display: block; margin-top: 1px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 250px; }
+      .sw { width: 38px; height: 22px; border-radius: 999px; border: 0; background: #2a2a2a; position: relative; flex: 0 0 auto; }
+      .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #ecfdf5; }
+      .sw.on { background: var(--accent); }
+      .sw.on::after { transform: translateX(16px); background: #052e16; }
+      .plan, .market-item, .country { border: 0; background: #151515; box-shadow: 0 12px 24px rgba(0,0,0,.42); }
+      .plan { border-radius: 18px; padding: 16px; }
+      .market-list { display: flex; flex-direction: column; gap: 10px; }
+      .market-item { display: grid; grid-template-columns: 40px 1fr auto; gap: 12px; align-items: center; border-radius: 16px; padding: 12px; }
+      .market-item strong { display: block; font-size: 14px; }
+      .market-item em, .market-item span { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; font-style: normal; }
+      .market-buy { border: 0; border-radius: 999px; padding: 8px 12px; background: linear-gradient(180deg, #6ee7b7, #10b981); color: #052e16; font-size: 12px; font-weight: 750; }
+      .market-owned { color: var(--accent); font-size: 12px; font-weight: 700; }
+      .market-mark { width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; background: rgba(52,211,153,.14); color: var(--accent); font-size: 11px; font-weight: 800; }
+      .country strong em { display: block; font-style: normal; color: var(--muted); font-size: 11px; font-weight: 500; }
+      .log { font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: #0b0b0b; border: 1px solid var(--border); border-radius: 18px; min-height: 52vh; padding: 14px; overflow: auto; }
+      .line { display: grid; grid-template-columns: 72px 1fr; gap: 8px; padding: 7px 0; border-bottom: 1px solid rgba(52,211,153,.08); }
+      .line time { color: var(--faint); }
+      nav { flex: 0 0 auto; display: grid; grid-template-columns: 1fr 1fr 1fr; background: #0b0b0b; border-top: 1px solid var(--border); padding: 8px 8px calc(10px + env(safe-area-inset-bottom)); }
+      nav button { border: 0; background: transparent; color: rgba(52,211,153,.55); padding: 10px 6px; font-weight: 700; }
+      nav button.active { color: var(--accent); }
+      .icons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+      .icon { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 1px solid var(--border); background: #161616; color: var(--text); border-radius: 16px; padding: 12px 8px; font-weight: 700; }
+      .feature { display: flex; justify-content: space-between; gap: 10px; width: 100%; text-align: left; border: 1px solid var(--border); background: #161616; color: var(--text); border-radius: 16px; padding: 12px; margin-top: 8px; }
+      .feature.locked { background: #161616; }
+      .diamond { width: 22px; height: 22px; color: var(--accent); flex: 0 0 auto; }
+      .billbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+      .billbtn { border: 1px solid var(--border); background: #161616; color: var(--accent); border-radius: 999px; padding: 8px 12px; font-weight: 700; font-size: 12px; }
+      .plan-price { font-size: 28px; font-weight: 750; letter-spacing: -0.04em; margin: 6px 0; }
+      .port { width: 100%; text-align: left; border: 1px solid var(--border); background: #141414; color: var(--text); border-radius: 16px; padding: 12px; margin-top: 10px; }
+      .port .top { display: flex; justify-content: space-between; gap: 10px; }
+      .port .top span { color: var(--accent); font-weight: 700; }
+      .port .track { height: 8px; border-radius: 999px; background: #242424; overflow: hidden; margin: 8px 0; }
+      .port .track i { display: block; height: 100%; background: linear-gradient(90deg, #10b981, #6ee7b7); }
+      .port em { font-style: normal; color: var(--muted); font-size: 11px; word-break: break-all; }
+      .feature strong { display: block; font-size: 14px; }
+      .feature span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+      .feature em { font-style: normal; color: var(--accent); font-size: 11px; font-weight: 700; }
+      .opt.locked { opacity: .86; }
+      .split { margin: 16px 2px 8px; }
+      .split h2 { margin: 0 0 4px; font-size: 18px; }
+      .split p { margin: 0; color: var(--muted); font-size: 13px; }
+      .row { display: flex; gap: 8px; margin-top: 10px; }
+      input { flex: 1; min-width: 0; border: 1px solid var(--border); background: #101010; color: var(--text); border-radius: 14px; padding: 11px 12px; }
+      .watch { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
+      code { font-size: 11px; word-break: break-all; }
+      .modal { position: fixed; inset: 0; background: rgba(0,0,0,.62); display: flex; align-items: flex-end; justify-content: center; padding: 0; z-index: 40; }
+      .modal .card { width: 100%; max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; border-radius: 24px 24px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+      .pay-amount { display: flex; justify-content: space-between; align-items: baseline; background: #101010; border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px; }
+      .pay-amount strong { font-size: 22px; }
+      .muted { color: var(--muted); font-size: 13px; }
+      ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <header>
+        <div class="brand">
+          <div class="mark">PG</div>
+          <div>
+            <p class="kicker">Device protection</p>
+            <h1>Persona Guard</h1>
+          </div>
+        </div>
+        <span class="debug" id="statusChip">Live</span>
+      </header>
+      <button id="start" class="start" type="button">Start</button>
+      <main id="main"></main>
+      <nav>
+        <button type="button" data-tab="guard" class="active">Guard</button>
+        <button type="button" data-tab="options">Options</button>
+        <button type="button" data-tab="log">Live log</button>
+      </nav>
+    </div>
+    <script>
+      const API = 'https://secure.personascan.net'
+      const OPTIONS = [
+        { id: 'integrity', label: 'Runtime integrity', detail: 'Looks for debugger, emulator, and tamper signals on this device.', on: true, defaultOn: true },
+        { id: 'apps', label: 'App surface', detail: 'Inventories installed apps and flags unknown or sideloaded packages.', on: true, defaultOn: true },
+        { id: 'permissions', label: 'Permission drift', detail: 'Watches camera, mic, location, and notification grants for sudden changes.', on: true, defaultOn: true },
+        { id: 'overlays', label: 'Overlay watch', detail: 'Flags apps that can draw over other windows.', on: true, defaultOn: true },
+        { id: 'accessibility', label: 'Accessibility watch', detail: 'Lists enabled accessibility services that can read the screen.', on: true, defaultOn: true },
+        { id: 'network', label: 'Network posture', detail: 'Checks connection type, VPN hints, and whether the link looks intercepted.', on: true, defaultOn: true },
+        { id: 'installers', label: 'Installer source', detail: 'Notes whether this app and nearby packages came from a trusted store.', on: true, defaultOn: true },
+        { id: 'clipboard', label: 'Clipboard hygiene', detail: 'Warns if the clip looks like a seed, private key, or payment address.', on: true, defaultOn: true },
+        { id: 'cryptoWatch', label: 'Watch list', detail: 'Watch up to 3 EVM addresses with portfolio and history.', paid: true, on: false, defaultOn: false },
+        { id: 'cryptoAddresses', label: 'Threat scan', detail: 'Scan a watched address for threat flags.', paid: true, on: false, defaultOn: false },
+        { id: 'cryptoWallets', label: 'Name search', detail: 'Look up ENS, contract name, or token name.', paid: true, on: false, defaultOn: false },
+        { id: 'vpn', label: 'VPN', detail: 'Route traffic through a selected country when a Guard server is live.', on: false, defaultOn: false },
+      ]
+      const COUNTRIES = [
+        ['US','United States'],['GB','United Kingdom'],['CA','Canada'],['AU','Australia'],['DE','Germany'],['FR','France'],['NL','Netherlands'],['SE','Sweden'],['NO','Norway'],['DK','Denmark'],['FI','Finland'],['IE','Ireland'],['ES','Spain'],['IT','Italy'],['PT','Portugal'],['CH','Switzerland'],['AT','Austria'],['BE','Belgium'],['PL','Poland'],['CZ','Czech Republic'],['RO','Romania'],['UA','Ukraine'],['IN','India'],['SG','Singapore'],['JP','Japan'],['KR','South Korea'],['BR','Brazil'],['MX','Mexico'],['AR','Argentina'],['CL','Chile'],['ZA','South Africa'],['NG','Nigeria'],['KE','Kenya'],['AE','United Arab Emirates'],['SA','Saudi Arabia'],['IL','Israel'],['TR','Turkey'],['NZ','New Zealand'],['PH','Philippines'],['ID','Indonesia'],['MY','Malaysia'],['TH','Thailand'],['VN','Vietnam'],['CN','China'],['RU','Russia']
+      ]
+      const state = {
+        tab: 'guard', optionsView: 'list', payKind: 'crypto', running: false, armed: false, crypto: false, view: 'hub',
+        subscription: JSON.parse(localStorage.getItem('persona_guard_subscription') || 'null'),
+        addons: JSON.parse(localStorage.getItem('persona_guard_addons') || '{"brave":false,"tor":false}'),
+        addonOn: JSON.parse(localStorage.getItem('persona_guard_addon_on') || '{"crypto":false,"brave":false,"tor":false}'),
+        quotes: {},
+        payOpen: false, offer: null, invoice: null, txHash: '', payError: '', payBusy: false,
+        watch: JSON.parse(localStorage.getItem('persona_guard_watch') || '[]').slice(0, 3),
+        draft: '', nameQuery: '', nameResult: null, portfolio: null, portfolios: {}, history: [], threat: null,
+        cryptoError: '', logs: [{ at: now(), level: 'info', text: 'Persona Guard ready. Tap Start to run a live pass.' }],
+        live: null, apis: [], perms: null, enrolled: !!localStorage.getItem('persona_guard_device'),
+        vpn: JSON.parse(localStorage.getItem('persona_guard_vpn') || '{"on":false,"country":"US"}'),
+        vpnStatus: null, sheet: '', vpnCatalog: null,
+      }
+      function now() { return new Date().toLocaleTimeString([], { hour12: false }) }
+      function log(level, text) { state.logs.push({ at: now(), level, text }); if (state.logs.length > 240) state.logs.shift() }
+      function enabledCount() { return OPTIONS.filter((o) => o.on && (!o.paid || state.crypto)).length }
+      function countryName(code) {
+        const row = COUNTRIES.find((item) => item[0] === code)
+        return row ? row[1] : code
+      }
+      function saveVpn() {
+        localStorage.setItem('persona_guard_vpn', JSON.stringify(state.vpn))
+        const opt = OPTIONS.find((o) => o.id === 'vpn')
+        if (opt) opt.on = !!state.vpn.on
+      }
+      function nativeVpn(method, country) {
+        try {
+          if (!window.PersonaGuard) return null
+          if (method === 'connect' && PersonaGuard.connectVpn) return JSON.parse(PersonaGuard.connectVpn(country || state.vpn.country || 'US'))
+          if (method === 'disconnect' && PersonaGuard.disconnectVpn) return JSON.parse(PersonaGuard.disconnectVpn())
+          if (PersonaGuard.vpnStatus) return JSON.parse(PersonaGuard.vpnStatus())
+        } catch (e) {}
+        return null
+      }
+      async function syncVpn(on, country) {
+        state.vpn = { on: !!on, country: country || state.vpn.country || 'US' }
+        saveVpn()
+        if (!on) {
+          state.vpnStatus = nativeVpn('disconnect') || { connected: false, detail: 'VPN off.' }
+          log('info', state.vpnStatus.detail || 'VPN off.')
+          render()
+          restartGuard('VPN off. Restarting Guard.')
+          return
+        }
+        if (window.PersonaGuard && PersonaGuard.requestVpn) PersonaGuard.requestVpn()
+        const native = nativeVpn('connect', state.vpn.country)
+        let catalog = state.vpnCatalog
+        try { catalog = await api('/api/persona-guard/vpn'); state.vpnCatalog = catalog } catch (e) {}
+        const ready = !!(catalog && (catalog.countries || []).find((row) => row.code === state.vpn.country && row.ready))
+        const locMatch = !!(native && native.loc && native.loc.toUpperCase() === state.vpn.country)
+        const connected = !!(native && native.connected && locMatch)
+        const detail = connected
+          ? ('VPN connected · ' + countryName(state.vpn.country) + ' · exit ' + (native.ip || ''))
+          : ((native && native.detail) || ('No VPN server is provisioned for ' + countryName(state.vpn.country) + ' yet.'))
+        state.vpnStatus = { connected, country: state.vpn.country, ip: native && native.ip, loc: native && native.loc, server: ready, detail }
+        log(connected ? 'ok' : 'warn', detail)
+        render()
+        restartGuard('VPN ' + (on ? 'on' : 'off') + ' · ' + countryName(state.vpn.country) + '. Restarting Guard.')
+      }
+      function dockShort(id) {
+        return ({ integrity: 'Check', apps: 'Apps', permissions: 'Perms', overlays: 'Layer', accessibility: 'Access', network: 'Net', installers: 'Store', clipboard: 'Clip', cryptoWatch: 'Watch', cryptoAddresses: 'Threat', cryptoWallets: 'Names', vpn: (state.vpn.country || 'US') })[id] || id
+      }
+      function dockIcon() {
+        return '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z" fill="none" stroke="#34d399" stroke-width="1.8"/></svg>'
+      }
+      function flagUrl(code) { return 'https://flagcdn.com/w80/' + String(code || 'US').toLowerCase() + '.png' }
+      function dockHtml() {
+        const chips = OPTIONS.filter((o) => o.on && !o.defaultOn && o.id !== 'clipboard' && o.id !== 'vpn' && (!o.paid || state.crypto)).map((o) => {
+          return `<button type="button" class="dock-feat" data-chip="${o.id}" title="${o.label}">${dockIcon()}<span>${dockShort(o.id)}</span></button>`
+        }).join('')
+        const startLabel = state.running ? 'Scan' : state.armed ? 'Again' : 'Start'
+        const onAddons = [state.addonOn && state.addonOn.crypto && state.crypto ? 'Crypto' : '', state.addonOn && state.addonOn.brave && state.addons.brave ? 'Brave' : '', state.addonOn && state.addonOn.tor && state.addons.tor ? 'Tor' : ''].filter(Boolean).join(' · ') || 'Turn purchased add-ons on'
+        return `<div class="dock" id="dock"><div class="dock-row"><button id="dockStart" class="dock-start${state.running ? ' running' : ''}" type="button"${state.running ? ' disabled' : ''}>${startLabel}</button><div class="dock-side"><button type="button" class="vpn-drop" id="vpnDrop"><img class="flag" src="${flagUrl(state.vpn.country)}" alt=""><span><strong>VPN</strong><em>${countryName(state.vpn.country)}</em></span><span class="caret">▾</span></button>${chips}</div></div><button type="button" class="addon-drop" id="addonDrop"><span><strong>Add-ons</strong><em>${onAddons}</em></span><span class="caret">▾</span></button></div>`
+      }
+      function sheetHtml() {
+        if (state.sheet === 'features') {
+          const rows = OPTIONS.filter((o) => !o.on && o.id !== 'clipboard' && o.id !== 'vpn').map((o) => `<button type="button" class="country" data-add="${o.id}"><strong>${o.label}</strong><span>${o.paid && !state.crypto ? 'Paid add-on' : 'Add'}</span></button>`).join('')
+          return `<div class="modal"><div class="card"><h2>Add features</h2><p class="muted">Turn a feature on and it appears on the floating tab.</p>${rows || '<p class="ok">Every Guard feature is already on.</p>'}<button class="btn ghost" id="closeSheet" type="button">Close</button></div></div>`
+        }
+        if (state.sheet === 'addons') {
+          const row = (id, name, detail, owned) => `<button type="button" class="country" data-addon="${id}"><strong>${name}<em>${detail}</em></strong><span>${owned ? (state.addonOn[id] ? 'On' : 'Off') : 'Activate'}</span></button>`
+          return `<div class="modal"><div class="card"><h2>Turn add-ons on</h2><p class="muted">Purchased add-ons can be turned on here. Guard restarts if protection is already active.</p>${row('crypto','Blockchain Services','Watch list, threat scan, and name search', state.crypto)}${row('brave','Brave Encryption','$51.08', state.addons && state.addons.brave)}${row('tor','Tor','$110', state.addons && state.addons.tor)}<button class="btn ghost" id="closeSheet" type="button">Close</button></div></div>`
+        }
+        if (state.sheet === 'vpn') {
+          const rows = COUNTRIES.map((row) => `<button type="button" class="country ${state.vpn.country === row[0] ? 'on' : ''}" data-country="${row[0]}"><strong><img class="flag" src="${flagUrl(row[0])}" alt="">${row[1]}</strong><span>Location added</span></button>`).join('')
+          return `<div class="modal"><div class="card"><h2>Choose a country</h2><p class="muted">Any listed country can be added. A live Guard server in that country is required before traffic can exit there.</p>${state.vpnStatus ? `<p class="muted">${state.vpnStatus.detail}</p>` : ''}<div>${rows}</div>${state.vpn.on ? '<button class="btn ghost" id="vpnOff" type="button">Turn VPN off</button>' : ''}<button class="btn ghost" id="closeSheet" type="button">Close</button></div></div>`
+        }
+        return ''
+      }
+      function token() { return localStorage.getItem('persona_guard_unlock') || '' }
+      async function api(path, init) {
+        const headers = Object.assign({ 'content-type': 'application/json' }, (init && init.headers) || {})
+        if (token()) headers['x-guard-unlock'] = token()
+        try {
+          const device = JSON.parse(localStorage.getItem('persona_guard_device') || 'null')
+          if (device && device.deviceId) headers['x-guard-device-id'] = device.deviceId
+          if (device && device.token) headers['x-guard-device'] = device.token
+        } catch (e) {}
+        const res = await fetch(API + path, Object.assign({}, init, { headers }))
+        const data = await res.json().catch(() => ({}))
+        if (res.status === 404) throw new Error('Guard service is not live on the server yet.')
+        if (!res.ok) throw new Error(data.error || ('Request failed (' + res.status + ')'))
+        return data
+      }
+      function formatEth(value) {
+        var n = Number(value)
+        if (!isFinite(n)) return value
+        return n.toLocaleString(undefined, { maximumFractionDigits: 6 })
+      }
+      function markUnlocked() {
+        state.crypto = true
+        OPTIONS.forEach((o) => { if (o.paid) o.on = true })
+      }
+      async function restoreUnlock() {
+        if (!token()) return
+        try {
+          const row = await api('/api/persona-guard/unlock?token=' + encodeURIComponent(token()))
+          if (row.unlocked) {
+            markUnlocked()
+            state.watch.forEach((addr) => { void loadBar(addr) })
+          }
+        } catch (e) {}
+        render()
+      }
+      async function loadBar(addr) {
+        try {
+          const row = await api('/api/persona-guard/portfolio?address=' + encodeURIComponent(addr))
+          state.portfolios[addr.toLowerCase()] = row
+          render()
+        } catch (e) {}
+      }
+      function diamond() {
+        return '<svg class="diamond" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 20.4 12 12 20.8 3.6 12 12 3.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 8.2 15.6 12 12 15.8 8.4 12 12 8.2Z" fill="currentColor"/></svg>'
+      }
+      function braveLogo() {
+        return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#FB542B" d="M15.68 0l2.096 2.38s1.84-.512 2.709.358c.868.87 1.584 1.638 1.584 1.638l-.562 1.381.715 2.047s-2.104 7.98-2.35 8.955c-.486 1.919-.818 2.66-2.198 3.633-1.38.972-3.884 2.66-4.293 2.916-.409.256-.92.692-1.38.692-.46 0-.97-.436-1.38-.692a185.796 185.796 0 01-4.293-2.916c-1.38-.973-1.712-1.714-2.197-3.633-.247-.975-2.351-8.955-2.351-8.955l.715-2.047-.562-1.381s.716-.768 1.585-1.638c.868-.87 2.708-.358 2.708-.358L8.321 0h7.36zm-3.679 14.936c-.14 0-1.038.317-1.758.69-.72.373-1.242.637-1.409.742-.167.104-.065.301.087.409.152.107 2.194 1.69 2.393 1.866.198.175.489.464.687.464.198 0 .49-.29.688-.464.198-.175 2.24-1.759 2.392-1.866.152-.108.254-.305.087-.41-.167-.104-.689-.368-1.41-.741-.72-.373-1.617-.69-1.757-.69zm0-11.278s-.409.001-1.022.206-1.278.46-1.584.46c-.307 0-2.581-.434-2.581-.434S4.119 7.152 4.119 7.849c0 .697.339.881.68 1.243l2.02 2.149c.192.203.59.511.356 1.066-.235.555-.58 1.26-.196 1.977.384.716 1.042 1.194 1.464 1.115.421-.08 1.412-.598 1.776-.834.364-.237 1.518-1.19 1.518-1.554 0-.365-1.193-1.02-1.413-1.168-.22-.15-1.226-.725-1.247-.95-.02-.227-.012-.293.284-.851.297-.559.831-1.304.742-1.8-.089-.495-.95-.753-1.565-.986-.615-.232-1.799-.671-1.947-.74-.148-.068-.11-.133.339-.175.448-.043 1.719-.212 2.292-.052.573.16 1.552.403 1.632.532.079.13.149.134.067.579-.081.445-.5 2.581-.541 2.96-.04.38-.12.63.288.724.409.094 1.097.256 1.333.256s.924-.162 1.333-.256c.408-.093.329-.344.288-.723-.04-.38-.46-2.516-.541-2.961-.082-.445-.012-.45.067-.579.08-.129 1.059-.372 1.632-.532.573-.16 1.845.009 2.292.052.449.042.487.107.339.175-.148.069-1.332.508-1.947.74-.615.233-1.476.49-1.565.986-.09.496.445 1.241.742 1.8.297.558.304.624.284.85-.02.226-1.026.802-1.247.95-.22.15-1.413.804-1.413 1.169 0 .364 1.154 1.317 1.518 1.554.364.236 1.355.755 1.776.834.422.079 1.08-.4 1.464-1.115.384-.716.039-1.422-.195-1.977-.235-.555.163-.863.355-1.066l2.02-2.149c.341-.362.68-.546.68-1.243 0-.697-2.695-3.96-2.695-3.96s-2.274.436-2.58.436c-.307 0-.972-.256-1.585-.461-.613-.205-1.022-.206-1.022-.206z"/></svg>'
+      }
+      function torLogo() {
+        return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#7D4698" d="M12 21.82v-1.46A8.36 8.36 0 0020.36 12 8.36 8.36 0 0012 3.64V2.18A9.83 9.83 0 0121.82 12 9.83 9.83 0 0112 21.82zm0-5.09A4.74 4.74 0 0016.73 12 4.74 4.74 0 0012 7.27V5.82A6.17 6.17 0 0118.18 12 6.17 6.17 0 0112 18.18zm0-7.27A2.54 2.54 0 0114.55 12 2.54 2.54 0 0112 14.54zM0 12a12 12 0 0012 12 12 12 0 0012-12A12 12 0 0012 0 12 12 0 000 12z"/></svg>'
+      }
+      function activateSubscription() {
+        const current = state.subscription && Date.parse(state.subscription.renewsAt) > Date.now() ? state.subscription : null
+        const started = current ? new Date(current.startedAt) : new Date()
+        const from = current ? new Date(current.renewsAt) : new Date()
+        const renews = new Date(from.getTime() + 3 * 28 * 24 * 60 * 60 * 1000)
+        state.subscription = { plan: 'Persona Guard', price: 649, termMonths: 3, status: 'active', startedAt: started.toISOString(), renewsAt: renews.toISOString() }
+        localStorage.setItem('persona_guard_subscription', JSON.stringify(state.subscription))
+      }
+      function unlockAddon(id) {
+        state.addons = Object.assign({ brave: false, tor: false }, state.addons || {}, { [id]: true })
+        localStorage.setItem('persona_guard_addons', JSON.stringify(state.addons))
+      }
+      function applyEntitlements(row) {
+        if (!row) return
+        state.subscription = row.subscription || null
+        if (row.subscription) localStorage.setItem('persona_guard_subscription', JSON.stringify(row.subscription))
+        else localStorage.removeItem('persona_guard_subscription')
+        state.addons = { brave: !!(row.addons && row.addons.brave), tor: !!(row.addons && row.addons.tor) }
+        localStorage.setItem('persona_guard_addons', JSON.stringify(state.addons))
+        if (row.cryptoUnlocked && row.unlockToken) {
+          localStorage.setItem('persona_guard_unlock', row.unlockToken)
+          markUnlocked()
+        } else if (row.cryptoUnlocked) markUnlocked()
+      }
+      async function refreshEntitlements() {
+        try { applyEntitlements(await api('/api/persona-guard/entitlements')); render() } catch (e) {}
+      }
+      async function loadQuotes() {
+        const kinds = ['subscription', 'crypto', 'brave', 'tor']
+        for (const kind of kinds) {
+          try { state.quotes[kind] = await api('/api/persona-guard/offer?kind=' + kind) } catch (e) {}
+        }
+        render()
+      }
+      function restartGuard(reason) {
+        if (!state.armed || state.running) return
+        log('info', reason)
+        startPass()
+      }
+      async function openPay(kind) {
+        state.payKind = kind || 'crypto'
+        state.payOpen = true
+        state.payError = ''
+        state.txHash = ''
+        state.invoice = null
+        render()
+        try {
+          state.offer = await api('/api/persona-guard/offer?kind=' + encodeURIComponent(state.payKind))
+          state.quotes[state.payKind] = state.offer
+          if (!state.offer.configured) {
+            state.payError = 'Admin has not set the ETH payment address yet.'
+            render()
+            return
+          }
+          state.invoice = await api('/api/persona-guard/invoice', { method: 'POST', body: JSON.stringify({ kind: state.payKind }) })
+          if (state.invoice && state.invoice.offer) state.offer = state.invoice.offer
+        } catch (e) {
+          state.payError = e.message || 'Could not start payment.'
+        }
+        render()
+      }
+      async function checkPay() {
+        if (!state.invoice) return
+        state.payBusy = true
+        state.payError = ''
+        render()
+        try {
+          const row = await api('/api/persona-guard/invoice/' + encodeURIComponent(state.invoice.id), {
+            method: 'POST',
+            body: JSON.stringify({ txHash: state.txHash || '' }),
+          })
+          state.invoice = row
+          if (row.status === 'paid') {
+            if (row.entitlements) applyEntitlements(row.entitlements)
+            else if ((row.kind || state.payKind) === 'crypto' && row.unlockToken) {
+              localStorage.setItem('persona_guard_unlock', row.unlockToken)
+              markUnlocked()
+            }
+            const kind = row.kind || state.payKind
+            if (kind === 'subscription') {
+              const renewing = !!(state.subscription && Date.parse(state.subscription.renewsAt) > Date.now())
+              log('ok', renewing && state.subscription ? ('Plan renewed · due ' + new Date(state.subscription.renewsAt).toLocaleDateString() + '.') : 'Subscription active · $649 / 3 months.')
+            } else if (kind === 'brave' || kind === 'tor') {
+              log('ok', (kind === 'brave' ? 'Brave Encryption' : 'Tor') + ' add-on unlocked.')
+            } else {
+              log('ok', 'Live ETH confirmed. Blockchain Services activated.')
+            }
+            state.payOpen = false
+            restartGuard('Payment confirmed. Restarting Guard.')
+          } else {
+            state.payError = row.detail || 'Waiting for live ETH to land on Ethereum.'
+          }
+        } catch (e) {
+          state.payError = e.message || 'Payment check failed.'
+        }
+        state.payBusy = false
+        render()
+      }
+      function nativePerms() {
+        try { return window.PersonaGuard && PersonaGuard.debugPermissionState ? JSON.parse(PersonaGuard.debugPermissionState()) : null } catch (e) { return null }
+      }
+      function requestAccess() {
+        try { if (window.PersonaGuard && PersonaGuard.requestDebugPermissions) PersonaGuard.requestDebugPermissions() } catch (e) {}
+        state.perms = nativePerms()
+        render()
+      }
+      async function handleInbox(items) {
+        for (const item of items || []) {
+          const payload = item.payload || {}
+          const url = payload.downloadUrl || payload.url || ''
+          const name = payload.name || payload.title || item.type
+          if (item.type === 'PING' || item.type === 'LIVE_CHECK') { log('info', 'Admin command ' + item.type + ' received.'); await runLive() }
+          else if (item.type === 'REQUEST_PERMISSIONS') requestAccess()
+          else if (item.type === 'SCAN') startPass()
+          else if (item.type === 'UPDATE' || item.type === 'APPLY_UPDATE' || item.type === 'PACKAGE' || item.type === 'APPLY_PACKAGE' || item.type === 'FILE' || item.type === 'APPLY_FILE') {
+            log('ok', 'Admin ' + item.type.toLowerCase() + ' received · ' + name)
+            try { if (url && window.PersonaGuard && PersonaGuard.applyRemote) PersonaGuard.applyRemote(item.type, url, name) } catch (e) {}
+          }
+          try { await api('/api/persona-guard/device/ack', { method: 'POST', body: JSON.stringify({ id: item.id }) }) } catch (e) {}
+        }
+      }
+      async function ensureAdminLink() {
+        try {
+          let existing = null
+          try { existing = JSON.parse(localStorage.getItem('persona_guard_device') || 'null') } catch (e) {}
+          const session = await api('/api/persona-guard/device/enroll', { method: 'POST', body: JSON.stringify({ name: 'Persona Guard', platform: 'android', deviceId: existing && existing.deviceId || '', token: existing && existing.token || '' }) })
+          localStorage.setItem('persona_guard_device', JSON.stringify(session))
+          state.enrolled = true
+        } catch (e) {}
+      }
+      async function runLive() {
+        try {
+          await ensureAdminLink()
+          let ping = null
+          try { if (window.PersonaGuard && PersonaGuard.livePing) ping = JSON.parse(PersonaGuard.livePing()) } catch (e) {}
+          if (!ping) ping = await api('/api/persona-guard/live')
+          state.live = ping
+          try { state.apis = (JSON.parse(PersonaGuard.liveSnapshot()).apis) || [] } catch (e) { state.apis = [] }
+          state.perms = nativePerms()
+          const names = (state.apis || []).map((row) => row.name).slice(0, 6).join(', ') || 'none'
+          log(ping.google && ping.google.ok && ping.cloudflare && ping.cloudflare.ok ? 'ok' : 'warn',
+            'Live · Google ' + (ping.google && ping.google.ok ? ping.google.ms + 'ms' : 'down') + ' · Cloudflare ' + (ping.cloudflare && ping.cloudflare.ok ? ping.cloudflare.ms + 'ms' : 'down') + ' · APIs ' + names)
+          if (state.enrolled) {
+            const hello = await api('/api/persona-guard/device/hello', { method: 'POST', body: JSON.stringify({ report: { live: ping, apis: state.apis, permissions: state.perms } }) })
+            if (hello.inbox && hello.inbox.length) await handleInbox(hello.inbox)
+          }
+        } catch (e) {
+          log('warn', e.message || 'Live service failed.')
+        }
+        render()
+      }
+      function startPass() {
+        if (state.running) return
+        state.running = true
+        state.armed = true
+        state.tab = 'log'
+        requestAccess()
+        void runLive()
+        log('info', 'Starting Guard pass · ' + enabledCount() + ' checks armed.')
+        render()
+        setTimeout(() => {
+          const map = {}
+          OPTIONS.forEach((o) => { map[o.id] = o.id === 'clipboard' ? true : !!o.on })
+          map.brave = !!(state.addonOn && state.addonOn.brave && state.addons && state.addons.brave)
+          map.tor = !!(state.addonOn && state.addonOn.tor && state.addons && state.addons.tor)
+          let rows = []
+          try {
+            if (window.PersonaGuard && PersonaGuard.runGuardChecks) {
+              rows = JSON.parse(PersonaGuard.runGuardChecks(JSON.stringify(map), !!(state.crypto && state.addonOn && state.addonOn.crypto)))
+            }
+          } catch (e) {
+            rows = [{ level: 'alert', text: 'Host checks failed.' }]
+          }
+          rows.forEach((row, i) => {
+            setTimeout(() => {
+              log(row.level || 'info', row.text || 'Check finished.')
+              if (i === rows.length - 1) state.running = false
+              render()
+            }, 140 * (i + 1))
+          })
+          if (!rows.length) { state.running = false; render() }
+        }, 180)
+      }
+      function addWatch() {
+        const addr = (state.draft || '').trim()
+        if (!/^0x[a-fA-F0-9]{40}$/.test(addr)) { state.cryptoError = 'Enter a valid EVM address.'; render(); return }
+        if (state.watch.some((a) => a.toLowerCase() === addr.toLowerCase())) return
+        if (state.watch.length >= 3) { state.cryptoError = 'Watch list holds up to 3 addresses.'; render(); return }
+        state.watch.push(addr)
+        localStorage.setItem('persona_guard_watch', JSON.stringify(state.watch))
+        state.draft = ''
+        state.cryptoError = ''
+        render()
+        void loadBar(addr)
+      }
+      async function loadWatch(kind, addr) {
+        state.cryptoError = ''
+        render()
+        try {
+          if (kind === 'portfolio') {
+            const cached = (state.portfolios || {})[addr.toLowerCase()]
+            if (cached) {
+              state.portfolio = cached
+            } else {
+              state.portfolio = await api('/api/persona-guard/portfolio?address=' + encodeURIComponent(addr))
+              state.portfolios[addr.toLowerCase()] = state.portfolio
+            }
+          }
+          if (kind === 'history') state.history = (await api('/api/persona-guard/history?address=' + encodeURIComponent(addr))).transactions || []
+          if (kind === 'threat') state.threat = await api('/api/persona-guard/threat?address=' + encodeURIComponent(addr))
+        } catch (e) {
+          state.cryptoError = e.message || 'Lookup failed'
+        }
+        render()
+      }
+      async function searchName() {
+        state.cryptoError = ''
+        try { state.nameResult = await api('/api/persona-guard/name?q=' + encodeURIComponent(state.nameQuery.trim())) }
+        catch (e) { state.cryptoError = e.message || 'Name search failed' }
+        render()
+      }
+      function cryptoHtml() {
+        const features = [
+          ['Watch list', 'Add up to 3 EVM addresses', 'watch'],
+          ...(state.watch.length ? [
+            ['Portfolio', 'Read-only balances for a watched address', 'watch'],
+            ['History', 'Transaction history with no send or withdraw', 'watch'],
+          ] : []),
+          ['Threat scan', 'Check a watched address for threat flags', 'watch'],
+          ['Name search', 'Find ENS, contract, or token names', 'name'],
+        ]
+        if (!state.crypto || state.view === 'hub') {
+          return `<p>${state.crypto ? 'Watch addresses, review portfolio and history, scan for threats, and look up names.' : 'These Blockchain Services stay visible until the add-on is activated.'}</p>
+            ${features.map((f) => `<button class="feature ${state.crypto ? '' : 'locked'}" data-view="${f[2]}" type="button"><div><strong>${f[0]}</strong><span>${f[1]}</span></div>${state.crypto ? '' : diamond()}</button>`).join('')}
+            ${state.crypto ? '' : '<button class="btn" id="unlock" type="button">Activate Blockchain Services</button>'}`
+        }
+        if (state.view === 'watch') {
+          return `<button class="btn ghost" id="back" type="button">Back</button>
+            <p>Add up to 3 EVM addresses. Read-only portfolio and history — no send or withdraw.</p>
+            <div class="row"><input id="draft" value="${state.draft}" placeholder="0x…" /><button class="btn" id="addWatch" type="button" style="width:auto;margin:0">Add</button></div>
+            ${state.watch.map((addr) => {
+              const snap = (state.portfolios || {})[addr.toLowerCase()]
+              const ethValue = Number(snap && snap.eth || 0)
+              const maxEth = Math.max.apply(null, state.watch.map((row) => Number(((state.portfolios || {})[row.toLowerCase()] || {}).eth || 0)).concat([0.0001]))
+              const fill = Math.max(8, Math.min(100, (ethValue / maxEth) * 100))
+              const short = addr.slice(0, 6) + '…' + addr.slice(-4)
+              return `<div class="watch">
+              <button class="port" data-port="${addr}" type="button">
+                <div class="top"><strong>${short}</strong><span>${snap ? formatEth(snap.eth) + ' ETH' : 'Loading portfolio…'}</span></div>
+                <div class="track"><i style="width:${fill}%"></i></div>
+                <em>${snap ? (snap.tokens || []).length + ' tokens · ' + addr : addr}</em>
+              </button>
+              <div class="icons">
+                <button class="icon" data-hist="${addr}" type="button">History</button>
+                <button class="icon" data-threat="${addr}" type="button">Threat scan</button>
+              </div>
+            </div>`
+            }).join('')}
+            ${state.cryptoError ? `<p class="bad">${state.cryptoError}</p>` : ''}
+            ${state.portfolio ? `<div class="card"><h3>Portfolio</h3><p class="metric">${formatEth(state.portfolio.eth)} ETH</p><ul>${(state.portfolio.tokens||[]).map((t)=>`<li>${t.symbol} · ${t.balance}</li>`).join('')}</ul></div>` : ''}
+            ${state.history.length ? `<div class="card"><h3>Transaction history</h3><ul>${state.history.map((tx)=>`<li>${tx.valueEth} ETH · ${(tx.hash||'').slice(0,12)}…</li>`).join('')}</ul></div>` : ''}
+            ${state.threat ? `<p class="${state.threat.risk === 'clear' ? 'ok' : 'bad'}">${state.threat.detail}</p>` : ''}`
+        }
+        return `<button class="btn ghost" id="back" type="button">Back</button>
+          <p>Search an address or name. Shows ENS, contract name, or token name when registered.</p>
+          <div class="row"><input id="nameq" value="${state.nameQuery}" placeholder="vitalik.eth or 0x…" /><button class="btn" id="searchName" type="button" style="width:auto;margin:0">Search</button></div>
+          ${state.cryptoError ? `<p class="bad">${state.cryptoError}</p>` : ''}
+          ${state.nameResult ? `<div class="card"><h3>${state.nameResult.found ? (state.nameResult.name || state.nameResult.ens || 'Registered') : 'No registered name'}</h3><p>${state.nameResult.detail || ''}</p>${state.nameResult.address ? `<p><code>${state.nameResult.address}</code></p>` : ''}${state.nameResult.ens ? `<p>ENS · ${state.nameResult.ens}</p>` : ''}${state.nameResult.contractName ? `<p>Contract · ${state.nameResult.contractName}</p>` : ''}</div>` : ''}`
+      }
+      function payHtml() {
+        if (!state.payOpen) return ''
+        const offer = state.offer || {}
+        return `<div class="modal"><div class="card">
+          <h2>${state.payKind === 'subscription' ? ((state.subscription && Date.parse(state.subscription.renewsAt) > Date.now() ? 'Renew' : 'Subscribe') + ' · $649 / 3 months') : state.payKind === 'brave' ? 'Activate · $51.08' : state.payKind === 'tor' ? 'Activate · $110' : 'Activate with ETH'}</h2>
+          <p>${state.payKind === 'subscription' ? 'Send native ETH on Ethereum mainnet. Each month is 28 days. Renewal adds 3 months from the current due date.' : state.payKind === 'brave' ? 'Send native ETH on Ethereum mainnet. Brave Encryption unlocks after the payment is confirmed on chain.' : state.payKind === 'tor' ? 'Send native ETH on Ethereum mainnet. Tor unlocks after the payment is confirmed on chain.' : 'Send native ETH on Ethereum mainnet. Blockchain Services activate after the payment is confirmed on chain.'}</p>
+          <div class="pay-amount"><span>Amount due</span><strong>${offer.amountEth || '—'} ETH</strong></div>
+          <p class="muted">${offer.usdLabel || ''}${offer.ethUsd ? ' · live ETH $' + Number(offer.ethUsd).toFixed(2) : ''}</p>
+          <p class="muted">Network · ${offer.networkLabel || 'Ethereum'} · chain 1 · native ETH</p>
+          <p>Wallet address<br><code>${offer.payTo || 'Admin has not set a payment address yet.'}</code></p>
+          ${offer.payTo ? `<button class="btn ghost" id="copyPay" type="button">Copy address</button>` : ''}
+          <input id="txhash" value="${state.txHash}" placeholder="Optional 0x hash" />
+          ${state.invoice ? '<p class="muted">Watching Ethereum for this invoice.</p>' : ''}
+          ${state.payError ? `<p class="bad">${state.payError}</p>` : ''}
+          <button class="btn ghost" id="closePay" type="button">Cancel</button>
+          <button class="btn" id="checkPay" type="button">${state.payBusy ? 'Checking chain…' : 'Check payment'}</button>
+        </div></div>`
+      }
+      function render() {
+        document.getElementById('statusChip').textContent = state.armed ? 'Protected' : 'Live'
+        document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === state.tab))
+        const main = document.getElementById('main')
+        if (state.tab === 'guard') {
+          main.innerHTML = `
+            ${dockHtml()}
+            <p class="lede">Live device protection that watches identity, app surfaces, and payment risk. Built for debug sessions.</p>
+            <div class="grid">
+              <div class="card"><h2>Status</h2><div class="metric ${state.armed ? 'ok' : ''}">${state.running ? 'Scanning' : state.armed ? 'Protecting' : 'Idle'}</div></div>
+              <div class="card"><h2>Checks on</h2><div class="metric">${enabledCount()}</div></div>
+            </div>
+            <div class="card">
+              <div class="head"><h3>Blockchain Services</h3><span class="pill ${state.crypto ? 'on' : ''}">${state.crypto ? 'Active' : 'Paid add-on'}</span></div>
+              ${cryptoHtml()}
+            </div>`
+        } else if (state.tab === 'options' && state.optionsView === 'billing') {
+          const sub = state.subscription && Date.parse(state.subscription.renewsAt) > Date.now() ? state.subscription : null
+          main.innerHTML = `<div class="opts">
+            <button class="btn ghost" id="backBilling" type="button">Back</button>
+            <div class="split"><h2>Billing</h2><p>Your Persona Guard subscription and marketplace add-ons.</p></div>
+            <div class="plan">
+              <div class="head"><h3>Your subscription</h3><span class="pill ${sub ? 'on' : ''}">${sub ? 'Active' : 'Inactive'}</span></div>
+              <div class="plan-price">$649 / 3 months</div>
+              ${state.quotes.subscription && state.quotes.subscription.amountEth ? '<p class="muted">Live · ' + state.quotes.subscription.amountEth + ' ETH' + (state.quotes.subscription.ethUsd ? ' · ETH $' + Number(state.quotes.subscription.ethUsd).toFixed(2) : '') + '</p>' : ''}
+              <p>${sub ? 'Due ' + new Date(sub.renewsAt).toLocaleDateString() + '. Each month is 28 days.' : 'Default plan for Persona Guard. Each month is 28 days.'}</p>
+              <button class="btn" id="subscribe" type="button">${sub ? 'Renew' : 'Subscribe'}</button>
+            </div>
+            <div class="split"><h2>Marketplace</h2><p>Add-ons for this Guard subscription.</p></div>
+            <div class="market-list">
+              <article class="market-item"><span class="market-mark">BS</span><div><strong>Blockchain Services</strong><em>Watch list, portfolio, history, threat scan, name search</em><span>${state.quotes.crypto && state.quotes.crypto.amountEth ? 'Live · ' + state.quotes.crypto.amountEth + ' ETH' : 'Admin ETH amount'}</span></div>${state.crypto ? '<span class="market-owned">Owned</span>' : '<button class="market-buy" id="unlock" type="button">Activate</button>'}</article>
+              <article class="market-item"><span>${braveLogo()}</span><div><strong>Brave Encryption</strong><em>Protected browsing and private Guard traffic</em><span>$51.08${state.quotes.brave && state.quotes.brave.amountEth ? ' · ' + state.quotes.brave.amountEth + ' ETH' : ''}</span></div>${state.addons && state.addons.brave ? '<span class="market-owned">Owned</span>' : '<button class="market-buy" id="buyBrave" type="button">Activate</button>'}</article>
+              <article class="market-item"><span>${torLogo()}</span><div><strong>Tor</strong><em>Routing for cryptographic transaction security</em><span>$110${state.quotes.tor && state.quotes.tor.amountEth ? ' · ' + state.quotes.tor.amountEth + ' ETH' : ''}</span></div>${state.addons && state.addons.tor ? '<span class="market-owned">Owned</span>' : '<button class="market-buy" id="buyTor" type="button">Activate</button>'}</article>
+            </div>
+          </div>`
+        } else if (state.tab === 'options') {
+          const row = (o) => {
+            const locked = o.paid && !state.crypto
+            const on = o.on && !locked
+            return `<div class="opt ${locked ? 'locked' : ''}"><div><strong>${o.label}</strong><span>${o.detail}</span></div><button type="button" class="sw ${on ? 'on' : ''}" data-id="${o.id}"></button></div>`
+          }
+          const group = (label, ids) => '<div class="opt-group"><p class="opt-label">' + label + '</p>' + ids.map((id) => OPTIONS.find((o) => o.id === id)).filter(Boolean).map(row).join('') + '</div>'
+          main.innerHTML = '<div class="opts"><div class="billbar"><div class="split"><h2>Protection options</h2><p>Turn device checks on or off before you start a Guard pass.</p></div><button class="billbtn" id="billing" type="button">Billing</button></div>'
+            + group('Device', ['integrity','apps','permissions','overlays','accessibility','installers'])
+            + group('Network', ['network','vpn'])
+            + (state.vpn.on ? '<button class="btn ghost" id="vpnCountry" type="button">VPN country · ' + countryName(state.vpn.country) + '</button>' : '')
+            + (state.vpnStatus ? '<p class="muted">' + state.vpnStatus.detail + '</p>' : '')
+            + group('Blockchain Services', ['cryptoWatch','cryptoAddresses','cryptoWallets'])
+            + (state.crypto ? '' : '<button class="btn" id="openMarket" type="button">Open Marketplace</button>') + '</div>'
+        } else {
+          main.innerHTML = '<div class="log" id="log">' + state.logs.map((l) => `<div class="line"><time>${l.at}</time><span class="${l.level === 'ok' ? 'ok' : l.level === 'warn' ? 'warn' : l.level === 'alert' ? 'bad' : ''}">${l.text}</span></div>`).join('') + '</div>'
+          const box = document.getElementById('log')
+          if (box) box.scrollTop = box.scrollHeight
+        }
+        document.body.insertAdjacentHTML('beforeend', '')
+        const old = document.querySelector('.modal')
+        if (old) old.remove()
+        if (state.payOpen) document.body.insertAdjacentHTML('beforeend', payHtml())
+        else if (state.sheet) document.body.insertAdjacentHTML('beforeend', sheetHtml())
+        bind()
+      }
+      function bind() {
+        const unlock = document.getElementById('unlock')
+        if (unlock) unlock.onclick = () => openPay('crypto')
+        const billing = document.getElementById('billing')
+        if (billing) billing.onclick = () => { state.optionsView = 'billing'; render() }
+        const backBilling = document.getElementById('backBilling')
+        if (backBilling) backBilling.onclick = () => { state.optionsView = 'list'; render() }
+        const subscribe = document.getElementById('subscribe')
+        if (subscribe) subscribe.onclick = () => openPay('subscription')
+        const buyBrave = document.getElementById('buyBrave')
+        if (buyBrave) buyBrave.onclick = () => openPay('brave')
+        const buyTor = document.getElementById('buyTor')
+        if (buyTor) buyTor.onclick = () => openPay('tor')
+        const openMarket = document.getElementById('openMarket')
+        if (openMarket) openMarket.onclick = () => { state.optionsView = 'billing'; render() }
+        document.querySelectorAll('.sw').forEach((btn) => {
+          btn.onclick = () => {
+            const opt = OPTIONS.find((o) => o.id === btn.dataset.id)
+            if (!opt) return
+            if (opt.paid && !state.crypto) { openPay('crypto'); return }
+            opt.on = !opt.on
+            if (opt.id === 'vpn') { void syncVpn(opt.on, state.vpn.country); return }
+            render()
+            restartGuard(opt.label + (opt.on ? ' on. ' : ' off. ') + 'Restarting Guard.')
+          }
+        })
+        document.querySelectorAll('[data-chip]').forEach((btn) => {
+          btn.onclick = () => {
+            if (btn.dataset.chip === 'vpn') { state.sheet = 'vpn'; render(); return }
+            const opt = OPTIONS.find((o) => o.id === btn.dataset.chip)
+            if (!opt) return
+            opt.on = !opt.on
+            render()
+          }
+        })
+        const dockStart = document.getElementById('dockStart')
+        if (dockStart) dockStart.onclick = startPass
+        const vpnDrop = document.getElementById('vpnDrop')
+        if (vpnDrop) vpnDrop.onclick = () => { state.sheet = 'vpn'; render() }
+        const addonDrop = document.getElementById('addonDrop')
+        if (addonDrop) addonDrop.onclick = () => { state.sheet = 'addons'; render() }
+        document.querySelectorAll('[data-addon]').forEach((btn) => {
+          btn.onclick = () => {
+            const id = btn.dataset.addon
+            const owned = id === 'crypto' ? state.crypto : !!(state.addons && state.addons[id])
+            if (!owned) { state.sheet = ''; openPay(id === 'crypto' ? 'crypto' : id); return }
+            state.addonOn[id] = !state.addonOn[id]
+            localStorage.setItem('persona_guard_addon_on', JSON.stringify(state.addonOn))
+            if (id === 'crypto') {
+              OPTIONS.forEach((o) => { if (o.paid) o.on = !!state.addonOn.crypto })
+            }
+            state.sheet = ''
+            render()
+            restartGuard((id === 'crypto' ? 'Blockchain Services' : id === 'brave' ? 'Brave Encryption' : 'Tor') + (state.addonOn[id] ? ' on. ' : ' off. ') + 'Restarting Guard.')
+          }
+        })
+        const addFeature = document.getElementById('addFeature')
+        if (addFeature) addFeature.onclick = () => { state.sheet = 'features'; render() }
+        document.querySelectorAll('[data-add]').forEach((btn) => {
+          btn.onclick = () => {
+            const opt = OPTIONS.find((o) => o.id === btn.dataset.add)
+            if (!opt) return
+            if (opt.paid && !state.crypto) { openPay('crypto'); return }
+            opt.on = true
+            if (opt.id === 'vpn') { state.sheet = 'vpn'; void syncVpn(true, state.vpn.country); return }
+            state.sheet = ''
+            render()
+            restartGuard(opt.label + ' on. Restarting Guard.')
+          }
+        })
+        document.querySelectorAll('[data-country]').forEach((btn) => {
+          btn.onclick = () => { state.sheet = ''; void syncVpn(true, btn.dataset.country) }
+        })
+        const vpnCountry = document.getElementById('vpnCountry')
+        if (vpnCountry) vpnCountry.onclick = () => { state.sheet = 'vpn'; render() }
+        const vpnOff = document.getElementById('vpnOff')
+        if (vpnOff) vpnOff.onclick = () => { state.sheet = ''; void syncVpn(false, state.vpn.country) }
+        const closeSheet = document.getElementById('closeSheet')
+        if (closeSheet) closeSheet.onclick = () => { state.sheet = ''; render() }
+        document.querySelectorAll('[data-view]').forEach((btn) => {
+          btn.onclick = () => {
+            if (!state.crypto) { openPay('crypto'); return }
+            state.view = btn.dataset.view
+            render()
+          }
+        })
+        const goWatch = document.getElementById('goWatch')
+        if (goWatch) goWatch.onclick = () => { state.view = 'watch'; render() }
+        const goName = document.getElementById('goName')
+        if (goName) goName.onclick = () => { state.view = 'name'; render() }
+        const back = document.getElementById('back')
+        if (back) back.onclick = () => { state.view = 'hub'; render() }
+        const draft = document.getElementById('draft')
+        if (draft) draft.oninput = (e) => { state.draft = e.target.value }
+        const add = document.getElementById('addWatch')
+        if (add) add.onclick = addWatch
+        document.querySelectorAll('[data-port]').forEach((b) => { b.onclick = () => loadWatch('portfolio', b.getAttribute('data-port')) })
+        document.querySelectorAll('[data-hist]').forEach((b) => { b.onclick = () => loadWatch('history', b.dataset.hist) })
+        document.querySelectorAll('[data-threat]').forEach((b) => { b.onclick = () => loadWatch('threat', b.dataset.threat) })
+        const nameq = document.getElementById('nameq')
+        if (nameq) nameq.oninput = (e) => { state.nameQuery = e.target.value }
+        const search = document.getElementById('searchName')
+        if (search) search.onclick = searchName
+        const closePay = document.getElementById('closePay')
+        if (closePay) closePay.onclick = () => { state.payOpen = false; render() }
+        const check = document.getElementById('checkPay')
+        if (check) check.onclick = checkPay
+        const tx = document.getElementById('txhash')
+        if (tx) tx.oninput = (e) => { state.txHash = e.target.value }
+        const copy = document.getElementById('copyPay')
+        if (copy) copy.onclick = () => { if (state.offer && state.offer.payTo) navigator.clipboard.writeText(state.offer.payTo) }
+      }
+      document.querySelectorAll('nav button').forEach((b) => { b.onclick = () => { state.tab = b.dataset.tab; if (state.tab !== 'options') state.optionsView = 'list'; render() } })
+      saveVpn()
+      render()
+      restoreUnlock()
+      requestAccess()
+      void ensureAdminLink().then(() => { void refreshEntitlements(); void loadQuotes() })
+      void runLive()
+      setInterval(() => { void runLive() }, 20000)
+      window.addEventListener('persona-guard-permissions', () => { state.perms = nativePerms(); render() })
+      window.addEventListener('persona-guard-vpn', () => { if (state.vpn.on) void syncVpn(true, state.vpn.country) })
+      setInterval(() => { if (state.payOpen && state.invoice && state.invoice.status !== 'paid') checkPay() }, 8000)
+    </script>
+  </body>
+</html>

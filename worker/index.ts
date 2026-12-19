@@ -736,6 +736,257 @@ async function createSession(
   return mapSession(session)
 }
 
+let guardMemory: Json | null = null
+
+async function loadGuardStore(env: Env): Promise<Json> {
+  const { emptyStore } = await import('../shared/persona-guard.mjs')
+  if (guardMemory) return guardMemory
+  try {
+    const rows = (await sb(env, 'personascan_settings', {
+      method: 'GET',
+      query: '?select=*&limit=50',
+    })) as Json[]
+    const row = rows.find((item) =>
+      ['persona_guard', 'persona-guard'].includes(String(item.id || item.key || item.name || '')),
+    )
+    const payload =
+      (row?.payload && typeof row.payload === 'object' ? row.payload : null) ||
+      (row?.value && typeof row.value === 'object' ? row.value : null)
+    guardMemory = { ...emptyStore(), ...(payload as Json) }
+  } catch {
+    guardMemory = emptyStore() as unknown as Json
+  }
+  return guardMemory
+}
+
+async function saveGuardStore(env: Env, store: Json) {
+  guardMemory = store
+  const row = {
+    id: 'persona_guard',
+    key: 'persona_guard',
+    payload: store,
+    value: store,
+    updated_at: new Date().toISOString(),
+  }
+  try {
+    await sb(env, 'personascan_settings', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(row),
+    })
+  } catch {
+    /* Isolate memory still holds the unlock until the next cold start. */
+  }
+}
+
+async function routePersonaGuard(
+  request: Request,
+  env: Env,
+  path: string,
+  method: string,
+  url: URL,
+): Promise<Response> {
+  const guard = await import('../shared/persona-guard.mjs')
+  const store = await loadGuardStore(env)
+  const unlock =
+    request.headers.get('x-guard-unlock') || url.searchParams.get('token') || ''
+
+  try {
+    if (path === '/api/persona-guard/offer' && method === 'GET') {
+      try {
+        return json(await guard.quoteProduct(store.settings, url.searchParams.get('kind') || 'crypto'))
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : 'Live quote failed' }, 502)
+      }
+    }
+    if (path === '/api/persona-guard/invoice' && method === 'POST') {
+      const body = ((await request.json().catch(() => ({}))) as Json) || {}
+      try {
+        const offer = await guard.quoteProduct(store.settings, String(body.kind || 'crypto'))
+        if (!offer.configured) {
+          return json({ error: 'Admin has not set the ETH payment address.' }, 400)
+        }
+        const invoice = {
+          id: id('pgi'),
+          kind: offer.kind,
+          deviceId: request.headers.get('x-guard-device-id') || '',
+          status: 'pending',
+          createdAt: new Date().toISOString(),
+          offer,
+        }
+        const invoices = { ...((store.invoices as Json) || {}), [invoice.id]: invoice }
+        await saveGuardStore(env, { ...store, invoices })
+        return json(invoice, 201)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : 'Could not start payment' }, 400)
+      }
+    }
+    const invoiceMatch = path.match(/^\/api\/persona-guard\/invoice\/([^/]+)$/)
+    if (invoiceMatch && (method === 'GET' || method === 'POST')) {
+      const invoices = (store.invoices as Json) || {}
+      const invoice = invoices[decodeURIComponent(invoiceMatch[1])] as Json | undefined
+      if (!invoice) return json({ error: 'Invoice not found.' }, 404)
+      const body = method === 'POST' ? ((await request.json().catch(() => ({}))) as Json) : {}
+      const settled = await guard.settleInvoice(store, invoice, body?.txHash)
+      await saveGuardStore(env, settled.store as Json)
+      return json({
+        ...(settled.invoice as Json),
+        offer: (settled.invoice as Json).offer || invoice.offer,
+        entitlements: settled.entitlements || guard.readEntitlements(settled.store, String((settled.invoice as Json).deviceId || '')),
+      })
+    }
+    if (path === '/api/persona-guard/entitlements' && method === 'GET') {
+      const consoleApi = await import('../shared/persona-guard-console.mjs')
+      const next = consoleApi.ensureConsole(store)
+      const deviceId = request.headers.get('x-guard-device-id') || url.searchParams.get('deviceId') || ''
+      const token = request.headers.get('x-guard-device') || url.searchParams.get('token') || ''
+      try {
+        consoleApi.requireDevice(next, deviceId, token)
+        return json(guard.readEntitlements(next, deviceId))
+      } catch (err) {
+        const status = typeof err === 'object' && err && 'status' in err ? Number((err as { status?: number }).status) : 400
+        return json({ error: err instanceof Error ? err.message : 'Entitlements failed' }, status || 400)
+      }
+    }
+    if (path === '/api/persona-guard/live' && method === 'GET') {
+      const consoleApi = await import('../shared/persona-guard-console.mjs')
+      return json(await consoleApi.livePing())
+    }
+    if (path === '/api/persona-guard/vpn' && method === 'GET') {
+      const vpnApi = await import('../shared/persona-guard-vpn.mjs')
+      return json(vpnApi.vpnCatalog(store))
+    }
+    if (path === '/api/persona-guard/device/enroll' && method === 'POST') {
+      const consoleApi = await import('../shared/persona-guard-console.mjs')
+      const next = consoleApi.ensureConsole(store)
+      const body = ((await request.json().catch(() => ({}))) as Json) || {}
+      const enrolled = consoleApi.enrollDevice(next, body)
+      await saveGuardStore(env, next)
+      return json(enrolled, 201)
+    }
+    if (path.startsWith('/api/persona-guard/device/')) {
+      const consoleApi = await import('../shared/persona-guard-console.mjs')
+      const next = consoleApi.ensureConsole(store)
+      const deviceId = request.headers.get('x-guard-device-id') || url.searchParams.get('deviceId') || ''
+      const token = request.headers.get('x-guard-device') || url.searchParams.get('token') || ''
+      const device = consoleApi.requireDevice(next, deviceId, token)
+      if (path === '/api/persona-guard/device/hello' && method === 'POST') {
+        const body = ((await request.json().catch(() => ({}))) as Json) || {}
+        const pub = consoleApi.touchDevice(next, device, (body.report as Json) || body)
+        await saveGuardStore(env, next)
+        return json({ device: pub, inbox: consoleApi.readInbox(next, device.id), release: next.release })
+      }
+      if (path === '/api/persona-guard/device/inbox' && method === 'GET') {
+        consoleApi.touchDevice(next, device)
+        await saveGuardStore(env, next)
+        return json({ inbox: consoleApi.readInbox(next, device.id), release: next.release })
+      }
+      if (path === '/api/persona-guard/device/ack' && method === 'POST') {
+        const body = ((await request.json().catch(() => ({}))) as Json) || {}
+        const item = consoleApi.ackInbox(next, device.id, String(body.id || ''))
+        await saveGuardStore(env, next)
+        return json({ ok: true, item })
+      }
+    }
+    if (path === '/api/persona-guard/unlock' && method === 'GET') {
+      try {
+        guard.requireUnlock(store, unlock)
+        return json({ unlocked: true })
+      } catch {
+        return json({ unlocked: false })
+      }
+    }
+    if (path.startsWith('/api/persona-guard/') && method === 'GET') {
+      guard.requireUnlock(store, unlock)
+      if (path === '/api/persona-guard/portfolio') {
+        return json(await guard.loadPortfolio(url.searchParams.get('address')))
+      }
+      if (path === '/api/persona-guard/history') {
+        return json(await guard.loadHistory(url.searchParams.get('address')))
+      }
+      if (path === '/api/persona-guard/threat') {
+        return json(await guard.scanThreat(url.searchParams.get('address')))
+      }
+      if (path === '/api/persona-guard/name') {
+        return json(await guard.resolveName(url.searchParams.get('q')))
+      }
+    }
+    if (path === '/api/admin/persona-guard/console' && method === 'GET') {
+      if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+      const consoleApi = await import('../shared/persona-guard-console.mjs')
+      return json(consoleApi.consoleSnapshot(consoleApi.ensureConsole(store)))
+    }
+    if (path === '/api/admin/persona-guard/auth-code' && method === 'POST') {
+      if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+      const consoleApi = await import('../shared/persona-guard-console.mjs')
+      const next = consoleApi.ensureConsole(store)
+      const row = consoleApi.createAuthCode(next)
+      await saveGuardStore(env, next)
+      return json(row, 201)
+    }
+    if (path === '/api/admin/persona-guard/command' && method === 'POST') {
+      if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+      const consoleApi = await import('../shared/persona-guard-console.mjs')
+      const next = consoleApi.ensureConsole(store)
+      const body = ((await request.json().catch(() => ({}))) as Json) || {}
+      const queued = consoleApi.queueInbox(next, String(body.deviceId || '*'), String(body.command || ''), (body.payload as Json) || {})
+      await saveGuardStore(env, next)
+      return json({ ok: true, queued })
+    }
+    if (path === '/api/admin/persona-guard/update' && method === 'POST') {
+      if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+      const consoleApi = await import('../shared/persona-guard-console.mjs')
+      const next = consoleApi.ensureConsole(store)
+      const body = ((await request.json().catch(() => ({}))) as Json) || {}
+      const release = consoleApi.publishRelease(next, body)
+      if (Object.keys(next.devices || {}).length) consoleApi.queueInbox(next, '*', 'UPDATE', release)
+      await saveGuardStore(env, next)
+      return json({ ok: true, release })
+    }
+    if (path === '/api/admin/persona-guard/package' && method === 'POST') {
+      if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+      const consoleApi = await import('../shared/persona-guard-console.mjs')
+      const next = consoleApi.ensureConsole(store)
+      const body = ((await request.json().catch(() => ({}))) as Json) || {}
+      const row = consoleApi.publishPackage(next, body)
+      if (Object.keys(next.devices || {}).length) consoleApi.queueInbox(next, '*', 'PACKAGE', row)
+      await saveGuardStore(env, next)
+      return json({ ok: true, package: row })
+    }
+    if (path === '/api/admin/persona-guard/file' && method === 'POST') {
+      if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+      const consoleApi = await import('../shared/persona-guard-console.mjs')
+      const next = consoleApi.ensureConsole(store)
+      const body = ((await request.json().catch(() => ({}))) as Json) || {}
+      const row = consoleApi.publishFile(next, body)
+      if (Object.keys(next.devices || {}).length) consoleApi.queueInbox(next, '*', 'FILE', row)
+      await saveGuardStore(env, next)
+      return json({ ok: true, file: row })
+    }
+    if (path === '/api/admin/persona-guard-settings') {
+      if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+      if (method === 'GET') return json(guard.publicOffer(store.settings))
+      if (method === 'POST') {
+        const body = ((await request.json().catch(() => null)) || {}) as Json
+        const settings = {
+          ...((store.settings as Json) || {}),
+          payTo: String(body.payTo || '').trim(),
+          amountEth: String(body.amountEth || '0.01').trim(),
+          network: 'eth',
+          chainId: 1,
+          minConfirmations: Math.max(1, Number(body.minConfirmations || 1)),
+        }
+        await saveGuardStore(env, { ...store, settings })
+        return json(guard.publicOffer(settings))
+      }
+    }
+    return json({ error: 'Not found' }, 404)
+  } catch (err) {
+    const status = typeof err === 'object' && err && 'status' in err ? Number((err as { status: number }).status) : 400
+    return json({ error: err instanceof Error ? err.message : 'Guard request failed' }, status || 400)
+  }
+}
+
 async function routeApi(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url)
   const path = url.pathname
@@ -747,9 +998,18 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
       headers: {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, x-admin-key',
+        'Access-Control-Allow-Headers':
+          'Content-Type, x-admin-key, x-guard-unlock, x-guard-device, x-guard-device-id',
       },
     })
+  }
+
+  if (
+    path.startsWith('/api/persona-guard') ||
+    path === '/api/admin/persona-guard-settings' ||
+    path.startsWith('/api/admin/persona-guard/')
+  ) {
+    return routePersonaGuard(request, env, path, method, url)
   }
 
   // ── auth ────────────────────────────────────────────────────────────
