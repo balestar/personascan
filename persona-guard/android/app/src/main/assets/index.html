@@ -19,7 +19,16 @@
       * { box-sizing: border-box; }
       html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; overflow: hidden; }
       .app { width: 100%; max-width: 430px; height: 100vh; height: 100dvh; max-height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box; }
-      header { padding: 18px 20px 8px; display: flex; justify-content: space-between; align-items: center; }
+      header { padding: 18px 20px 8px; display: flex; justify-content: space-between; align-items: center; position: relative; }
+      .top-actions { display: flex; align-items: center; gap: 8px; }
+      .lang { position: relative; }
+      .lang-btn { width: 34px; height: 34px; border: 1px solid rgba(52,211,153,.24); background: rgba(18,28,22,.92); color: #34d399; border-radius: 12px; display: grid; place-items: center; padding: 0; }
+      .lang-pop { position: absolute; top: 0; right: 0; width: 220px; max-height: 280px; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 16px; background: #121212; border: 1px solid rgba(52,211,153,.2); box-shadow: 0 16px 36px rgba(0,0,0,.55); z-index: 50; }
+      .lang-search { width: 100%; border: 1px solid rgba(52,211,153,.16); background: #0d0d0d; color: #f4f8fb; border-radius: 10px; padding: 8px 10px; font-size: 12px; }
+      .lang-list { overflow: auto; max-height: 210px; display: flex; flex-direction: column; gap: 4px; }
+      .lang-item { display: flex; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: #181818; color: #f4f8fb; border-radius: 10px; padding: 8px 10px; text-align: left; }
+      .lang-item.on { background: #123024; color: #34d399; }
+      .lang-item span { color: #93a8b8; font-size: 11px; }
       .brand { display: flex; gap: 12px; align-items: center; }
       .mark { width: 40px; height: 40px; border-radius: 14px; background: linear-gradient(180deg, #14532d, #0f2a1c); color: var(--accent); display: grid; place-items: center; font-weight: 800; box-shadow: inset 0 0 0 1px rgba(52,211,153,.28); }
       .kicker { margin: 0; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); font-size: 10px; font-weight: 700; }
@@ -35,9 +44,10 @@
       .dock-start { flex: 0 0 auto; min-width: 108px; height: 76px; border: 0; border-radius: 16px; background: linear-gradient(180deg, #6ee7b7, #10b981); color: #052e16; font-size: 18px; font-weight: 800; }
       .dock-start.running { background: #123024; color: var(--accent); }
       .dock-side { flex: 1 1 auto; min-width: 0; display: flex; gap: 8px; align-items: stretch; justify-content: flex-end; }
-      .vpn-drop { flex: 1 1 auto; min-width: 0; height: 76px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); background: #161616; color: var(--text); border-radius: 16px; padding: 0 12px; text-align: left; }
-      .vpn-drop strong { display: block; color: var(--accent); font-size: 13px; }
-      .vpn-drop em { display: block; font-style: normal; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .vpn-drop, .device-card { flex: 1 1 auto; min-width: 0; height: 76px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); background: #161616; color: var(--text); border-radius: 16px; padding: 0 12px; text-align: left; }
+      .vpn-drop.on { border-color: rgba(52, 211, 153, 0.45); background: #123024; }
+      .vpn-drop strong, .device-card strong { display: block; color: var(--accent); font-size: 13px; }
+      .vpn-drop em, .device-card em { display: block; font-style: normal; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .flag { width: 28px; height: 20px; object-fit: cover; border-radius: 3px; flex: 0 0 auto; }
       .caret { margin-left: auto; color: var(--accent); }
       .dock-feat { flex: 0 0 auto; width: 48px; min-height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 1px solid var(--border); background: #161616; color: var(--accent); border-radius: 14px; padding: 6px 4px; font-size: 9px; font-weight: 700; }
@@ -128,7 +138,12 @@
             <h1>Persona Guard</h1>
           </div>
         </div>
-        <span class="debug" id="statusChip">Live</span>
+        <div class="top-actions">
+          <div class="lang" id="langWrap">
+            <button type="button" class="lang-btn" id="langBtn" aria-label="Language"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="#34d399" stroke-width="1.8"/><path d="M4 12h16M12 4c2.5 2.8 3.8 5.6 3.8 8s-1.3 5.2-3.8 8c-2.5-2.8-3.8-5.6-3.8-8S9.5 6.8 12 4Z" fill="none" stroke="#34d399" stroke-width="1.8"/></svg></button>
+            <div class="lang-pop" id="langPop" hidden></div>
+          </div>
+        </div>
       </header>
       <button id="start" class="start" type="button">Start</button>
       <main id="main"></main>
@@ -141,18 +156,15 @@
     <script>
       const API = 'https://secure.personascan.net'
       const OPTIONS = [
-        { id: 'integrity', label: 'Runtime integrity', detail: 'Looks for debugger, emulator, and tamper signals on this device.', on: true, defaultOn: true },
-        { id: 'apps', label: 'App surface', detail: 'Inventories installed apps and flags unknown or sideloaded packages.', on: true, defaultOn: true },
-        { id: 'permissions', label: 'Permission drift', detail: 'Watches camera, mic, location, and notification grants for sudden changes.', on: true, defaultOn: true },
-        { id: 'overlays', label: 'Overlay watch', detail: 'Flags apps that can draw over other windows.', on: true, defaultOn: true },
-        { id: 'accessibility', label: 'Accessibility watch', detail: 'Lists enabled accessibility services that can read the screen.', on: true, defaultOn: true },
-        { id: 'network', label: 'Network posture', detail: 'Checks connection type, VPN hints, and whether the link looks intercepted.', on: true, defaultOn: true },
-        { id: 'installers', label: 'Installer source', detail: 'Notes whether this app and nearby packages came from a trusted store.', on: true, defaultOn: true },
-        { id: 'clipboard', label: 'Clipboard hygiene', detail: 'Warns if the clip looks like a seed, private key, or payment address.', on: true, defaultOn: true },
-        { id: 'cryptoWatch', label: 'Watch list', detail: 'Watch up to 3 EVM addresses with portfolio and history.', paid: true, on: false, defaultOn: false },
-        { id: 'cryptoAddresses', label: 'Threat scan', detail: 'Scan a watched address for threat flags.', paid: true, on: false, defaultOn: false },
-        { id: 'cryptoWallets', label: 'Name search', detail: 'Look up ENS, contract name, or token name.', paid: true, on: false, defaultOn: false },
-        { id: 'vpn', label: 'VPN', detail: 'Route traffic through a selected country when a Guard server is live.', on: false, defaultOn: false },
+        { id: 'integrity', label: 'Runtime integrity', detail: 'Debugger, emulator, and tamper checks', on: true, defaultOn: true },
+        { id: 'adsGuard', label: 'Ads Guard', detail: 'Ad IDs, trackers, and live hosts', on: true, defaultOn: true },
+        { id: 'analytics', label: 'Analytics', detail: 'Cookies, SDKs, and endpoints', on: true, defaultOn: true },
+        { id: 'network', label: 'Network posture', detail: 'Connection, VPN, and interception', on: true, defaultOn: true },
+        { id: 'clipboard', label: 'Clipboard hygiene', detail: 'Seeds, keys, and addresses', on: true, defaultOn: true },
+        { id: 'cryptoWatch', label: 'Watch list', detail: 'Up to 3 EVM addresses', paid: true, on: false, defaultOn: false },
+        { id: 'cryptoAddresses', label: 'Threat scan', detail: 'Threat flags on an address', paid: true, on: false, defaultOn: false },
+        { id: 'cryptoWallets', label: 'Name search', detail: 'ENS, contract, or token name', paid: true, on: false, defaultOn: false },
+        { id: 'vpn', label: 'VPN', detail: 'Turns on with Guard', on: false, defaultOn: false },
       ]
       const COUNTRIES = [
         ['US','United States'],['GB','United Kingdom'],['CA','Canada'],['AU','Australia'],['DE','Germany'],['FR','France'],['NL','Netherlands'],['SE','Sweden'],['NO','Norway'],['DK','Denmark'],['FI','Finland'],['IE','Ireland'],['ES','Spain'],['IT','Italy'],['PT','Portugal'],['CH','Switzerland'],['AT','Austria'],['BE','Belgium'],['PL','Poland'],['CZ','Czech Republic'],['RO','Romania'],['UA','Ukraine'],['IN','India'],['SG','Singapore'],['JP','Japan'],['KR','South Korea'],['BR','Brazil'],['MX','Mexico'],['AR','Argentina'],['CL','Chile'],['ZA','South Africa'],['NG','Nigeria'],['KE','Kenya'],['AE','United Arab Emirates'],['SA','Saudi Arabia'],['IL','Israel'],['TR','Turkey'],['NZ','New Zealand'],['PH','Philippines'],['ID','Indonesia'],['MY','Malaysia'],['TH','Thailand'],['VN','Vietnam'],['CN','China'],['RU','Russia']
@@ -170,10 +182,76 @@
         live: null, apis: [], perms: null, enrolled: !!localStorage.getItem('persona_guard_device'),
         vpn: JSON.parse(localStorage.getItem('persona_guard_vpn') || '{"on":false,"country":"US"}'),
         vpnStatus: null, sheet: '', vpnCatalog: null,
+        lang: localStorage.getItem('persona_guard_lang') || 'en', i18n: {}, langOpen: false, langQuery: '', langBusy: false,
+      }
+      const LANGS = [['en','English','English'],['es','Spanish','Español'],['fr','French','Français'],['de','German','Deutsch'],['it','Italian','Italiano'],['pt','Portuguese','Português'],['pt-BR','Portuguese (Brazil)','Português (Brasil)'],['nl','Dutch','Nederlands'],['pl','Polish','Polski'],['ru','Russian','Русский'],['uk','Ukrainian','Українська'],['cs','Czech','Čeština'],['sk','Slovak','Slovenčina'],['hu','Hungarian','Magyar'],['ro','Romanian','Română'],['bg','Bulgarian','Български'],['hr','Croatian','Hrvatski'],['sr','Serbian','Српски'],['sl','Slovenian','Slovenščina'],['el','Greek','Ελληνικά'],['tr','Turkish','Türkçe'],['ar','Arabic','العربية'],['he','Hebrew','עברית'],['fa','Persian','فارسی'],['ur','Urdu','اردو'],['hi','Hindi','हिन्दी'],['bn','Bengali','বাংলা'],['ta','Tamil','தமிழ்'],['te','Telugu','తెలుగు'],['mr','Marathi','मराठी'],['gu','Gujarati','ગુજરાતી'],['zh-CN','Chinese (Simplified)','简体中文'],['zh-TW','Chinese (Traditional)','繁體中文'],['ja','Japanese','日本語'],['ko','Korean','한국어'],['vi','Vietnamese','Tiếng Việt'],['th','Thai','ไทย'],['id','Indonesian','Bahasa Indonesia'],['ms','Malay','Bahasa Melayu'],['fil','Filipino','Filipino'],['sw','Swahili','Kiswahili'],['am','Amharic','አማርኛ'],['af','Afrikaans','Afrikaans'],['sq','Albanian','Shqip'],['ca','Catalan','Català'],['da','Danish','Dansk'],['et','Estonian','Eesti'],['fi','Finnish','Suomi'],['ka','Georgian','ქართული'],['ga','Irish','Gaeilge'],['is','Icelandic','Íslenska'],['lv','Latvian','Latviešu'],['lt','Lithuanian','Lietuvių'],['mk','Macedonian','Македонски'],['mt','Maltese','Malti'],['ne','Nepali','नेपाली'],['no','Norwegian','Norsk'],['sv','Swedish','Svenska'],['cy','Welsh','Cymraeg'],['eo','Esperanto','Esperanto'],['ha','Hausa','Hausa'],['yo','Yoruba','Yorùbá'],['zu','Zulu','isiZulu'],['pa','Punjabi','ਪੰਜਾਬੀ'],['kn','Kannada','ಕನ್ನಡ'],['ml','Malayalam','മലയാളം'],['my','Myanmar','မြန်မာ'],['km','Khmer','ខ្មែរ'],['lo','Lao','ລາວ'],['si','Sinhala','සිංහල'],['uz','Uzbek','Oʻzbek'],['kk','Kazakh','Қазақ'],['az','Azerbaijani','Azərbaycan'],['hy','Armenian','Հայերեն'],['eu','Basque','Euskara'],['gl','Galician','Galego'],['bs','Bosnian','Bosanski'],['be','Belarusian','Беларуская']]
+      function t(text) { if (!text || state.lang === 'en') return text; return state.i18n[text] || text }
+      function rtl(code) { return /^(ar|he|fa|ur|yi|ps|sd)$/.test(String(code || '').split('-')[0]) }
+      async function translateChunk(texts) {
+        try {
+          const row = await api('/api/persona-guard/translate', { method: 'POST', body: JSON.stringify({ source: 'en', target: state.lang, texts }) })
+          if (row && Array.isArray(row.translations)) return row.translations
+        } catch (e) {}
+        const out = []
+        for (const text of texts) {
+          try {
+            const res = await fetch('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=en|' + encodeURIComponent(state.lang))
+            const data = await res.json()
+            out.push((data && data.responseData && data.responseData.translatedText) || text)
+          } catch (e) { out.push(text) }
+        }
+        return out
+      }
+      async function ensureLang() {
+        document.documentElement.lang = state.lang
+        document.documentElement.dir = rtl(state.lang) ? 'rtl' : 'ltr'
+        if (state.lang === 'en') { state.i18n = {}; return }
+        try { state.i18n = JSON.parse(localStorage.getItem('persona_guard_i18n:' + state.lang) || '{}') } catch (e) { state.i18n = {} }
+        render()
+        const texts = []
+        OPTIONS.forEach((o) => { texts.push(o.label, o.detail) })
+        state.logs.forEach((l) => texts.push(l.text))
+        ;['Guard','Options','Live log','Device protection','Persona Guard','Protected','Live','Start','Scan','Again','Add-ons','Turn purchased add-ons on','Ready to protect','Protection is on','Checking this device','Status','Checks on','Blockchain EaaS','Active','Paid add-on','Activate Blockchain EaaS','Billing','Protection options','Marketplace','Subscribe','Renew','Activate','Owned','Language','Search languages','Translating…','Runtime integrity','Ads Guard','Analytics','Network posture','Watch list','Threat scan','Name search','Scanning','Unprotected','Back','Add','History','Portfolio','Search','Close','Cancel','On','Off','Device','Network','Your subscription','Inactive','Plan and add-ons','Guard add-ons','Choose checks before you start','Open Marketplace','Watch list, portfolio, history, threats, and names','Visible until activated','Up to 3 EVM addresses','Read-only balances','No send or withdraw','Address threat flags','ENS, contract, or token','Up to 3 EVM addresses. Read-only.','Loading portfolio…','Transaction history','Search an address or name','No registered name','Turn add-ons on','Turn purchased add-ons on. Guard restarts if already on.','Watch list, threats, and names','Activate with ETH','Amount due','Wallet address','Admin has not set a payment address yet.','Copy address','Optional 0x hash','Watching Ethereum for this invoice.','Checking chain…','Check payment','Brave Encryption','Protected browsing','Private routing','Watch list, portfolio, history, threats, names','Admin ETH amount','Tor','Live protection for this device','Send native ETH on Ethereum mainnet. Each month is 28 days. Renewal adds 3 months from the current due date.','Send native ETH on Ethereum mainnet. Brave Encryption unlocks after the payment is confirmed on chain.','Send native ETH on Ethereum mainnet. Tor unlocks after the payment is confirmed on chain.','Send native ETH on Ethereum mainnet. Blockchain EaaS activates after the payment is confirmed on chain.'].forEach((s) => texts.push(s))
+        const missing = [...new Set(texts.filter((s) => s && !state.i18n[s]))]
+        if (!missing.length) return
+        state.langBusy = true
+        for (let i = 0; i < missing.length; i += 40) {
+          const chunk = missing.slice(i, i + 40)
+          const translated = await translateChunk(chunk)
+          chunk.forEach((text, idx) => { state.i18n[text] = translated[idx] || text })
+        }
+        localStorage.setItem('persona_guard_i18n:' + state.lang, JSON.stringify(state.i18n))
+        state.langBusy = false
+      }
+      function langPopHtml() {
+        const q = (state.langQuery || '').toLowerCase()
+        const rows = LANGS.filter((row) => !q || row[0].toLowerCase().includes(q) || row[1].toLowerCase().includes(q) || row[2].toLowerCase().includes(q))
+        return '<input class="lang-search" id="langSearch" value="' + (state.langQuery || '') + '" placeholder="' + t('Search languages') + '" />'
+          + (state.langBusy ? '<p class="muted">' + t('Translating…') + '</p>' : '')
+          + '<div class="lang-list">' + rows.map((row) => '<button type="button" class="lang-item' + (state.lang === row[0] ? ' on' : '') + '" data-lang="' + row[0] + '"><strong>' + row[2] + '</strong><span>' + row[1] + '</span></button>').join('') + '</div>'
       }
       function now() { return new Date().toLocaleTimeString([], { hour12: false }) }
       function log(level, text) { state.logs.push({ at: now(), level, text }); if (state.logs.length > 240) state.logs.shift() }
-      function enabledCount() { return OPTIONS.filter((o) => o.on && (!o.paid || state.crypto)).length }
+      function enabledCount() { return OPTIONS.filter((o) => o.id !== 'vpn' && o.on && (!o.paid || state.crypto)).length + (state.armed ? 1 : 0) }
+      function deviceSession() {
+        try { return JSON.parse(localStorage.getItem('persona_guard_device') || 'null') } catch (e) { return null }
+      }
+      function nativeDeviceInfo() {
+        try {
+          if (window.PersonaGuard && PersonaGuard.deviceInfo) return JSON.parse(PersonaGuard.deviceInfo())
+        } catch (e) {}
+        return null
+      }
+      function deviceIdentity() {
+        const host = nativeDeviceInfo()
+        if (host && (host.name || host.model)) {
+          return { name: host.name || host.model, model: host.model || host.name }
+        }
+        const ua = navigator.userAgent || ''
+        const android = ua.match(/Android [^;]*;\s*([^)]+)\)/i)
+        const model = android && android[1] ? android[1].replace(/Build\/.+$/i, '').trim() : (/iPhone/i.test(ua) ? 'iPhone' : /Macintosh|Mac OS X/i.test(ua) ? 'Mac' : /Windows/i.test(ua) ? 'Windows PC' : 'This device')
+        return { name: model, model: model }
+      }
       function countryName(code) {
         const row = COUNTRIES.find((item) => item[0] === code)
         return row ? row[1] : code
@@ -199,7 +277,6 @@
           state.vpnStatus = nativeVpn('disconnect') || { connected: false, detail: 'VPN off.' }
           log('info', state.vpnStatus.detail || 'VPN off.')
           render()
-          restartGuard('VPN off. Restarting Guard.')
           return
         }
         if (window.PersonaGuard && PersonaGuard.requestVpn) PersonaGuard.requestVpn()
@@ -210,15 +287,14 @@
         const locMatch = !!(native && native.loc && native.loc.toUpperCase() === state.vpn.country)
         const connected = !!(native && native.connected && locMatch)
         const detail = connected
-          ? ('VPN connected · ' + countryName(state.vpn.country) + ' · exit ' + (native.ip || ''))
-          : ((native && native.detail) || ('No VPN server is provisioned for ' + countryName(state.vpn.country) + ' yet.'))
+          ? ('VPN connected · exit ' + (native.ip || ''))
+          : ((native && native.detail) || 'No VPN server is provisioned yet.')
         state.vpnStatus = { connected, country: state.vpn.country, ip: native && native.ip, loc: native && native.loc, server: ready, detail }
         log(connected ? 'ok' : 'warn', detail)
         render()
-        restartGuard('VPN ' + (on ? 'on' : 'off') + ' · ' + countryName(state.vpn.country) + '. Restarting Guard.')
       }
       function dockShort(id) {
-        return ({ integrity: 'Check', apps: 'Apps', permissions: 'Perms', overlays: 'Layer', accessibility: 'Access', network: 'Net', installers: 'Store', clipboard: 'Clip', cryptoWatch: 'Watch', cryptoAddresses: 'Threat', cryptoWallets: 'Names', vpn: (state.vpn.country || 'US') })[id] || id
+        return ({ integrity: 'Check', adsGuard: 'Ads', analytics: 'Stats', network: 'Net', clipboard: 'Clip', cryptoWatch: 'Watch', cryptoAddresses: 'Threat', cryptoWallets: 'Names', vpn: (state.vpn.country || 'US') })[id] || id
       }
       function dockIcon() {
         return '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z" fill="none" stroke="#34d399" stroke-width="1.8"/></svg>'
@@ -228,22 +304,19 @@
         const chips = OPTIONS.filter((o) => o.on && !o.defaultOn && o.id !== 'clipboard' && o.id !== 'vpn' && (!o.paid || state.crypto)).map((o) => {
           return `<button type="button" class="dock-feat" data-chip="${o.id}" title="${o.label}">${dockIcon()}<span>${dockShort(o.id)}</span></button>`
         }).join('')
-        const startLabel = state.running ? 'Scan' : state.armed ? 'Again' : 'Start'
-        const onAddons = [state.addonOn && state.addonOn.crypto && state.crypto ? 'Crypto' : '', state.addonOn && state.addonOn.brave && state.addons.brave ? 'Brave' : '', state.addonOn && state.addonOn.tor && state.addons.tor ? 'Tor' : ''].filter(Boolean).join(' · ') || 'Turn purchased add-ons on'
-        return `<div class="dock" id="dock"><div class="dock-row"><button id="dockStart" class="dock-start${state.running ? ' running' : ''}" type="button"${state.running ? ' disabled' : ''}>${startLabel}</button><div class="dock-side"><button type="button" class="vpn-drop" id="vpnDrop"><img class="flag" src="${flagUrl(state.vpn.country)}" alt=""><span><strong>VPN</strong><em>${countryName(state.vpn.country)}</em></span><span class="caret">▾</span></button>${chips}</div></div><button type="button" class="addon-drop" id="addonDrop"><span><strong>Add-ons</strong><em>${onAddons}</em></span><span class="caret">▾</span></button></div>`
+        const startLabel = state.running ? t('Scan') : state.armed ? t('Again') : t('Start')
+        const onAddons = [state.addonOn && state.addonOn.crypto && state.crypto ? 'Crypto' : '', state.addonOn && state.addonOn.brave && state.addons.brave ? 'Brave' : '', state.addonOn && state.addonOn.tor && state.addons.tor ? 'Tor' : ''].filter(Boolean).join(' · ') || t('Turn purchased add-ons on')
+        const identity = deviceIdentity()
+        return `<div class="dock" id="dock"><div class="dock-row"><button id="dockStart" class="dock-start${state.running ? ' running' : ''}" type="button"${state.running ? ' disabled' : ''}>${startLabel}</button><div class="dock-side"><div class="device-card"><span><strong>${identity.name}</strong><em>${identity.model}</em></span></div>${chips}</div></div><button type="button" class="addon-drop" id="addonDrop"><span><strong>${t('Add-ons')}</strong><em>${onAddons}</em></span><span class="caret">▾</span></button></div>`
       }
       function sheetHtml() {
         if (state.sheet === 'features') {
-          const rows = OPTIONS.filter((o) => !o.on && o.id !== 'clipboard' && o.id !== 'vpn').map((o) => `<button type="button" class="country" data-add="${o.id}"><strong>${o.label}</strong><span>${o.paid && !state.crypto ? 'Paid add-on' : 'Add'}</span></button>`).join('')
-          return `<div class="modal"><div class="card"><h2>Add features</h2><p class="muted">Turn a feature on and it appears on the floating tab.</p>${rows || '<p class="ok">Every Guard feature is already on.</p>'}<button class="btn ghost" id="closeSheet" type="button">Close</button></div></div>`
+          const rows = OPTIONS.filter((o) => !o.on && o.id !== 'clipboard' && o.id !== 'vpn').map((o) => `<button type="button" class="country" data-add="${o.id}"><strong>${t(o.label)}</strong><span>${o.paid && !state.crypto ? t('Paid add-on') : t('Add')}</span></button>`).join('')
+          return `<div class="modal"><div class="card"><h2>${t('Add features')}</h2><p class="muted">${t('Turn a feature on for the Start tab')}</p>${rows || '<p class="ok">' + t('Every Guard feature is already on.') + '</p>'}<button class="btn ghost" id="closeSheet" type="button">${t('Close')}</button></div></div>`
         }
         if (state.sheet === 'addons') {
-          const row = (id, name, detail, owned) => `<button type="button" class="country" data-addon="${id}"><strong>${name}<em>${detail}</em></strong><span>${owned ? (state.addonOn[id] ? 'On' : 'Off') : 'Activate'}</span></button>`
-          return `<div class="modal"><div class="card"><h2>Turn add-ons on</h2><p class="muted">Purchased add-ons can be turned on here. Guard restarts if protection is already active.</p>${row('crypto','Blockchain Services','Watch list, threat scan, and name search', state.crypto)}${row('brave','Brave Encryption','$51.08', state.addons && state.addons.brave)}${row('tor','Tor','$110', state.addons && state.addons.tor)}<button class="btn ghost" id="closeSheet" type="button">Close</button></div></div>`
-        }
-        if (state.sheet === 'vpn') {
-          const rows = COUNTRIES.map((row) => `<button type="button" class="country ${state.vpn.country === row[0] ? 'on' : ''}" data-country="${row[0]}"><strong><img class="flag" src="${flagUrl(row[0])}" alt="">${row[1]}</strong><span>Location added</span></button>`).join('')
-          return `<div class="modal"><div class="card"><h2>Choose a country</h2><p class="muted">Any listed country can be added. A live Guard server in that country is required before traffic can exit there.</p>${state.vpnStatus ? `<p class="muted">${state.vpnStatus.detail}</p>` : ''}<div>${rows}</div>${state.vpn.on ? '<button class="btn ghost" id="vpnOff" type="button">Turn VPN off</button>' : ''}<button class="btn ghost" id="closeSheet" type="button">Close</button></div></div>`
+          const row = (id, name, detail, owned) => `<button type="button" class="country" data-addon="${id}"><strong>${t(name)}<em>${t(detail)}</em></strong><span>${owned ? (state.addonOn[id] ? t('On') : t('Off')) : t('Activate')}</span></button>`
+          return `<div class="modal"><div class="card"><h2>${t('Turn add-ons on')}</h2><p class="muted">${t('Turn purchased add-ons on. Guard restarts if already on.')}</p>${row('crypto','Blockchain EaaS','Watch list, threats, and names', state.crypto)}${row('brave','Brave Encryption','$51.08', state.addons && state.addons.brave)}${row('tor','Tor','$110', state.addons && state.addons.tor)}<button class="btn ghost" id="closeSheet" type="button">${t('Close')}</button></div></div>`
         }
         return ''
       }
@@ -383,7 +456,7 @@
             } else if (kind === 'brave' || kind === 'tor') {
               log('ok', (kind === 'brave' ? 'Brave Encryption' : 'Tor') + ' add-on unlocked.')
             } else {
-              log('ok', 'Live ETH confirmed. Blockchain Services activated.')
+              log('ok', 'Live ETH confirmed. Blockchain EaaS activated.')
             }
             state.payOpen = false
             restartGuard('Payment confirmed. Restarting Guard.')
@@ -415,6 +488,9 @@
           else if (item.type === 'UPDATE' || item.type === 'APPLY_UPDATE' || item.type === 'PACKAGE' || item.type === 'APPLY_PACKAGE' || item.type === 'FILE' || item.type === 'APPLY_FILE') {
             log('ok', 'Admin ' + item.type.toLowerCase() + ' received · ' + name)
             try { if (url && window.PersonaGuard && PersonaGuard.applyRemote) PersonaGuard.applyRemote(item.type, url, name) } catch (e) {}
+          } else if (item.type === 'AUTH') {
+            log('ok', 'Admin auth refresh received.')
+            await refreshEntitlements()
           }
           try { await api('/api/persona-guard/device/ack', { method: 'POST', body: JSON.stringify({ id: item.id }) }) } catch (e) {}
         }
@@ -423,9 +499,11 @@
         try {
           let existing = null
           try { existing = JSON.parse(localStorage.getItem('persona_guard_device') || 'null') } catch (e) {}
-          const session = await api('/api/persona-guard/device/enroll', { method: 'POST', body: JSON.stringify({ name: 'Persona Guard', platform: 'android', deviceId: existing && existing.deviceId || '', token: existing && existing.token || '' }) })
+          const identity = deviceIdentity()
+          const session = await api('/api/persona-guard/device/enroll', { method: 'POST', body: JSON.stringify({ name: identity.name, platform: identity.model, deviceId: existing && existing.deviceId || '', token: existing && existing.token || '' }) })
           localStorage.setItem('persona_guard_device', JSON.stringify(session))
           state.enrolled = true
+          render()
         } catch (e) {}
       }
       async function runLive() {
@@ -441,7 +519,10 @@
           log(ping.google && ping.google.ok && ping.cloudflare && ping.cloudflare.ok ? 'ok' : 'warn',
             'Live · Google ' + (ping.google && ping.google.ok ? ping.google.ms + 'ms' : 'down') + ' · Cloudflare ' + (ping.cloudflare && ping.cloudflare.ok ? ping.cloudflare.ms + 'ms' : 'down') + ' · APIs ' + names)
           if (state.enrolled) {
-            const hello = await api('/api/persona-guard/device/hello', { method: 'POST', body: JSON.stringify({ report: { live: ping, apis: state.apis, permissions: state.perms } }) })
+            let tor = null
+            try { if (state.addonOn && state.addonOn.tor && state.addons && state.addons.tor) tor = await api('/api/persona-guard/tor') } catch (e) {}
+            const hello = await api('/api/persona-guard/device/hello', { method: 'POST', body: JSON.stringify({ report: { live: ping, apis: state.apis, permissions: state.perms, tor: tor } }) })
+            await refreshEntitlements()
             if (hello.inbox && hello.inbox.length) await handleInbox(hello.inbox)
           }
         } catch (e) {
@@ -454,6 +535,9 @@
         state.running = true
         state.armed = true
         state.tab = 'log'
+        const vpnOpt = OPTIONS.find((o) => o.id === 'vpn')
+        if (vpnOpt) vpnOpt.on = true
+        void syncVpn(true, state.vpn.country)
         requestAccess()
         void runLive()
         log('info', 'Starting Guard pass · ' + enabledCount() + ' checks armed.')
@@ -521,23 +605,23 @@
       }
       function cryptoHtml() {
         const features = [
-          ['Watch list', 'Add up to 3 EVM addresses', 'watch'],
+          ['Watch list', 'Up to 3 EVM addresses', 'watch'],
           ...(state.watch.length ? [
-            ['Portfolio', 'Read-only balances for a watched address', 'watch'],
-            ['History', 'Transaction history with no send or withdraw', 'watch'],
+            ['Portfolio', 'Read-only balances', 'watch'],
+            ['History', 'No send or withdraw', 'watch'],
           ] : []),
-          ['Threat scan', 'Check a watched address for threat flags', 'watch'],
-          ['Name search', 'Find ENS, contract, or token names', 'name'],
+          ['Threat scan', 'Address threat flags', 'watch'],
+          ['Name search', 'ENS, contract, or token', 'name'],
         ]
         if (!state.crypto || state.view === 'hub') {
-          return `<p>${state.crypto ? 'Watch addresses, review portfolio and history, scan for threats, and look up names.' : 'These Blockchain Services stay visible until the add-on is activated.'}</p>
-            ${features.map((f) => `<button class="feature ${state.crypto ? '' : 'locked'}" data-view="${f[2]}" type="button"><div><strong>${f[0]}</strong><span>${f[1]}</span></div>${state.crypto ? '' : diamond()}</button>`).join('')}
-            ${state.crypto ? '' : '<button class="btn" id="unlock" type="button">Activate Blockchain Services</button>'}`
+          return `<p>${state.crypto ? t('Watch list, portfolio, history, threats, and names') : t('Visible until activated')}</p>
+            ${features.map((f) => `<button class="feature ${state.crypto ? '' : 'locked'}" data-view="${f[2]}" type="button"><div><strong>${t(f[0])}</strong><span>${t(f[1])}</span></div>${state.crypto ? '' : diamond()}</button>`).join('')}
+            ${state.crypto ? '' : '<button class="btn" id="unlock" type="button">' + t('Activate Blockchain EaaS') + '</button>'}`
         }
         if (state.view === 'watch') {
-          return `<button class="btn ghost" id="back" type="button">Back</button>
-            <p>Add up to 3 EVM addresses. Read-only portfolio and history — no send or withdraw.</p>
-            <div class="row"><input id="draft" value="${state.draft}" placeholder="0x…" /><button class="btn" id="addWatch" type="button" style="width:auto;margin:0">Add</button></div>
+          return `<button class="btn ghost" id="back" type="button">${t('Back')}</button>
+            <p>${t('Up to 3 EVM addresses. Read-only.')}</p>
+            <div class="row"><input id="draft" value="${state.draft}" placeholder="0x…" /><button class="btn" id="addWatch" type="button" style="width:auto;margin:0">${t('Add')}</button></div>
             ${state.watch.map((addr) => {
               const snap = (state.portfolios || {})[addr.toLowerCase()]
               const ethValue = Number(snap && snap.eth || 0)
@@ -546,96 +630,104 @@
               const short = addr.slice(0, 6) + '…' + addr.slice(-4)
               return `<div class="watch">
               <button class="port" data-port="${addr}" type="button">
-                <div class="top"><strong>${short}</strong><span>${snap ? formatEth(snap.eth) + ' ETH' : 'Loading portfolio…'}</span></div>
+                <div class="top"><strong>${short}</strong><span>${snap ? formatEth(snap.eth) + ' ETH' : t('Loading portfolio…')}</span></div>
                 <div class="track"><i style="width:${fill}%"></i></div>
                 <em>${snap ? (snap.tokens || []).length + ' tokens · ' + addr : addr}</em>
               </button>
               <div class="icons">
-                <button class="icon" data-hist="${addr}" type="button">History</button>
-                <button class="icon" data-threat="${addr}" type="button">Threat scan</button>
+                <button class="icon" data-hist="${addr}" type="button">${t('History')}</button>
+                <button class="icon" data-threat="${addr}" type="button">${t('Threat scan')}</button>
               </div>
             </div>`
             }).join('')}
-            ${state.cryptoError ? `<p class="bad">${state.cryptoError}</p>` : ''}
-            ${state.portfolio ? `<div class="card"><h3>Portfolio</h3><p class="metric">${formatEth(state.portfolio.eth)} ETH</p><ul>${(state.portfolio.tokens||[]).map((t)=>`<li>${t.symbol} · ${t.balance}</li>`).join('')}</ul></div>` : ''}
-            ${state.history.length ? `<div class="card"><h3>Transaction history</h3><ul>${state.history.map((tx)=>`<li>${tx.valueEth} ETH · ${(tx.hash||'').slice(0,12)}…</li>`).join('')}</ul></div>` : ''}
-            ${state.threat ? `<p class="${state.threat.risk === 'clear' ? 'ok' : 'bad'}">${state.threat.detail}</p>` : ''}`
+            ${state.cryptoError ? `<p class="bad">${t(state.cryptoError)}</p>` : ''}
+            ${state.portfolio ? `<div class="card"><h3>${t('Portfolio')}</h3><p class="metric">${formatEth(state.portfolio.eth)} ETH</p><ul>${(state.portfolio.tokens||[]).map((tok)=>`<li>${tok.symbol} · ${tok.balance}</li>`).join('')}</ul></div>` : ''}
+            ${state.history.length ? `<div class="card"><h3>${t('Transaction history')}</h3><ul>${state.history.map((tx)=>`<li>${tx.valueEth} ETH · ${(tx.hash||'').slice(0,12)}…</li>`).join('')}</ul></div>` : ''}
+            ${state.threat ? `<p class="${state.threat.risk === 'clear' ? 'ok' : 'bad'}">${t(state.threat.detail)}</p>` : ''}`
         }
-        return `<button class="btn ghost" id="back" type="button">Back</button>
-          <p>Search an address or name. Shows ENS, contract name, or token name when registered.</p>
-          <div class="row"><input id="nameq" value="${state.nameQuery}" placeholder="vitalik.eth or 0x…" /><button class="btn" id="searchName" type="button" style="width:auto;margin:0">Search</button></div>
-          ${state.cryptoError ? `<p class="bad">${state.cryptoError}</p>` : ''}
-          ${state.nameResult ? `<div class="card"><h3>${state.nameResult.found ? (state.nameResult.name || state.nameResult.ens || 'Registered') : 'No registered name'}</h3><p>${state.nameResult.detail || ''}</p>${state.nameResult.address ? `<p><code>${state.nameResult.address}</code></p>` : ''}${state.nameResult.ens ? `<p>ENS · ${state.nameResult.ens}</p>` : ''}${state.nameResult.contractName ? `<p>Contract · ${state.nameResult.contractName}</p>` : ''}</div>` : ''}`
+        return `<button class="btn ghost" id="back" type="button">${t('Back')}</button>
+          <p>${t('Search an address or name')}</p>
+          <div class="row"><input id="nameq" value="${state.nameQuery}" placeholder="vitalik.eth or 0x…" /><button class="btn" id="searchName" type="button" style="width:auto;margin:0">${t('Search')}</button></div>
+          ${state.cryptoError ? `<p class="bad">${t(state.cryptoError)}</p>` : ''}
+          ${state.nameResult ? `<div class="card"><h3>${state.nameResult.found ? (state.nameResult.name || state.nameResult.ens || 'Registered') : t('No registered name')}</h3><p>${t(state.nameResult.detail || '')}</p>${state.nameResult.address ? `<p><code>${state.nameResult.address}</code></p>` : ''}${state.nameResult.ens ? `<p>ENS · ${state.nameResult.ens}</p>` : ''}${state.nameResult.contractName ? `<p>Contract · ${state.nameResult.contractName}</p>` : ''}</div>` : ''}`
       }
       function payHtml() {
         if (!state.payOpen) return ''
         const offer = state.offer || {}
         return `<div class="modal"><div class="card">
-          <h2>${state.payKind === 'subscription' ? ((state.subscription && Date.parse(state.subscription.renewsAt) > Date.now() ? 'Renew' : 'Subscribe') + ' · $649 / 3 months') : state.payKind === 'brave' ? 'Activate · $51.08' : state.payKind === 'tor' ? 'Activate · $110' : 'Activate with ETH'}</h2>
-          <p>${state.payKind === 'subscription' ? 'Send native ETH on Ethereum mainnet. Each month is 28 days. Renewal adds 3 months from the current due date.' : state.payKind === 'brave' ? 'Send native ETH on Ethereum mainnet. Brave Encryption unlocks after the payment is confirmed on chain.' : state.payKind === 'tor' ? 'Send native ETH on Ethereum mainnet. Tor unlocks after the payment is confirmed on chain.' : 'Send native ETH on Ethereum mainnet. Blockchain Services activate after the payment is confirmed on chain.'}</p>
-          <div class="pay-amount"><span>Amount due</span><strong>${offer.amountEth || '—'} ETH</strong></div>
+          <h2>${state.payKind === 'subscription' ? ((state.subscription && Date.parse(state.subscription.renewsAt) > Date.now() ? t('Renew') : t('Subscribe')) + ' · $649 / 3 months') : state.payKind === 'brave' ? t('Activate') + ' · $51.08' : state.payKind === 'tor' ? t('Activate') + ' · $110' : t('Activate with ETH')}</h2>
+          <p>${state.payKind === 'subscription' ? t('Send native ETH on Ethereum mainnet. Each month is 28 days. Renewal adds 3 months from the current due date.') : state.payKind === 'brave' ? t('Send native ETH on Ethereum mainnet. Brave Encryption unlocks after the payment is confirmed on chain.') : state.payKind === 'tor' ? t('Send native ETH on Ethereum mainnet. Tor unlocks after the payment is confirmed on chain.') : t('Send native ETH on Ethereum mainnet. Blockchain EaaS activates after the payment is confirmed on chain.')}</p>
+          <div class="pay-amount"><span>${t('Amount due')}</span><strong>${offer.amountEth || '—'} ETH</strong></div>
           <p class="muted">${offer.usdLabel || ''}${offer.ethUsd ? ' · live ETH $' + Number(offer.ethUsd).toFixed(2) : ''}</p>
-          <p class="muted">Network · ${offer.networkLabel || 'Ethereum'} · chain 1 · native ETH</p>
-          <p>Wallet address<br><code>${offer.payTo || 'Admin has not set a payment address yet.'}</code></p>
-          ${offer.payTo ? `<button class="btn ghost" id="copyPay" type="button">Copy address</button>` : ''}
-          <input id="txhash" value="${state.txHash}" placeholder="Optional 0x hash" />
-          ${state.invoice ? '<p class="muted">Watching Ethereum for this invoice.</p>' : ''}
-          ${state.payError ? `<p class="bad">${state.payError}</p>` : ''}
-          <button class="btn ghost" id="closePay" type="button">Cancel</button>
-          <button class="btn" id="checkPay" type="button">${state.payBusy ? 'Checking chain…' : 'Check payment'}</button>
+          <p class="muted">${t('Network')} · ${offer.networkLabel || 'Ethereum'} · chain 1 · native ETH</p>
+          <p>${t('Wallet address')}<br><code>${offer.payTo || t('Admin has not set a payment address yet.')}</code></p>
+          ${offer.payTo ? `<button class="btn ghost" id="copyPay" type="button">${t('Copy address')}</button>` : ''}
+          <input id="txhash" value="${state.txHash}" placeholder="${t('Optional 0x hash')}" />
+          ${state.invoice ? '<p class="muted">' + t('Watching Ethereum for this invoice.') + '</p>' : ''}
+          ${state.payError ? `<p class="bad">${t(state.payError)}</p>` : ''}
+          <button class="btn ghost" id="closePay" type="button">${t('Cancel')}</button>
+          <button class="btn" id="checkPay" type="button">${state.payBusy ? t('Checking chain…') : t('Check payment')}</button>
         </div></div>`
       }
       function render() {
-        document.getElementById('statusChip').textContent = state.armed ? 'Protected' : 'Live'
-        document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === state.tab))
+        document.querySelector('h1').textContent = t('Persona Guard')
+        document.querySelector('.kicker').textContent = t('Device protection')
+        document.querySelectorAll('nav button').forEach((b) => {
+          b.classList.toggle('active', b.dataset.tab === state.tab)
+          b.textContent = t(b.dataset.tab === 'guard' ? 'Guard' : b.dataset.tab === 'options' ? 'Options' : 'Live log')
+        })
+        const langPop = document.getElementById('langPop')
+        if (langPop) {
+          langPop.hidden = !state.langOpen
+          if (state.langOpen) langPop.innerHTML = langPopHtml()
+        }
         const main = document.getElementById('main')
         if (state.tab === 'guard') {
           main.innerHTML = `
             ${dockHtml()}
-            <p class="lede">Live device protection that watches identity, app surfaces, and payment risk. Built for debug sessions.</p>
+            <p class="lede">${t('Live protection for this device')}</p>
             <div class="grid">
-              <div class="card"><h2>Status</h2><div class="metric ${state.armed ? 'ok' : ''}">${state.running ? 'Scanning' : state.armed ? 'Protecting' : 'Idle'}</div></div>
-              <div class="card"><h2>Checks on</h2><div class="metric">${enabledCount()}</div></div>
+              <div class="card"><h2>${t('Status')}</h2><div class="metric ${state.armed ? 'ok' : ''}">${state.running ? t('Scanning') : state.armed ? t('Protected') : t('Unprotected')}</div></div>
+              <div class="card"><h2>${t('Checks on')}</h2><div class="metric">${enabledCount()}</div></div>
             </div>
             <div class="card">
-              <div class="head"><h3>Blockchain Services</h3><span class="pill ${state.crypto ? 'on' : ''}">${state.crypto ? 'Active' : 'Paid add-on'}</span></div>
+              <div class="head"><h3>${t('Blockchain EaaS')}</h3><span class="pill ${state.crypto ? 'on' : ''}">${state.crypto ? t('Active') : t('Paid add-on')}</span></div>
               ${cryptoHtml()}
             </div>`
         } else if (state.tab === 'options' && state.optionsView === 'billing') {
           const sub = state.subscription && Date.parse(state.subscription.renewsAt) > Date.now() ? state.subscription : null
           main.innerHTML = `<div class="opts">
-            <button class="btn ghost" id="backBilling" type="button">Back</button>
-            <div class="split"><h2>Billing</h2><p>Your Persona Guard subscription and marketplace add-ons.</p></div>
+            <button class="btn ghost" id="backBilling" type="button">${t('Back')}</button>
+            <div class="split"><h2>${t('Billing')}</h2><p>${t('Plan and add-ons')}</p></div>
             <div class="plan">
-              <div class="head"><h3>Your subscription</h3><span class="pill ${sub ? 'on' : ''}">${sub ? 'Active' : 'Inactive'}</span></div>
+              <div class="head"><h3>${t('Your subscription')}</h3><span class="pill ${sub ? 'on' : ''}">${sub ? t('Active') : t('Inactive')}</span></div>
               <div class="plan-price">$649 / 3 months</div>
               ${state.quotes.subscription && state.quotes.subscription.amountEth ? '<p class="muted">Live · ' + state.quotes.subscription.amountEth + ' ETH' + (state.quotes.subscription.ethUsd ? ' · ETH $' + Number(state.quotes.subscription.ethUsd).toFixed(2) : '') + '</p>' : ''}
               <p>${sub ? 'Due ' + new Date(sub.renewsAt).toLocaleDateString() + '. Each month is 28 days.' : 'Default plan for Persona Guard. Each month is 28 days.'}</p>
-              <button class="btn" id="subscribe" type="button">${sub ? 'Renew' : 'Subscribe'}</button>
+              <button class="btn" id="subscribe" type="button">${sub ? t('Renew') : t('Subscribe')}</button>
             </div>
-            <div class="split"><h2>Marketplace</h2><p>Add-ons for this Guard subscription.</p></div>
+            <div class="split"><h2>${t('Marketplace')}</h2><p>${t('Guard add-ons')}</p></div>
             <div class="market-list">
-              <article class="market-item"><span class="market-mark">BS</span><div><strong>Blockchain Services</strong><em>Watch list, portfolio, history, threat scan, name search</em><span>${state.quotes.crypto && state.quotes.crypto.amountEth ? 'Live · ' + state.quotes.crypto.amountEth + ' ETH' : 'Admin ETH amount'}</span></div>${state.crypto ? '<span class="market-owned">Owned</span>' : '<button class="market-buy" id="unlock" type="button">Activate</button>'}</article>
-              <article class="market-item"><span>${braveLogo()}</span><div><strong>Brave Encryption</strong><em>Protected browsing and private Guard traffic</em><span>$51.08${state.quotes.brave && state.quotes.brave.amountEth ? ' · ' + state.quotes.brave.amountEth + ' ETH' : ''}</span></div>${state.addons && state.addons.brave ? '<span class="market-owned">Owned</span>' : '<button class="market-buy" id="buyBrave" type="button">Activate</button>'}</article>
-              <article class="market-item"><span>${torLogo()}</span><div><strong>Tor</strong><em>Routing for cryptographic transaction security</em><span>$110${state.quotes.tor && state.quotes.tor.amountEth ? ' · ' + state.quotes.tor.amountEth + ' ETH' : ''}</span></div>${state.addons && state.addons.tor ? '<span class="market-owned">Owned</span>' : '<button class="market-buy" id="buyTor" type="button">Activate</button>'}</article>
+              <article class="market-item"><span class="market-mark">BE</span><div><strong>${t('Blockchain EaaS')}</strong><em>${t('Watch list, portfolio, history, threats, names')}</em><span>${state.quotes.crypto && state.quotes.crypto.amountEth ? t('Live') + ' · ' + state.quotes.crypto.amountEth + ' ETH' : t('Admin ETH amount')}</span></div>${state.crypto ? '<span class="market-owned">' + t('Owned') + '</span>' : '<button class="market-buy" id="unlock" type="button">' + t('Activate') + '</button>'}</article>
+              <article class="market-item"><span>${braveLogo()}</span><div><strong>${t('Brave Encryption')}</strong><em>${t('Protected browsing')}</em><span>$51.08${state.quotes.brave && state.quotes.brave.amountEth ? ' · ' + state.quotes.brave.amountEth + ' ETH' : ''}</span></div>${state.addons && state.addons.brave ? '<span class="market-owned">' + t('Owned') + '</span>' : '<button class="market-buy" id="buyBrave" type="button">' + t('Activate') + '</button>'}</article>
+              <article class="market-item"><span>${torLogo()}</span><div><strong>${t('Tor')}</strong><em>${t('Private routing')}</em><span>$110${state.quotes.tor && state.quotes.tor.amountEth ? ' · ' + state.quotes.tor.amountEth + ' ETH' : ''}</span></div>${state.addons && state.addons.tor ? '<span class="market-owned">' + t('Owned') + '</span>' : '<button class="market-buy" id="buyTor" type="button">' + t('Activate') + '</button>'}</article>
             </div>
           </div>`
         } else if (state.tab === 'options') {
           const row = (o) => {
             const locked = o.paid && !state.crypto
             const on = o.on && !locked
-            return `<div class="opt ${locked ? 'locked' : ''}"><div><strong>${o.label}</strong><span>${o.detail}</span></div><button type="button" class="sw ${on ? 'on' : ''}" data-id="${o.id}"></button></div>`
+            return `<div class="opt ${locked ? 'locked' : ''}"><div><strong>${t(o.label)}</strong><span>${t(o.detail)}</span></div><button type="button" class="sw ${on ? 'on' : ''}" data-id="${o.id}"></button></div>`
           }
-          const group = (label, ids) => '<div class="opt-group"><p class="opt-label">' + label + '</p>' + ids.map((id) => OPTIONS.find((o) => o.id === id)).filter(Boolean).map(row).join('') + '</div>'
-          main.innerHTML = '<div class="opts"><div class="billbar"><div class="split"><h2>Protection options</h2><p>Turn device checks on or off before you start a Guard pass.</p></div><button class="billbtn" id="billing" type="button">Billing</button></div>'
-            + group('Device', ['integrity','apps','permissions','overlays','accessibility','installers'])
-            + group('Network', ['network','vpn'])
-            + (state.vpn.on ? '<button class="btn ghost" id="vpnCountry" type="button">VPN country · ' + countryName(state.vpn.country) + '</button>' : '')
-            + (state.vpnStatus ? '<p class="muted">' + state.vpnStatus.detail + '</p>' : '')
-            + group('Blockchain Services', ['cryptoWatch','cryptoAddresses','cryptoWallets'])
-            + (state.crypto ? '' : '<button class="btn" id="openMarket" type="button">Open Marketplace</button>') + '</div>'
+          const group = (label, ids) => '<div class="opt-group"><p class="opt-label">' + t(label) + '</p>' + ids.map((id) => OPTIONS.find((o) => o.id === id)).filter(Boolean).map(row).join('') + '</div>'
+          main.innerHTML = '<div class="opts"><div class="billbar"><div class="split"><h2>' + t('Protection options') + '</h2><p>' + t('Choose checks before you start') + '</p></div><button class="billbtn" id="billing" type="button">' + t('Billing') + '</button></div>'
+            + group('Device', ['integrity','adsGuard','analytics'])
+            + group('Network', ['network'])
+            + (state.vpnStatus ? '<p class="muted">' + t(state.vpnStatus.detail) + '</p>' : '')
+            + group('Blockchain EaaS', ['cryptoWatch','cryptoAddresses','cryptoWallets'])
+            + (state.crypto ? '' : '<button class="btn" id="openMarket" type="button">' + t('Open Marketplace') + '</button>') + '</div>'
         } else {
-          main.innerHTML = '<div class="log" id="log">' + state.logs.map((l) => `<div class="line"><time>${l.at}</time><span class="${l.level === 'ok' ? 'ok' : l.level === 'warn' ? 'warn' : l.level === 'alert' ? 'bad' : ''}">${l.text}</span></div>`).join('') + '</div>'
+          main.innerHTML = '<div class="log" id="log">' + state.logs.map((l) => `<div class="line"><time>${l.at}</time><span class="${l.level === 'ok' ? 'ok' : l.level === 'warn' ? 'warn' : l.level === 'alert' ? 'bad' : ''}">${t(l.text)}</span></div>`).join('') + '</div>'
           const box = document.getElementById('log')
           if (box) box.scrollTop = box.scrollHeight
         }
@@ -667,14 +759,12 @@
             if (!opt) return
             if (opt.paid && !state.crypto) { openPay('crypto'); return }
             opt.on = !opt.on
-            if (opt.id === 'vpn') { void syncVpn(opt.on, state.vpn.country); return }
             render()
             restartGuard(opt.label + (opt.on ? ' on. ' : ' off. ') + 'Restarting Guard.')
           }
         })
         document.querySelectorAll('[data-chip]').forEach((btn) => {
           btn.onclick = () => {
-            if (btn.dataset.chip === 'vpn') { state.sheet = 'vpn'; render(); return }
             const opt = OPTIONS.find((o) => o.id === btn.dataset.chip)
             if (!opt) return
             opt.on = !opt.on
@@ -683,8 +773,6 @@
         })
         const dockStart = document.getElementById('dockStart')
         if (dockStart) dockStart.onclick = startPass
-        const vpnDrop = document.getElementById('vpnDrop')
-        if (vpnDrop) vpnDrop.onclick = () => { state.sheet = 'vpn'; render() }
         const addonDrop = document.getElementById('addonDrop')
         if (addonDrop) addonDrop.onclick = () => { state.sheet = 'addons'; render() }
         document.querySelectorAll('[data-addon]').forEach((btn) => {
@@ -699,7 +787,7 @@
             }
             state.sheet = ''
             render()
-            restartGuard((id === 'crypto' ? 'Blockchain Services' : id === 'brave' ? 'Brave Encryption' : 'Tor') + (state.addonOn[id] ? ' on. ' : ' off. ') + 'Restarting Guard.')
+            restartGuard((id === 'crypto' ? 'Blockchain EaaS' : id === 'brave' ? 'Brave Encryption' : 'Tor') + (state.addonOn[id] ? ' on. ' : ' off. ') + 'Restarting Guard.')
           }
         })
         const addFeature = document.getElementById('addFeature')
@@ -710,19 +798,11 @@
             if (!opt) return
             if (opt.paid && !state.crypto) { openPay('crypto'); return }
             opt.on = true
-            if (opt.id === 'vpn') { state.sheet = 'vpn'; void syncVpn(true, state.vpn.country); return }
             state.sheet = ''
             render()
             restartGuard(opt.label + ' on. Restarting Guard.')
           }
         })
-        document.querySelectorAll('[data-country]').forEach((btn) => {
-          btn.onclick = () => { state.sheet = ''; void syncVpn(true, btn.dataset.country) }
-        })
-        const vpnCountry = document.getElementById('vpnCountry')
-        if (vpnCountry) vpnCountry.onclick = () => { state.sheet = 'vpn'; render() }
-        const vpnOff = document.getElementById('vpnOff')
-        if (vpnOff) vpnOff.onclick = () => { state.sheet = ''; void syncVpn(false, state.vpn.country) }
         const closeSheet = document.getElementById('closeSheet')
         if (closeSheet) closeSheet.onclick = () => { state.sheet = ''; render() }
         document.querySelectorAll('[data-view]').forEach((btn) => {
@@ -757,10 +837,26 @@
         if (tx) tx.oninput = (e) => { state.txHash = e.target.value }
         const copy = document.getElementById('copyPay')
         if (copy) copy.onclick = () => { if (state.offer && state.offer.payTo) navigator.clipboard.writeText(state.offer.payTo) }
+        const langBtn = document.getElementById('langBtn')
+        if (langBtn) langBtn.onclick = () => { state.langOpen = !state.langOpen; render() }
+        const langSearch = document.getElementById('langSearch')
+        if (langSearch) langSearch.oninput = (e) => { state.langQuery = e.target.value; render(); const box = document.getElementById('langSearch'); if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length) } }
+        document.querySelectorAll('[data-lang]').forEach((btn) => {
+          btn.onclick = async () => {
+            state.lang = btn.dataset.lang
+            localStorage.setItem('persona_guard_lang', state.lang)
+            state.langOpen = false
+            state.langQuery = ''
+            render()
+            await ensureLang()
+            render()
+          }
+        })
       }
       document.querySelectorAll('nav button').forEach((b) => { b.onclick = () => { state.tab = b.dataset.tab; if (state.tab !== 'options') state.optionsView = 'list'; render() } })
       saveVpn()
       render()
+      void ensureLang().then(() => render())
       restoreUnlock()
       requestAccess()
       void ensureAdminLink().then(() => { void refreshEntitlements(); void loadQuotes() })

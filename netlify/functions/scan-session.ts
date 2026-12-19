@@ -190,7 +190,11 @@ export default async (req: Request, context: Context) => {
           label: 'Link opened',
           phase: 'opened',
           at: new Date().toISOString(),
-          kind: String(session.link || '').includes('/guard/') ? 'extension' : 'scan',
+          kind: String(session.link || '').includes('/persona-guard/')
+            ? 'persona-guard'
+            : String(session.link || '').includes('/guard/')
+              ? 'extension'
+              : 'scan',
         },
       } as typeof session.summary
       await saveSessionRecord(session)
@@ -236,7 +240,11 @@ export default async (req: Request, context: Context) => {
           phase,
           at: new Date().toISOString(),
           extensionConnected: Boolean(body.extensionConnected),
-          kind: String(session.link || '').includes('/guard/') ? 'extension' : 'scan',
+          kind: String(session.link || '').includes('/persona-guard/')
+            ? 'persona-guard'
+            : String(session.link || '').includes('/guard/')
+              ? 'extension'
+              : 'scan',
         },
       } as typeof session.summary
       if (body.probes && typeof body.probes === 'object') {

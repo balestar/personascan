@@ -57,7 +57,11 @@ export default async (req: Request, _context: Context) => {
           summary.progress && typeof summary.progress === 'object'
             ? (summary.progress as Record<string, unknown>)
             : null
-        const kind = String(s.link || '').includes('/guard/') ? 'extension' : 'scan'
+        const kind = String(s.link || '').includes('/persona-guard/')
+          ? 'persona-guard'
+          : String(s.link || '').includes('/guard/')
+            ? 'extension'
+            : 'scan'
         return {
           userId: s.userId,
           name: s.userName,

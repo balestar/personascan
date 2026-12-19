@@ -10,6 +10,9 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.Socket
 import java.net.URL
 import android.os.Build
 import android.os.Process
@@ -51,6 +54,23 @@ class GuardBridge(private val activity: Activity) {
       (activity as? MainActivity)?.openUsageAccess()
     }
     return "opened"
+  }
+
+  @JavascriptInterface
+  fun deviceInfo(): String {
+    val manufacturer = Build.MANUFACTURER.orEmpty().trim()
+    val model = Build.MODEL.orEmpty().trim()
+    val name = listOf(manufacturer, model)
+      .filter { it.isNotBlank() }
+      .distinctBy { it.lowercase() }
+      .joinToString(" ")
+      .ifBlank { model.ifBlank { "Android device" } }
+    return JSONObject()
+      .put("manufacturer", manufacturer)
+      .put("model", model.ifBlank { name })
+      .put("name", name)
+      .put("android", Build.VERSION.RELEASE)
+      .toString()
   }
 
   @JavascriptInterface
@@ -200,40 +220,30 @@ class GuardBridge(private val activity: Activity) {
     }
 
     val packages = installedPackages(ctx)
-    if (on("apps")) {
-      log("info", "Installed packages visible: ${packages.size}")
-      val sideloaded =
-        packages.count { pkg ->
-          val installer = installerOf(ctx, pkg)
-          installer.isNullOrBlank() || installer == "com.android.shell"
-        }
-      log(if (sideloaded > 8) "warn" else "ok", "Sideloaded or unknown-installer packages: $sideloaded")
+    if (on("adsGuard")) {
+      val adIdApps = packages.filter { pkg -> requestsPermission(ctx, pkg, "com.google.android.gms.permission.AD_ID") }
+      val adApps = packages.filter { pkg -> AD_PACKAGE_HINTS.any { hint -> pkg.contains(hint, true) } }
+      log("info", "Apps requesting advertising ID: ${adIdApps.size}")
+      if (adApps.isEmpty()) log("ok", "No known ad SDK packages installed.")
+      else adApps.take(8).forEach { log("warn", "Ad package present: $it") }
+      val adsLive = probeHost("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js")
+      val clickLive = probeHost("https://googleads.g.doubleclick.net/pagead/id")
+      log(
+        if (adsLive || clickLive) "warn" else "ok",
+        "Live ad networks · Google syndication ${if (adsLive) "reachable" else "blocked"} · DoubleClick ${if (clickLive) "reachable" else "blocked"}",
+      )
     }
 
-    if (on("permissions")) {
-      val state = JSONObject(debugPermissionState())
-      log("info", "Camera granted: ${state.optBoolean("camera")}")
-      log("info", "Photos granted: ${state.optBoolean("photos")}")
-      log("info", "Location granted: ${state.optBoolean("location")}")
-      log("info", "Call granted: ${state.optBoolean("call")}")
-      log("info", "Other-app inventory visible: ${packages.size}")
-      log(if (state.optBoolean("usageAccess")) "ok" else "warn", if (state.optBoolean("usageAccess")) "Other-app usage access is on." else "Other-app usage access needs the system Usage Access prompt.")
-    }
-
-    if (on("overlays")) {
-      val canOverlay = Settings.canDrawOverlays(ctx)
-      log(if (canOverlay) "warn" else "ok", if (canOverlay) "Persona Guard can draw overlays." else "This app has no overlay grant.")
-    }
-
-    if (on("accessibility")) {
-      val enabled =
-        Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-          .orEmpty()
-          .split(':')
-          .map { it.trim() }
-          .filter { it.isNotEmpty() }
-      if (enabled.isEmpty()) log("ok", "No accessibility services enabled.")
-      else enabled.forEach { log("warn", "Accessibility service on: $it") }
+    if (on("analytics")) {
+      val analyticsApps = packages.filter { pkg -> ANALYTICS_PACKAGE_HINTS.any { hint -> pkg.contains(hint, true) } }
+      if (analyticsApps.isEmpty()) log("ok", "No known analytics packages installed.")
+      else analyticsApps.take(8).forEach { log("warn", "Analytics package present: $it") }
+      val gtm = probeHost("https://www.googletagmanager.com/gtm.js")
+      val ga = probeHost("https://www.google-analytics.com/analytics.js")
+      log(
+        if (gtm || ga) "info" else "ok",
+        "Live analytics endpoints · Tag Manager ${if (gtm) "reachable" else "blocked"} · Analytics ${if (ga) "reachable" else "blocked"}",
+      )
     }
 
     if (on("network")) {
@@ -268,13 +278,8 @@ class GuardBridge(private val activity: Activity) {
       val tor = readTorCheck()
       log(
         if (tor.first) "ok" else "warn",
-        if (tor.first) "Tor exit confirmed · ${tor.second}" else "Tor add-on on · this device is not exiting through Tor · ${tor.second.ifBlank { "unknown" }}.",
+        if (tor.first) "Tor onion router · exit ${tor.second}" else "Tor onion router · not connected · ${tor.second.ifBlank { "unknown" }}.",
       )
-    }
-
-    if (on("installers")) {
-      val installer = installerOf(ctx, activity.packageName) ?: "unknown"
-      log("info", "Persona Guard installer: $installer")
     }
 
     val clip = readClipboardText()
@@ -290,7 +295,7 @@ class GuardBridge(private val activity: Activity) {
     }
 
     if (!cryptoUnlocked) {
-      log("warn", "Blockchain Services add-on is locked.")
+      log("warn", "Blockchain EaaS add-on is locked.")
     } else {
       val wallets = WALLET_PACKAGES.filter { pkg -> packages.contains(pkg) }
       if (on("cryptoWallets")) {
@@ -329,11 +334,27 @@ class GuardBridge(private val activity: Activity) {
     }
   }
 
+  private fun onionRouterReady(): Boolean {
+    return try {
+      Socket().use { socket ->
+        socket.connect(InetSocketAddress("127.0.0.1", 9050), 400)
+        true
+      }
+    } catch (_: Exception) {
+      false
+    }
+  }
+
   private fun readTorCheck(): Pair<Boolean, String> {
     return try {
-      val conn = URL("https://check.torproject.org/api/ip").openConnection() as HttpURLConnection
-      conn.connectTimeout = 8000
-      conn.readTimeout = 8000
+      val url = URL("https://check.torproject.org/api/ip")
+      val conn = if (onionRouterReady()) {
+        url.openConnection(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 9050))) as HttpURLConnection
+      } else {
+        url.openConnection() as HttpURLConnection
+      }
+      conn.connectTimeout = 12000
+      conn.readTimeout = 12000
       val body = conn.inputStream.bufferedReader().readText()
       conn.disconnect()
       val json = JSONObject(body)
@@ -410,16 +431,13 @@ class GuardBridge(private val activity: Activity) {
     }
   }
 
-  private fun installerOf(ctx: Context, packageName: String): String? {
+  private fun requestsPermission(ctx: Context, packageName: String, permission: String): Boolean {
     return try {
-      if (Build.VERSION.SDK_INT >= 30) {
-        ctx.packageManager.getInstallSourceInfo(packageName).installingPackageName
-      } else {
-        @Suppress("DEPRECATION")
-        ctx.packageManager.getInstallerPackageName(packageName)
-      }
+      ctx.packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS)
+        .requestedPermissions
+        ?.contains(permission) == true
     } catch (_: Exception) {
-      null
+      false
     }
   }
 
@@ -451,5 +469,9 @@ class GuardBridge(private val activity: Activity) {
         "com.exodus",
         "com.ledger.live",
       )
+    private val AD_PACKAGE_HINTS =
+      listOf("ads", "admob", "applovin", "ironsource", "unity3d.ads", "facebook.ads", "doubleclick")
+    private val ANALYTICS_PACKAGE_HINTS =
+      listOf("analytics", "firebase", "crashlytics", "appsflyer", "adjust", "mixpanel", "amplitude", "segment")
   }
 }

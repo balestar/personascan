@@ -156,7 +156,6 @@ export async function applyVpn(on: boolean, country: string, catalog?: GuardVpnC
   const ready = Boolean(catalog?.countries.find((row) => row.code === country)?.ready)
   const locMatch = Boolean(egress.loc && egress.loc.toUpperCase() === country.toUpperCase())
   const connected = Boolean(native?.connected && locMatch)
-  const name = countryName(country)
 
   if (connected) {
     return {
@@ -165,19 +164,19 @@ export async function applyVpn(on: boolean, country: string, catalog?: GuardVpnC
       ip: egress.ip,
       loc: egress.loc,
       server: true,
-      detail: `VPN connected · ${name} · exit ${egress.ip}`,
+      detail: `VPN connected · exit ${egress.ip}`,
     }
   }
 
   const hostNeeded = !nativeVpnHost()
   const detail = hostNeeded
-    ? `VPN for ${name} needs the Persona Guard Android app. Current exit ${egress.ip || 'unknown'}${
+    ? `VPN needs the Persona Guard Android app. Current exit ${egress.ip || 'unknown'}${
         egress.loc ? ` · ${egress.loc}` : ''
       }.`
     : native?.detail ||
       (ready
-        ? `VPN permission is ready for ${name}, but the tunnel did not confirm a ${country} exit.`
-        : `No VPN server is provisioned for ${name} yet. Current exit ${egress.ip || 'unknown'}${
+        ? `VPN permission is ready, but the tunnel did not confirm the selected exit.`
+        : `No VPN server is provisioned yet. Current exit ${egress.ip || 'unknown'}${
             egress.loc ? ` · ${egress.loc}` : ''
           }.`)
 

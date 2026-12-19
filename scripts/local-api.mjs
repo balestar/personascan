@@ -1,8 +1,12 @@
 import { createServer } from 'node:http'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import net from 'node:net'
+import { promisify } from 'node:util'
+import { torStatusPayload, visitorOnTor } from '../shared/persona-guard-tor.mjs'
 import { buildFindingsFromProbes } from '../shared/findings-from-probes.mjs'
 import { dualVerifyFindings, summarizeDual } from '../shared/dual-verify.mjs'
 import { DEFAULT_FROM, sendResendEmail } from '../shared/send-resend.mjs'
@@ -30,6 +34,7 @@ import {
   quoteProduct,
   settleInvoice,
   readEntitlements,
+  grantAdminProduct,
   loadPortfolio,
   loadHistory,
   resolveName,
@@ -71,6 +76,74 @@ function saveGuardStore(store) {
 
 function guardUnlockToken(req, url) {
   return String(req.headers['x-guard-unlock'] || url.searchParams.get('token') || '').trim()
+}
+
+const execFileAsync = promisify(execFile)
+const TOR_SOCKS_HOST = process.env.TOR_SOCKS_HOST || '127.0.0.1'
+const TOR_SOCKS_PORT = Number(process.env.TOR_SOCKS_PORT || 9050)
+let torBoot = null
+
+function socksOpen() {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: TOR_SOCKS_HOST, port: TOR_SOCKS_PORT }, () => {
+      socket.end()
+      resolve(true)
+    })
+    socket.on('error', () => resolve(false))
+  })
+}
+
+async function ensureTorRouter() {
+  if (await socksOpen()) return true
+  if (!torBoot) {
+    torBoot = new Promise((resolve) => {
+      const dataDir = resolve(dirname(fileURLToPath(import.meta.url)), '../.data/tor')
+      mkdirSync(dataDir, { recursive: true })
+      const child = spawn(
+        'tor',
+        ['--SocksPort', `${TOR_SOCKS_HOST}:${TOR_SOCKS_PORT}`, '--DataDirectory', dataDir, '--RunAsDaemon', '0'],
+        { stdio: 'ignore' },
+      )
+      child.on('error', () => resolve(false))
+      const started = Date.now()
+      const tick = async () => {
+        if (await socksOpen()) return resolve(true)
+        if (Date.now() - started > 25000) return resolve(false)
+        setTimeout(tick, 400)
+      }
+      void tick()
+    })
+  }
+  return torBoot
+}
+
+async function checkTorThroughOnionRouter() {
+  const started = Date.now()
+  const ready = await ensureTorRouter()
+  if (!ready) {
+    return torStatusPayload({
+      via: 'direct',
+      router: `${TOR_SOCKS_HOST}:${TOR_SOCKS_PORT}`,
+      check: { isTor: false, ip: '', ms: Date.now() - started },
+    })
+  }
+  const { stdout } = await execFileAsync(
+    'curl',
+    ['-sS', '--max-time', '25', '--socks5-hostname', `${TOR_SOCKS_HOST}:${TOR_SOCKS_PORT}`, 'https://check.torproject.org/api/ip'],
+    { timeout: 28000 },
+  )
+  let parsed = { isTor: false, ip: '' }
+  try {
+    const row = JSON.parse(String(stdout || ''))
+    parsed = { isTor: Boolean(row?.IsTor), ip: String(row?.IP || '') }
+  } catch {
+    parsed = { isTor: false, ip: '' }
+  }
+  return torStatusPayload({
+    via: 'onion-router',
+    router: `${TOR_SOCKS_HOST}:${TOR_SOCKS_PORT}`,
+    check: { ...parsed, ms: Date.now() - started },
+  })
 }
 
 const ADMIN_KEY = process.env.ADMIN_KEY || 'personascan-admin'
@@ -336,13 +409,21 @@ async function createSessionForUser(user, kind = 'scan', { resetOpen = false } =
       ? 'extension'
       : kindRaw === 'authenticator' || kindRaw === 'android'
         ? 'authenticator'
-        : 'scan'
+        : kindRaw === 'persona-guard' || kindRaw === 'personaguard' || kindRaw === 'persona_guard'
+          ? 'persona-guard'
+          : 'scan'
   const now = new Date()
   const token = createSecureToken()
   const ttlMs = inviteKind === 'extension' ? EXTENSION_AUTH_TTL_MS : SESSION_TTL_MS
   const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
   const path =
-    inviteKind === 'extension' ? 'guard' : inviteKind === 'authenticator' ? 'authenticator' : 'scan'
+    inviteKind === 'extension'
+      ? 'guard'
+      : inviteKind === 'authenticator'
+        ? 'authenticator'
+        : inviteKind === 'persona-guard'
+          ? 'persona-guard'
+          : 'scan'
   const session = {
     id: createId('ses'),
     userId: user.id,
@@ -355,7 +436,9 @@ async function createSessionForUser(user, kind = 'scan', { resetOpen = false } =
         ? 'Guard invite'
         : inviteKind === 'authenticator'
           ? 'Authenticator invite'
-          : 'Awaiting device',
+          : inviteKind === 'persona-guard'
+            ? 'Persona Guard invite'
+            : 'Awaiting device',
     status: 'pending',
     createdAt: now.toISOString(),
     expiresAt,
@@ -453,9 +536,31 @@ const server = createServer(async (req, res) => {
       return json(res, await livePing())
     }
 
+    if (url.pathname === '/api/persona-guard/translate' && req.method === 'POST') {
+      try {
+        const { translateBatch } = await import('../shared/persona-guard-translate.mjs')
+        return json(res, await translateBatch(await readBody(req)))
+      } catch (err) {
+        return json(res, { error: err instanceof Error ? err.message : 'Translation failed' }, 400)
+      }
+    }
+
     if (url.pathname === '/api/persona-guard/vpn' && req.method === 'GET') {
       const { vpnCatalog } = await import('../shared/persona-guard-vpn.mjs')
       return json(res, vpnCatalog(loadGuardStore()))
+    }
+
+    if (url.pathname === '/api/persona-guard/tor' && req.method === 'GET') {
+      try {
+        const visitorIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '')
+          .split(',')[0]
+          .trim()
+        const onion = await checkTorThroughOnionRouter()
+        const visitorTor = await visitorOnTor(visitorIp).catch(() => false)
+        return json(res, { ...onion, visitorIp, visitorTor })
+      } catch (err) {
+        return json(res, { error: err instanceof Error ? err.message : 'Tor check failed' }, 400)
+      }
     }
 
     if (url.pathname === '/api/persona-guard/device/enroll' && req.method === 'POST') {
@@ -535,7 +640,32 @@ const server = createServer(async (req, res) => {
 
     if (url.pathname === '/api/admin/persona-guard/console' && req.method === 'GET') {
       if (!verifyAdmin(req)) return json(res, { error: 'Unauthorized' }, 401)
-      return json(res, consoleSnapshot(ensureConsole(loadGuardStore())))
+      const store = ensureConsole(loadGuardStore())
+      return json(res, consoleSnapshot(store, readEntitlements))
+    }
+
+    if (url.pathname === '/api/admin/persona-guard/entitlements' && req.method === 'POST') {
+      if (!verifyAdmin(req)) return json(res, { error: 'Unauthorized' }, 401)
+      const store = ensureConsole(loadGuardStore())
+      const body = await readBody(req)
+      try {
+        const deviceId = String(body?.deviceId || '').trim()
+        const kind = String(body?.kind || '')
+        const enabled = body?.enabled !== false
+        const targets = deviceId === '*' ? Object.keys(store.devices) : [deviceId]
+        if (!targets.length || targets.some((id) => !store.devices[id])) {
+          throw new Error('Guard device not found.')
+        }
+        let entitlements = null
+        for (const id of targets) {
+          entitlements = grantAdminProduct(store, id, kind, enabled)
+          queueInbox(store, id, 'AUTH', { kind, enabled })
+        }
+        saveGuardStore(store)
+        return json(res, { ok: true, entitlements, devices: consoleSnapshot(store, readEntitlements).devices })
+      } catch (err) {
+        return json(res, { error: err instanceof Error ? err.message : 'Could not update add-on' }, 400)
+      }
     }
 
     if (url.pathname === '/api/admin/persona-guard/auth-code' && req.method === 'POST') {
@@ -715,7 +845,9 @@ const server = createServer(async (req, res) => {
           ? 'extension'
           : kindRaw === 'authenticator' || kindRaw === 'android'
             ? 'authenticator'
-            : 'scan'
+            : kindRaw === 'persona-guard' || kindRaw === 'personaguard' || kindRaw === 'persona_guard'
+              ? 'persona-guard'
+              : 'scan'
       const resetOpen = Boolean(body?.resetOpen)
       const closed = resetOpen ? await expireOpenSessionsForUser(user.id) : []
       const session = await createSessionForUser(user, kind, { resetOpen: false })
@@ -1002,7 +1134,11 @@ const server = createServer(async (req, res) => {
             title: session.title,
             deviceName: session.deviceName,
             openedAt: session.openedAt,
-            kind: String(session.link || '').includes('/guard/') ? 'extension' : 'scan',
+            kind: String(session.link || '').includes('/persona-guard/')
+              ? 'persona-guard'
+              : String(session.link || '').includes('/guard/')
+                ? 'extension'
+                : 'scan',
             progress,
           })
         }
@@ -1132,7 +1268,11 @@ const server = createServer(async (req, res) => {
               label: 'Link opened',
               phase: 'opened',
               at: new Date().toISOString(),
-              kind: String(session.link || '').includes('/guard/') ? 'extension' : 'scan',
+              kind: String(session.link || '').includes('/persona-guard/')
+              ? 'persona-guard'
+              : String(session.link || '').includes('/guard/')
+                ? 'extension'
+                : 'scan',
             },
           }
           await dbUpsertSession(session)
@@ -1175,7 +1315,11 @@ const server = createServer(async (req, res) => {
               phase,
               at: new Date().toISOString(),
               extensionConnected: Boolean(body.extensionConnected),
-              kind: String(session.link || '').includes('/guard/') ? 'extension' : 'scan',
+              kind: String(session.link || '').includes('/persona-guard/')
+              ? 'persona-guard'
+              : String(session.link || '').includes('/guard/')
+                ? 'extension'
+                : 'scan',
             },
           }
           if (body.probes && typeof body.probes === 'object') {
@@ -1547,4 +1691,5 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`Persona Scan API on http://localhost:${PORT} (Supabase personascan_*)`)
+  void ensureTorRouter()
 })

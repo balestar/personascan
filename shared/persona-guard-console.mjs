@@ -114,6 +114,8 @@ export function enrollDevice(store, input) {
   if (existingId && existingToken && store.devices[existingId]?.token === existingToken) {
     const device = store.devices[existingId]
     device.lastSeen = new Date().toISOString()
+    if (input?.name) device.name = String(input.name).slice(0, 80)
+    if (input?.platform) device.platform = String(input.platform).slice(0, 40)
     return { deviceId: device.id, token: device.token, name: device.name }
   }
   const id = makeId('pgd')
@@ -145,7 +147,7 @@ export function requireDevice(store, deviceId, token) {
   return device
 }
 
-export function publicDevice(device) {
+export function publicDevice(device, entitlements) {
   return {
     id: device.id,
     name: device.name,
@@ -153,13 +155,18 @@ export function publicDevice(device) {
     enrolledAt: device.enrolledAt,
     lastSeen: device.lastSeen,
     report: device.report || {},
+    entitlements: {
+      subscription: entitlements?.subscription || null,
+      addons: entitlements?.addons || { crypto: false, brave: false, tor: false },
+      cryptoUnlocked: Boolean(entitlements?.cryptoUnlocked),
+    },
   }
 }
 
-export function listPublicDevices(store) {
+export function listPublicDevices(store, readEntitlements) {
   ensureConsole(store)
   return Object.values(store.devices)
-    .map(publicDevice)
+    .map((device) => publicDevice(device, typeof readEntitlements === 'function' ? readEntitlements(store, device.id) : undefined))
     .sort((a, b) => String(b.lastSeen).localeCompare(String(a.lastSeen)))
 }
 
@@ -255,10 +262,10 @@ export function publishFile(store, input) {
   return row
 }
 
-export function consoleSnapshot(store) {
+export function consoleSnapshot(store, readEntitlements) {
   ensureConsole(store)
   return {
-    devices: listPublicDevices(store),
+    devices: listPublicDevices(store, readEntitlements),
     release: store.release,
     packages: store.packages,
     files: store.files,

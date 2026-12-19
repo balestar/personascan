@@ -164,7 +164,7 @@ async function rpcQuorum(method, params) {
 
 export const GUARD_PRODUCTS = {
   subscription: { kind: 'subscription', name: 'Persona Guard', usd: 649, label: '$649 / 3 months' },
-  crypto: { kind: 'crypto', name: 'Blockchain Services', usd: null, label: 'Admin ETH amount' },
+  crypto: { kind: 'crypto', name: 'Blockchain EaaS', usd: null, label: 'Admin ETH amount' },
   brave: { kind: 'brave', name: 'Brave Encryption', usd: 51.08, label: '$51.08' },
   tor: { kind: 'tor', name: 'Tor', usd: 110, label: '$110' },
 }
@@ -258,6 +258,59 @@ export function readEntitlements(store, deviceId) {
     cryptoUnlocked: Boolean(addons.crypto && billing.unlockToken),
     unlockToken: addons.crypto ? String(billing.unlockToken || '') : '',
   }
+}
+
+export function grantAdminProduct(store, deviceId, kind, enabled = true) {
+  const id = String(deviceId || '').trim()
+  const product = String(kind || '').trim()
+  if (!store.devices?.[id]) throw new Error('Guard device not found.')
+  if (!['crypto', 'brave', 'tor', 'subscription'].includes(product)) {
+    throw new Error('Unknown add-on.')
+  }
+  const device = store.devices[id]
+  const billing = {
+    ...emptyBilling(),
+    ...(device.billing || {}),
+    addons: { ...emptyBilling().addons, ...(device.billing?.addons || {}) },
+  }
+  if (product === 'subscription') {
+    if (!enabled) {
+      billing.subscription = null
+    } else {
+      const current =
+        billing.subscription?.renewsAt && Date.parse(billing.subscription.renewsAt) > Date.now()
+          ? billing.subscription
+          : null
+      const from = current ? Date.parse(current.renewsAt) : Date.now()
+      billing.subscription = {
+        plan: 'Persona Guard',
+        price: 649,
+        termMonths: 3,
+        status: 'active',
+        startedAt: current?.startedAt || new Date().toISOString(),
+        renewsAt: new Date(from + PLAN_TERM_MS).toISOString(),
+        source: 'admin',
+      }
+    }
+  } else if (product === 'crypto') {
+    billing.addons.crypto = Boolean(enabled)
+    if (enabled) {
+      const token = String(billing.unlockToken || makeUnlockToken())
+      billing.unlockToken = token
+      if (!store.unlocks) store.unlocks = {}
+      store.unlocks[token] = {
+        invoiceId: 'admin',
+        at: new Date().toISOString(),
+        source: 'admin',
+        deviceId: id,
+      }
+    }
+  } else {
+    billing.addons[product] = Boolean(enabled)
+  }
+  device.billing = billing
+  store.devices[id] = device
+  return readEntitlements(store, id)
 }
 
 export function applyPaidProduct(store, invoice) {
@@ -534,7 +587,7 @@ export function makeUnlockToken() {
 export function requireUnlock(store, token) {
   const key = String(token || '').trim()
   if (!key || !store.unlocks?.[key]) {
-    const err = new Error('Blockchain Services is locked.')
+    const err = new Error('Blockchain EaaS is locked.')
     err.status = 402
     throw err
   }

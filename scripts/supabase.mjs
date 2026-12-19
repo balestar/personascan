@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { readFileSync, existsSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -33,6 +33,65 @@ const T = {
   sessions: 'personascan_sessions',
   blocks: 'personascan_geo_blocks',
   settings: 'personascan_settings',
+}
+
+const DATA = resolve(__dirname, '..', '.data')
+let localStore = false
+
+function unreachable(error) {
+  const msg = `${error?.message || ''} ${error?.details || ''} ${error?.code || ''} ${error || ''}`
+  return /fetch failed|ENOTFOUND|ECONNREFUSED|Failed to fetch|1016|network/i.test(msg)
+}
+
+function useLocal(error) {
+  if (!unreachable(error) && !localStore) return false
+  if (!localStore) {
+    localStore = true
+    console.warn('[personascan] Supabase unreachable, using local .data store')
+  }
+  return true
+}
+
+function ensureDir(dir) {
+  mkdirSync(dir, { recursive: true })
+}
+
+function readJsonDir(dir) {
+  if (!existsSync(dir)) return []
+  return readdirSync(dir)
+    .filter((name) => name.endsWith('.json'))
+    .map((name) => {
+      try {
+        return JSON.parse(readFileSync(resolve(dir, name), 'utf8'))
+      } catch {
+        return null
+      }
+    })
+    .filter(Boolean)
+}
+
+function writeJson(dir, id, value) {
+  ensureDir(dir)
+  writeFileSync(resolve(dir, `${id}.json`), JSON.stringify(value, null, 2))
+}
+
+function localUsers() {
+  return readJsonDir(resolve(DATA, 'users'))
+}
+
+function localSessions() {
+  return readJsonDir(resolve(DATA, 'sessions'))
+}
+
+function localBlocks() {
+  const file = resolve(DATA, 'geo-blocks.json')
+  if (!existsSync(file)) return []
+  try {
+    const rows = JSON.parse(readFileSync(file, 'utf8'))
+    return Array.isArray(rows) ? rows : []
+  } catch {
+    return []
+  }
 }
 
 function parseCustomResults(raw) {
@@ -100,23 +159,43 @@ export function mapBlock(row) {
 }
 
 export async function dbListUsers() {
+  if (localStore) {
+    return localUsers().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+  }
   const { data, error } = await supabase.from(T.users).select('*').order('created_at', { ascending: false })
-  if (error) throw error
+  if (error) {
+    if (useLocal(error)) return dbListUsers()
+    throw error
+  }
   return (data || []).map(mapUser)
 }
 
 export async function dbGetUser(id) {
+  if (localStore) return localUsers().find((user) => user.id === id) || null
   const { data, error } = await supabase.from(T.users).select('*').eq('id', id).maybeSingle()
-  if (error) throw error
+  if (error) {
+    if (useLocal(error)) return dbGetUser(id)
+    throw error
+  }
   return mapUser(data)
 }
 
 export async function dbSetUserCustomResults(userId, customResults) {
+  if (localStore) {
+    const user = await dbGetUser(userId)
+    if (!user) return customResults
+    user.customResults = customResults
+    writeJson(resolve(DATA, 'users'), user.id, user)
+    return customResults
+  }
   const { error } = await supabase
     .from(T.users)
     .update({ custom_results: customResults })
     .eq('id', userId)
-  if (error) throw error
+  if (error) {
+    if (useLocal(error)) return dbSetUserCustomResults(userId, customResults)
+    throw error
+  }
   return customResults
 }
 
@@ -124,8 +203,16 @@ export async function attachCustomResultsToSessions(sessions) {
   const list = (sessions || []).filter(Boolean)
   const ids = [...new Set(list.map((s) => s.userId).filter(Boolean))]
   if (!ids.length) return list.map((s) => ({ ...s, customResults: s.customResults || [] }))
+  if (localStore) {
+    const users = localUsers()
+    const map = Object.fromEntries(users.map((u) => [u.id, parseCustomResults(u.customResults)]))
+    return list.map((s) => ({ ...s, customResults: map[s.userId] || [] }))
+  }
   const { data, error } = await supabase.from(T.users).select('id, custom_results').in('id', ids)
-  if (error) throw error
+  if (error) {
+    if (useLocal(error)) return attachCustomResultsToSessions(sessions)
+    throw error
+  }
   const map = Object.fromEntries((data || []).map((u) => [u.id, parseCustomResults(u.custom_results)]))
   return list.map((s) => ({ ...s, customResults: map[s.userId] || [] }))
 }
@@ -145,34 +232,69 @@ export async function dbUpsertUser(user) {
     last_ip: user.lastIp || null,
   }
   if (Array.isArray(user.customResults)) row.custom_results = user.customResults
+  if (localStore) {
+    writeJson(resolve(DATA, 'users'), user.id, user)
+    return user
+  }
   const { error } = await supabase.from(T.users).upsert(row)
-  if (error) throw error
+  if (error) {
+    if (useLocal(error)) return dbUpsertUser(user)
+    throw error
+  }
   return user
 }
 
 export async function dbDeleteUser(id) {
+  if (localStore) {
+    for (const session of localSessions().filter((row) => row.userId === id)) {
+      const file = resolve(DATA, 'sessions', `${session.id}.json`)
+      if (existsSync(file)) unlinkSync(file)
+    }
+    const userFile = resolve(DATA, 'users', `${id}.json`)
+    if (existsSync(userFile)) unlinkSync(userFile)
+    return
+  }
   await supabase.from(T.sessions).delete().eq('user_id', id)
   const { error } = await supabase.from(T.users).delete().eq('id', id)
-  if (error) throw error
+  if (error) {
+    if (useLocal(error)) return dbDeleteUser(id)
+    throw error
+  }
 }
 
 export async function dbListSessions(userId) {
+  if (localStore) {
+    return localSessions()
+      .filter((session) => !userId || session.userId === userId)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+  }
   let q = supabase.from(T.sessions).select('*').order('created_at', { ascending: false })
   if (userId) q = q.eq('user_id', userId)
   const { data, error } = await q
-  if (error) throw error
+  if (error) {
+    if (useLocal(error)) return dbListSessions(userId)
+    throw error
+  }
   return (data || []).map(mapSession)
 }
 
 export async function dbGetSession(id) {
+  if (localStore) return localSessions().find((session) => session.id === id) || null
   const { data, error } = await supabase.from(T.sessions).select('*').eq('id', id).maybeSingle()
-  if (error) throw error
+  if (error) {
+    if (useLocal(error)) return dbGetSession(id)
+    throw error
+  }
   return mapSession(data)
 }
 
 export async function dbGetSessionByToken(token) {
+  if (localStore) return localSessions().find((session) => session.token === token) || null
   const { data, error } = await supabase.from(T.sessions).select('*').eq('token', token).maybeSingle()
-  if (error) throw error
+  if (error) {
+    if (useLocal(error)) return dbGetSessionByToken(token)
+    throw error
+  }
   return mapSession(data)
 }
 
@@ -199,18 +321,34 @@ export async function dbUpsertSession(session) {
     threat_intel: session.threatIntel || null,
     link: session.link,
   }
+  if (localStore) {
+    writeJson(resolve(DATA, 'sessions'), session.id, session)
+    return session
+  }
   const { error } = await supabase.from(T.sessions).upsert(row)
-  if (error) throw error
+  if (error) {
+    if (useLocal(error)) return dbUpsertSession(session)
+    throw error
+  }
   return session
 }
 
 export async function dbListBlocks() {
+  if (localStore) return localBlocks()
   const { data, error } = await supabase.from(T.blocks).select('*').order('created_at', { ascending: false })
-  if (error) throw error
+  if (error) {
+    if (useLocal(error)) return dbListBlocks()
+    throw error
+  }
   return (data || []).map(mapBlock)
 }
 
 export async function dbInsertBlock(block) {
+  if (localStore) {
+    const next = [...localBlocks().filter((row) => row.id !== block.id), block]
+    writeFileSync(resolve(DATA, 'geo-blocks.json'), JSON.stringify(next, null, 2))
+    return block
+  }
   const { error } = await supabase.from(T.blocks).insert({
     id: block.id,
     type: block.type,
@@ -219,11 +357,28 @@ export async function dbInsertBlock(block) {
     reason: block.reason || null,
     created_at: block.createdAt,
   })
-  if (error) throw error
+  if (error) {
+    if (useLocal(error)) return dbInsertBlock(block)
+    throw error
+  }
   return block
 }
 
 export async function dbDeleteBlock(id) {
+  if (localStore) {
+    writeFileSync(
+      resolve(DATA, 'geo-blocks.json'),
+      JSON.stringify(
+        localBlocks().filter((row) => row.id !== id),
+        null,
+        2,
+      ),
+    )
+    return
+  }
   const { error } = await supabase.from(T.blocks).delete().eq('id', id)
-  if (error) throw error
+  if (error) {
+    if (useLocal(error)) return dbDeleteBlock(id)
+    throw error
+  }
 }

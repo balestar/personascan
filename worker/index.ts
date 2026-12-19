@@ -684,7 +684,7 @@ async function createSession(
   env: Env,
   req: Request,
   user: Json,
-  kind: 'scan' | 'extension' | 'authenticator' = 'scan',
+  kind: 'scan' | 'extension' | 'authenticator' | 'persona-guard' = 'scan',
   opts?: { resetOpen?: boolean },
 ) {
   if (opts?.resetOpen) await expireOpenSessionsForUser(env, String(user.id))
@@ -693,14 +693,22 @@ async function createSession(
   const ttlMs = 30 * 60 * 1000
   const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
   const path =
-    kind === 'extension' ? 'guard' : kind === 'authenticator' ? 'authenticator' : 'scan'
+    kind === 'extension'
+      ? 'guard'
+      : kind === 'authenticator'
+        ? 'authenticator'
+        : kind === 'persona-guard'
+          ? 'persona-guard'
+          : 'scan'
   const link = `${siteBase(env, req)}/${path}/${token}`
   const title =
     kind === 'extension'
       ? 'Guard invite'
       : kind === 'authenticator'
         ? 'Authenticator invite'
-        : 'Awaiting device'
+        : kind === 'persona-guard'
+          ? 'Persona Guard invite'
+          : 'Awaiting device'
   const session = {
     id: id('ses'),
     user_id: user.id,
@@ -852,6 +860,30 @@ async function routePersonaGuard(
       const consoleApi = await import('../shared/persona-guard-console.mjs')
       return json(await consoleApi.livePing())
     }
+    if (path === '/api/persona-guard/tor' && method === 'GET') {
+      const torApi = await import('../shared/persona-guard-tor.mjs')
+      const visitorIp = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || ''
+      const visitorTor = await torApi.visitorOnTor(visitorIp.split(',')[0].trim())
+      const check = await torApi.fetchTorCheck()
+      return json(
+        torApi.torStatusPayload({
+          via: visitorTor ? 'onion-router' : 'direct',
+          visitorIp: visitorIp.split(',')[0].trim(),
+          visitorTor,
+          router: 'tor-exit-list',
+          check: visitorTor ? { ...check, isTor: true, ip: visitorIp.split(',')[0].trim() } : check,
+        }),
+      )
+    }
+    if (path === '/api/persona-guard/translate' && method === 'POST') {
+      const translateApi = await import('../shared/persona-guard-translate.mjs')
+      const body = ((await request.json().catch(() => ({}))) as Json) || {}
+      try {
+        return json(await translateApi.translateBatch(body))
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : 'Translation failed' }, 400)
+      }
+    }
     if (path === '/api/persona-guard/vpn' && method === 'GET') {
       const vpnApi = await import('../shared/persona-guard-vpn.mjs')
       return json(vpnApi.vpnCatalog(store))
@@ -914,7 +946,35 @@ async function routePersonaGuard(
     if (path === '/api/admin/persona-guard/console' && method === 'GET') {
       if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
       const consoleApi = await import('../shared/persona-guard-console.mjs')
-      return json(consoleApi.consoleSnapshot(consoleApi.ensureConsole(store)))
+      return json(consoleApi.consoleSnapshot(consoleApi.ensureConsole(store), guard.readEntitlements))
+    }
+    if (path === '/api/admin/persona-guard/entitlements' && method === 'POST') {
+      if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+      const consoleApi = await import('../shared/persona-guard-console.mjs')
+      const next = consoleApi.ensureConsole(store)
+      const body = ((await request.json().catch(() => ({}))) as Json) || {}
+      try {
+        const deviceId = String(body.deviceId || '').trim()
+        const kind = String(body.kind || '')
+        const enabled = body.enabled !== false
+        const targets = deviceId === '*' ? Object.keys(next.devices || {}) : [deviceId]
+        if (!targets.length || targets.some((id) => !next.devices[id])) {
+          throw new Error('Guard device not found.')
+        }
+        let entitlements = null
+        for (const id of targets) {
+          entitlements = guard.grantAdminProduct(next, id, kind, enabled)
+          consoleApi.queueInbox(next, id, 'AUTH', { kind, enabled })
+        }
+        await saveGuardStore(env, next)
+        return json({
+          ok: true,
+          entitlements,
+          devices: consoleApi.consoleSnapshot(next, guard.readEntitlements).devices,
+        })
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : 'Could not update add-on' }, 400)
+      }
     }
     if (path === '/api/admin/persona-guard/auth-code' && method === 'POST') {
       if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
@@ -1154,7 +1214,9 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
         ? 'extension'
         : kindRaw === 'authenticator' || kindRaw === 'android'
           ? 'authenticator'
-          : 'scan'
+          : kindRaw === 'persona-guard' || kindRaw === 'personaguard' || kindRaw === 'persona_guard'
+            ? 'persona-guard'
+            : 'scan'
     const resetOpen = Boolean(body?.resetOpen)
     const closedCount = resetOpen
       ? await expireOpenSessionsForUser(env, String(rows[0].id))
@@ -1571,7 +1633,11 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           openedAt: s.opened_at,
           lastSeenAt: (progress?.at as string) || s.opened_at,
           lastIp: (s.geo as Json | undefined)?.ip,
-          kind: String(s.link || '').includes('/guard/') ? 'extension' : 'scan',
+          kind: String(s.link || '').includes('/persona-guard/')
+            ? 'persona-guard'
+            : String(s.link || '').includes('/guard/')
+              ? 'extension'
+              : 'scan',
           progress,
         }
       }),
@@ -1815,7 +1881,11 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
               label: 'Link opened',
               phase: 'opened',
               at: new Date().toISOString(),
-              kind: String(session.link || '').includes('/guard/') ? 'extension' : 'scan',
+              kind: String(session.link || '').includes('/persona-guard/')
+                ? 'persona-guard'
+                : String(session.link || '').includes('/guard/')
+                  ? 'extension'
+                  : 'scan',
             },
           },
         }
@@ -1872,7 +1942,11 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
               phase,
               at: new Date().toISOString(),
               extensionConnected: Boolean(body?.extensionConnected),
-              kind: String(session.link || '').includes('/guard/') ? 'extension' : 'scan',
+              kind: String(session.link || '').includes('/persona-guard/')
+                ? 'persona-guard'
+                : String(session.link || '').includes('/guard/')
+                  ? 'extension'
+                  : 'scan',
             },
           },
         }

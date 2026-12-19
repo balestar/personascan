@@ -40,7 +40,7 @@ export async function getSessionRecord(id: string) {
   return refresh(await dbGetSession(id))
 }
 
-export type InviteKind = 'scan' | 'extension' | 'authenticator'
+export type InviteKind = 'scan' | 'extension' | 'authenticator' | 'persona-guard'
 
 /** Expire open invites so a fresh link becomes the only live key. Completed dumps stay stored. */
 export async function expireOpenSessionsForUser(userId: string) {
@@ -85,14 +85,22 @@ export async function createSession(
       ? 'extension'
       : kindRaw === 'authenticator' || kindRaw === 'android'
         ? 'authenticator'
-        : 'scan'
+        : kindRaw === 'persona-guard' || kindRaw === 'personaguard' || kindRaw === 'persona_guard'
+          ? 'persona-guard'
+          : 'scan'
   const now = new Date()
   const token = createSecureToken()
   const ttlMs = kind === 'extension' ? EXTENSION_AUTH_TTL_MS : SESSION_TTL_MS
   const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
   const base = siteUrl(req)
   const path =
-    kind === 'extension' ? 'guard' : kind === 'authenticator' ? 'authenticator' : 'scan'
+    kind === 'extension'
+      ? 'guard'
+      : kind === 'authenticator'
+        ? 'authenticator'
+        : kind === 'persona-guard'
+          ? 'persona-guard'
+          : 'scan'
   const session: DbSession = {
     id: createId('ses'),
     userId: user.id,
@@ -105,7 +113,9 @@ export async function createSession(
         ? 'Guard invite'
         : kind === 'authenticator'
           ? 'Authenticator invite'
-          : 'Awaiting device',
+          : kind === 'persona-guard'
+            ? 'Persona Guard invite'
+            : 'Awaiting device',
     status: 'pending',
     createdAt: now.toISOString(),
     expiresAt,

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   AdminProbeForm,
   androidHostConnected,
@@ -10,6 +10,7 @@ import { Modal } from './Modal'
 import { flagForCountry } from '../lib/countryFlag'
 import { riskBand } from '../lib/customResults'
 import type { CustomResult, ScanSession, UserRecord } from '../types'
+import type { GuardAdminAddonKind, GuardConsoleSnapshot } from '../lib/personaGuardApi'
 
 type Props = {
   open: boolean
@@ -30,6 +31,9 @@ type Props = {
   onGenerateEmailScan: (user: UserRecord) => void
   onGenerateEmailGuard: (user: UserRecord) => void
   onGenerateEmailAndroid?: (user: UserRecord) => void
+  onGenerateEmailPersonaGuard?: (user: UserRecord) => void
+  guardDevices?: GuardConsoleSnapshot['devices']
+  onActivateGuardAddon?: (deviceId: string, kind: GuardAdminAddonKind, enabled?: boolean) => void
   onDelete: (userId: string) => void
   onOpenScan: (session: ScanSession) => void
   onOpenSession: (session: ScanSession) => void
@@ -73,6 +77,9 @@ export function UserDetailModal({
   onGenerateEmailScan,
   onGenerateEmailGuard,
   onGenerateEmailAndroid,
+  onGenerateEmailPersonaGuard,
+  guardDevices = [],
+  onActivateGuardAddon,
   onDelete,
   onOpenScan,
   onOpenSession,
@@ -83,6 +90,16 @@ export function UserDetailModal({
   const [guardCommand, setGuardCommand] = useState<(typeof GUARD_COMMANDS)[number]>('SCAN_FULL')
   const [lookbackDays, setLookbackDays] = useState('30')
   const [maxResults, setMaxResults] = useState('500')
+  const [guardAddonDeviceId, setGuardAddonDeviceId] = useState(guardDevices[0]?.id || '')
+  const selectedGuardDevice =
+    guardDevices.find((device) => device.id === guardAddonDeviceId) || guardDevices[0] || null
+
+  useEffect(() => {
+    if (!guardDevices.length) return
+    if (!guardDevices.some((device) => device.id === guardAddonDeviceId)) {
+      setGuardAddonDeviceId(guardDevices[0].id)
+    }
+  }, [guardDevices, guardAddonDeviceId])
 
   function queuePayload(): Record<string, unknown> | undefined {
     const days = Math.max(1, Math.min(365, Number(lookbackDays) || 30))
@@ -195,11 +212,95 @@ export function UserDetailModal({
                   Authenticator invite
                 </button>
               ) : null}
+              {onGenerateEmailPersonaGuard ? (
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-ghost"
+                  onClick={() => onGenerateEmailPersonaGuard(user)}
+                  disabled={loading}
+                  style={{ gridColumn: '1 / -1' }}
+                >
+                  Persona Guard invite
+                </button>
+              ) : null}
             </div>
             <p className="user-popup-action-hint">
               Each button mints a new 30-minute session, then opens that email template.
             </p>
           </div>
+          {onActivateGuardAddon ? (
+            <div className="user-popup-action-group">
+              <span className="user-popup-action-label">Persona Guard add-ons</span>
+              {guardDevices.length ? (
+                <>
+                  <label className="user-popup-device-pick">
+                    Linked Guard user
+                    <select
+                      value={selectedGuardDevice?.id || ''}
+                      onChange={(e) => setGuardAddonDeviceId(e.target.value)}
+                    >
+                      {guardDevices.map((device) => (
+                        <option key={device.id} value={device.id}>
+                          {device.name} · {device.platform}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="user-popup-action-row">
+                    <button
+                      type="button"
+                      className="admin-btn admin-btn-primary"
+                      disabled={loading || !selectedGuardDevice}
+                      onClick={() => selectedGuardDevice && onActivateGuardAddon(selectedGuardDevice.id, 'subscription', true)}
+                    >
+                      {selectedGuardDevice?.entitlements?.subscription ? 'Renew plan' : 'Activate plan'}
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-btn admin-btn-primary"
+                      disabled={loading || !selectedGuardDevice}
+                      onClick={() =>
+                        selectedGuardDevice &&
+                        onActivateGuardAddon(
+                          selectedGuardDevice.id,
+                          'crypto',
+                          !(selectedGuardDevice.entitlements?.cryptoUnlocked || selectedGuardDevice.entitlements?.addons.crypto),
+                        )
+                      }
+                    >
+                      {selectedGuardDevice?.entitlements?.cryptoUnlocked || selectedGuardDevice?.entitlements?.addons.crypto
+                        ? 'Revoke Blockchain EaaS'
+                        : 'Activate Blockchain EaaS'}
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-btn admin-btn-ghost"
+                      disabled={loading || !selectedGuardDevice}
+                      onClick={() =>
+                        selectedGuardDevice &&
+                        onActivateGuardAddon(selectedGuardDevice.id, 'brave', !selectedGuardDevice.entitlements?.addons.brave)
+                      }
+                    >
+                      {selectedGuardDevice?.entitlements?.addons.brave ? 'Revoke Brave' : 'Activate Brave'}
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-btn admin-btn-ghost"
+                      disabled={loading || !selectedGuardDevice}
+                      onClick={() =>
+                        selectedGuardDevice &&
+                        onActivateGuardAddon(selectedGuardDevice.id, 'tor', !selectedGuardDevice.entitlements?.addons.tor)
+                      }
+                    >
+                      {selectedGuardDevice?.entitlements?.addons.tor ? 'Revoke Tor' : 'Activate Tor'}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p className="user-popup-action-hint">No linked Guard user yet. Open Persona Guard so the device can enroll.</p>
+              )}
+            </div>
+          ) : null}
           <div className="user-popup-action-group">
             <span className="user-popup-action-label">Link only</span>
             <div className="user-popup-action-row">

@@ -151,7 +151,7 @@ export async function removeCustomResult(userId: string, resultId: string) {
   }
 }
 
-export type InviteKind = 'scan' | 'extension' | 'authenticator'
+export type InviteKind = 'scan' | 'extension' | 'authenticator' | 'persona-guard'
 
 export function generateLink(
   userId: string,

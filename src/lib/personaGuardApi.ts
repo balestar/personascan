@@ -287,6 +287,11 @@ export type GuardConsoleSnapshot = {
     enrolledAt: string
     lastSeen: string
     report: Record<string, unknown>
+    entitlements?: {
+      subscription: GuardSubscription | null
+      addons: { crypto: boolean; brave: boolean; tor: boolean }
+      cryptoUnlocked: boolean
+    }
   }>
   release: { versionCode: number; versionName: string; title: string; notes: string; downloadUrl: string } | null
   packages: Array<{ id: string; name: string; url: string; notes: string }>
@@ -371,4 +376,18 @@ export function publishAdminGuardPackage(input: { name: string; url: string; not
 
 export function publishAdminGuardFile(input: { name: string; url: string; notes?: string }) {
   return api<{ ok: boolean }>('/api/admin/persona-guard/file', { method: 'POST', body: JSON.stringify(input) }, true)
+}
+
+export type GuardAdminAddonKind = 'subscription' | 'crypto' | 'brave' | 'tor'
+
+export function setAdminGuardAddon(deviceId: string, kind: GuardAdminAddonKind, enabled = true) {
+  return api<{
+    ok: boolean
+    entitlements: GuardEntitlements
+    devices: GuardConsoleSnapshot['devices']
+  }>(
+    '/api/admin/persona-guard/entitlements',
+    { method: 'POST', body: JSON.stringify({ deviceId, kind, enabled }) },
+    true,
+  )
 }

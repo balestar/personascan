@@ -30,7 +30,9 @@ export default async (req: Request, _context: Context) => {
       ? 'extension'
       : kindRaw === 'authenticator' || kindRaw === 'android'
         ? 'authenticator'
-        : 'scan'
+        : kindRaw === 'persona-guard' || kindRaw === 'personaguard' || kindRaw === 'persona_guard'
+          ? 'persona-guard'
+          : 'scan'
   const resetOpen = Boolean(body?.resetOpen)
   const closed = resetOpen ? await expireOpenSessionsForUser(userId) : []
   const session = await createSession(user, req, { kind, resetOpen: false })

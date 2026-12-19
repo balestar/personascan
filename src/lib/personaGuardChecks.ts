@@ -2,12 +2,9 @@ import { applyVpn, fetchVpnCatalog, loadVpnState } from './personaGuardVpn'
 
 export type GuardOptionId =
   | 'integrity'
-  | 'apps'
-  | 'permissions'
-  | 'overlays'
-  | 'accessibility'
+  | 'adsGuard'
+  | 'analytics'
   | 'network'
-  | 'installers'
   | 'clipboard'
   | 'cryptoWatch'
   | 'cryptoAddresses'
@@ -35,76 +32,58 @@ export const GUARD_OPTIONS: GuardOption[] = [
   {
     id: 'integrity',
     label: 'Runtime integrity',
-    detail: 'Looks for debugger, emulator, and tamper signals on this device.',
+    detail: 'Debugger, emulator, and tamper checks',
     defaultOn: true,
   },
   {
-    id: 'apps',
-    label: 'App surface',
-    detail: 'Inventories installed apps and flags unknown or sideloaded packages.',
+    id: 'adsGuard',
+    label: 'Ads Guard',
+    detail: 'Ad IDs, trackers, and live hosts',
     defaultOn: true,
   },
   {
-    id: 'permissions',
-    label: 'Permission drift',
-    detail: 'Watches camera, mic, location, and notification grants for sudden changes.',
-    defaultOn: true,
-  },
-  {
-    id: 'overlays',
-    label: 'Overlay watch',
-    detail: 'Flags apps that can draw over other windows.',
-    defaultOn: true,
-  },
-  {
-    id: 'accessibility',
-    label: 'Accessibility watch',
-    detail: 'Lists enabled accessibility services that can read the screen.',
+    id: 'analytics',
+    label: 'Analytics',
+    detail: 'Cookies, SDKs, and endpoints',
     defaultOn: true,
   },
   {
     id: 'network',
     label: 'Network posture',
-    detail: 'Checks connection type, VPN hints, and whether the link looks intercepted.',
-    defaultOn: true,
-  },
-  {
-    id: 'installers',
-    label: 'Installer source',
-    detail: 'Notes whether this app and nearby packages came from a trusted store.',
+    detail: 'Connection, VPN, and interception',
     defaultOn: true,
   },
   {
     id: 'clipboard',
     label: 'Clipboard hygiene',
-    detail: 'Warns if the clip looks like a seed, private key, or payment address.',
+    detail: 'Seeds, keys, and addresses',
     defaultOn: true,
   },
   {
     id: 'cryptoWatch',
     label: 'Watch list',
-    detail: 'Watch up to 3 EVM addresses with portfolio and history.',
+    detail: 'Up to 3 EVM addresses',
     paid: true,
     defaultOn: false,
   },
   {
     id: 'cryptoAddresses',
     label: 'Threat scan',
-    detail: 'Scan a watched address for threat flags.',
+    detail: 'Threat flags on an address',
     paid: true,
     defaultOn: false,
   },
   {
     id: 'cryptoWallets',
     label: 'Name search',
-    detail: 'Look up ENS, contract name, or token name for an address.',
+    detail: 'ENS, contract, or token name',
     paid: true,
     defaultOn: false,
   },
   {
     id: 'vpn',
     label: 'VPN',
-    detail: 'Route traffic through a selected country when a Guard server is live.',
+    detail: 'Turns on with Guard',
     defaultOn: false,
   },
 ]
@@ -126,16 +105,6 @@ export function makeLog(level: GuardLogLevel, text: string): GuardLogLine {
     at: stamp(),
     level,
     text,
-  }
-}
-
-async function queryPermission(name: string): Promise<PermissionState | 'unsupported'> {
-  try {
-    if (!navigator.permissions?.query) return 'unsupported'
-    const row = await navigator.permissions.query({ name } as PermissionDescriptor)
-    return row.state
-  } catch {
-    return 'unsupported'
   }
 }
 
@@ -273,6 +242,81 @@ async function probeUrl(url: string) {
   }
 }
 
+const AD_HOSTS = [
+  'doubleclick.net',
+  'googlesyndication.com',
+  'googleadservices.com',
+  'adservice.google.com',
+  'adnxs.com',
+  'adsrvr.org',
+  'facebook.net',
+  'ads-twitter.com',
+]
+const ANALYTICS_HOSTS = [
+  'google-analytics.com',
+  'googletagmanager.com',
+  'analytics.google.com',
+  'segment.io',
+  'segment.com',
+  'mixpanel.com',
+  'amplitude.com',
+  'hotjar.com',
+  'clarity.ms',
+]
+const AD_COOKIES = ['_gcl_au', '_gcl_aw', '_gclid', '_fbp', '_fbc', 'IDE', 'test_cookie', '__gads', '__gpi']
+const ANALYTICS_COOKIES = ['_ga', '_gid', '_gat', '_uetvid', '_hjid', 'ajs_anonymous_id', 'mp_', 'amplitude_id']
+
+function cookieMap() {
+  const out: Record<string, string> = {}
+  try {
+    for (const part of String(document.cookie || '').split(';')) {
+      const idx = part.indexOf('=')
+      if (idx < 0) continue
+      const key = part.slice(0, idx).trim()
+      if (key) out[key] = part.slice(idx + 1).trim()
+    }
+  } catch {
+    /* ignore */
+  }
+  return out
+}
+
+function storageHits(needles: string[]) {
+  const hits: string[] = []
+  for (const store of [localStorage, sessionStorage]) {
+    try {
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i) || ''
+        const lower = key.toLowerCase()
+        if (needles.some((needle) => lower.includes(needle.toLowerCase()))) hits.push(key)
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return [...new Set(hits)]
+}
+
+function resourceHits(hosts: string[]) {
+  try {
+    const entries = performance.getEntriesByType('resource') as PerformanceResourceTiming[]
+    return [...new Set(entries.map((row) => row.name).filter((url) => hosts.some((host) => url.includes(host))))]
+  } catch {
+    return []
+  }
+}
+
+function windowSdkHits(paths: string[]) {
+  const w = window as unknown as Record<string, unknown>
+  return paths.filter((path) => {
+    try {
+      return typeof w[path] !== 'undefined'
+    } catch {
+      return false
+    }
+  })
+}
+
 async function webChecks(
   options: Record<GuardOptionId, boolean>,
   cryptoUnlocked: boolean,
@@ -309,63 +353,103 @@ async function webChecks(
     )
   }
 
-  if (options.apps) {
-    const brands = (
-      navigator as Navigator & { userAgentData?: { brands?: Array<{ brand: string; version: string }>; mobile?: boolean } }
-    ).userAgentData
-    if (brands?.brands?.length) {
+  if (options.adsGuard) {
+    const gpc = Boolean((navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl)
+    const dnt = String(navigator.doNotTrack || (window as Window & { doNotTrack?: string }).doNotTrack || '')
+    lines.push(
+      makeLog(
+        gpc || dnt === '1' ? 'ok' : 'info',
+        `Ads Guard privacy signals · GPC ${gpc ? 'on' : 'off'} · Do Not Track ${dnt || 'unset'}`,
+      ),
+    )
+    const cookies = cookieMap()
+    const adCookies = AD_COOKIES.filter((key) => cookies[key])
+    const adStorage = storageHits(['gclid', 'fbp', 'fbc', 'gads', 'advertising', 'ad_id', 'gaid', 'idfa'])
+    lines.push(
+      makeLog(
+        adCookies.length || adStorage.length ? 'warn' : 'ok',
+        adCookies.length || adStorage.length
+          ? `Ad identifiers on this origin · cookies ${adCookies.join(', ') || 'none'} · storage ${adStorage.slice(0, 6).join(', ') || 'none'}`
+          : 'No ad identifier cookies or storage keys on this origin.',
+      ),
+    )
+    const adSdks = windowSdkHits(['adsbygoogle', 'googletag', 'fbq', 'ttq'])
+    const adResources = resourceHits(AD_HOSTS)
+    lines.push(
+      makeLog(
+        adSdks.length || adResources.length ? 'warn' : 'ok',
+        adSdks.length || adResources.length
+          ? `Ad SDKs/hosts visible · ${[...adSdks, ...adResources.slice(0, 4)].join(' · ')}`
+          : 'No ad SDK globals or ad-network resources on this page.',
+      ),
+    )
+    try {
+      const ads = await probeUrl('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js')
+      const click = await probeUrl('https://googleads.g.doubleclick.net/pagead/id')
       lines.push(
         makeLog(
-          'ok',
-          `Browser surface · ${brands.brands.map((row) => `${row.brand} ${row.version}`).join(', ')}${
-            brands.mobile ? ' · mobile' : ''
+          ads.ok || click.ok ? 'warn' : 'ok',
+          `Live ad networks · Google syndication ${ads.ok ? `${ads.ms}ms` : 'blocked'} · DoubleClick ${
+            click.ok ? `${click.ms}ms` : 'blocked'
           }`,
         ),
       )
-    } else {
-      lines.push(makeLog('info', `Browser surface · ${ua.slice(0, 90)}`))
+    } catch (err) {
+      lines.push(makeLog('ok', `Live ad networks blocked · ${err instanceof Error ? err.message : 'unreachable'}`))
     }
     try {
-      const devices = await navigator.mediaDevices?.enumerateDevices?.()
-      const cams = devices?.filter((row) => row.kind === 'videoinput').length || 0
-      const mics = devices?.filter((row) => row.kind === 'audioinput').length || 0
-      lines.push(makeLog('ok', `Media devices visible · cameras ${cams} · microphones ${mics}`))
+      const topicsDoc = document as Document & { browsingTopics?: () => Promise<Array<{ topic: number }>> }
+      if (typeof topicsDoc.browsingTopics === 'function') {
+        const topics = await topicsDoc.browsingTopics()
+        lines.push(makeLog(topics.length ? 'warn' : 'ok', `Topics API · ${topics.length} topic${topics.length === 1 ? '' : 's'}`))
+      } else {
+        lines.push(makeLog('info', 'Topics API is not available in this browser.'))
+      }
     } catch {
-      lines.push(makeLog('warn', 'Media device list is blocked until camera or mic access is granted.'))
+      lines.push(makeLog('ok', 'Topics API read was blocked.'))
     }
   }
 
-  if (options.permissions) {
-    const names = ['camera', 'microphone', 'geolocation', 'notifications', 'clipboard-read']
-    for (const name of names) {
-      const state = await queryPermission(name)
+  if (options.analytics) {
+    const cookies = cookieMap()
+    const analyticsCookies = Object.keys(cookies).filter((key) =>
+      ANALYTICS_COOKIES.some((needle) => key === needle || key.startsWith(needle)),
+    )
+    const analyticsStorage = storageHits(['_ga', 'analytics', 'mixpanel', 'amplitude', 'ajs_', 'mp_'])
+    lines.push(
+      makeLog(
+        analyticsCookies.length || analyticsStorage.length ? 'warn' : 'ok',
+        analyticsCookies.length || analyticsStorage.length
+          ? `Analytics identifiers · cookies ${analyticsCookies.join(', ') || 'none'} · storage ${
+              analyticsStorage.slice(0, 6).join(', ') || 'none'
+            }`
+          : 'No analytics cookies or storage keys on this origin.',
+      ),
+    )
+    const analyticsSdks = windowSdkHits(['gtag', 'dataLayer', 'ga', 'mixpanel', 'amplitude'])
+    const analyticsResources = resourceHits(ANALYTICS_HOSTS)
+    lines.push(
+      makeLog(
+        analyticsSdks.length || analyticsResources.length ? 'warn' : 'ok',
+        analyticsSdks.length || analyticsResources.length
+          ? `Analytics SDKs/hosts visible · ${[...analyticsSdks, ...analyticsResources.slice(0, 4)].join(' · ')}`
+          : 'No analytics SDK globals or measurement resources on this page.',
+      ),
+    )
+    try {
+      const gtm = await probeUrl('https://www.googletagmanager.com/gtm.js')
+      const ga = await probeUrl('https://www.google-analytics.com/analytics.js')
       lines.push(
         makeLog(
-          state === 'granted' ? 'ok' : state === 'denied' ? 'warn' : 'info',
-          `Permission ${name}: ${state}`,
+          gtm.ok || ga.ok ? 'info' : 'ok',
+          `Live analytics endpoints · Tag Manager ${gtm.ok ? `${gtm.ms}ms` : 'blocked'} · Analytics ${
+            ga.ok ? `${ga.ms}ms` : 'blocked'
+          }`,
         ),
       )
+    } catch (err) {
+      lines.push(makeLog('ok', `Live analytics endpoints blocked · ${err instanceof Error ? err.message : 'unreachable'}`))
     }
-  }
-
-  if (options.overlays) {
-    lines.push(
-      makeLog(
-        'ok',
-        document.fullscreenElement ? 'A fullscreen overlay is active in this page.' : 'No page fullscreen overlay is active.',
-      ),
-    )
-  }
-
-  if (options.accessibility) {
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    const contrast = window.matchMedia?.('(prefers-contrast: more)').matches
-    lines.push(
-      makeLog(
-        'info',
-        `Accessibility prefs · reduced motion ${reduce ? 'on' : 'off'} · more contrast ${contrast ? 'on' : 'off'}`,
-      ),
-    )
   }
 
   if (options.network) {
@@ -402,15 +486,6 @@ async function webChecks(
     }
   }
 
-  if (options.installers) {
-    const standalone =
-      window.matchMedia?.('(display-mode: standalone)').matches ||
-      Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
-    lines.push(
-      makeLog('info', standalone ? 'Running as an installed app surface.' : 'Running inside the browser host.'),
-    )
-  }
-
   if (options.vpn) {
     const vpn = loadVpnState()
     const catalog = await fetchVpnCatalog().catch(() => null)
@@ -434,18 +509,18 @@ async function webChecks(
 
   if (addons.tor) {
     try {
-      const tor = await fetch('https://check.torproject.org/api/ip', { cache: 'no-store' }).then((res) => res.json())
-      const isTor = Boolean(tor?.IsTor)
+      const tor = await fetch('/api/persona-guard/tor', { cache: 'no-store' }).then((res) => res.json())
+      const connected = Boolean(tor?.connected || tor?.isTor)
       lines.push(
         makeLog(
-          isTor ? 'ok' : 'warn',
-          isTor
-            ? `Tor exit confirmed · ${tor.IP || 'unknown'}`
-            : `Tor add-on on · this device is not exiting through Tor · ${tor.IP || 'unknown'}`,
+          connected ? 'ok' : 'warn',
+          connected
+            ? `Tor onion router · exit ${tor.ip || 'unknown'}`
+            : `Tor onion router · not connected · ${tor.ip || 'unknown'}`,
         ),
       )
     } catch (err) {
-      lines.push(makeLog('warn', `Tor add-on on · live check failed · ${err instanceof Error ? err.message : 'error'}`))
+      lines.push(makeLog('warn', `Tor onion router · live check failed · ${err instanceof Error ? err.message : 'error'}`))
     }
   }
 
@@ -458,10 +533,10 @@ async function webChecks(
   }
 
   if (!cryptoUnlocked) {
-    lines.push(makeLog('warn', 'Blockchain Services add-on is locked. Activate it to run live chain checks.'))
+    lines.push(makeLog('warn', 'Blockchain EaaS add-on is locked. Activate it to run live chain checks.'))
   } else {
     if (!watch.length) {
-      lines.push(makeLog('info', 'Blockchain Services active. Add a watch-list address to pull a live portfolio.'))
+      lines.push(makeLog('info', 'Blockchain EaaS active. Add a watch-list address to pull a live portfolio.'))
     }
     for (const addr of watch.slice(0, 3)) {
       try {

@@ -46,22 +46,27 @@ import {
   type GuardOffer,
 } from '../lib/personaGuardApi'
 import {
-  VPN_COUNTRIES,
   applyVpn,
-  countryName,
   fetchVpnCatalog,
-  flagUrl,
   loadVpnState,
   type GuardVpnCatalog,
   type GuardVpnStatus,
 } from '../lib/personaGuardVpn'
+import { collectDeviceInfo, detectBrowser, refineDeviceModel } from '../lib/device'
+import {
+  GUARD_LANGUAGES,
+  applyGuardLang,
+  loadGuardDict,
+  loadGuardLang,
+  translateGuardTexts,
+} from '../lib/personaGuardLang'
 import './personaGuard.css'
 
 type Tab = 'guard' | 'options' | 'log'
 type CryptoView = 'hub' | 'watch' | 'name'
 type OptionsView = 'list' | 'billing'
 type PayKind = 'subscription' | 'crypto' | GuardAddonId
-type Sheet = 'features' | 'vpn' | 'addons' | null
+type Sheet = 'features' | 'addons' | null
 type AddonOn = { crypto: boolean; brave: boolean; tor: boolean }
 
 const TABS: Array<{ id: Tab; label: string }> = [
@@ -170,16 +175,6 @@ function IconTor() {
     </svg>
   )
 }
-function IconApps() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden>
-      <rect x="4" y="4" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" strokeWidth="1.8" />
-      <rect x="13" y="4" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" strokeWidth="1.8" />
-      <rect x="4" y="13" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" strokeWidth="1.8" />
-      <rect x="13" y="13" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" strokeWidth="1.8" />
-    </svg>
-  )
-}
 function IconGlobe() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden>
@@ -197,6 +192,31 @@ function IconBilling() {
     </svg>
   )
 }
+function IconLanguage() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M4 12h16M12 4c2.5 2.8 3.8 5.6 3.8 8s-1.3 5.2-3.8 8c-2.5-2.8-3.8-5.6-3.8-8S9.5 6.8 12 4Z" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M7.2 8.2h9.6M7.2 15.8h9.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  )
+}
+function IconAds() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <rect x="4" y="6" width="16" height="12" rx="2.2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M8 15V9h2.4c1.3 0 2.1.7 2.1 1.8S11.7 12.6 10.4 12.6H8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M14.2 15 16 9l1.8 6M14.8 13.2h2.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  )
+}
+function IconAnalytics() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path d="M5 19V10M12 19V5M19 19v-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  )
+}
 
 const CRYPTO_FEATURES: Array<{
   id: string
@@ -205,11 +225,11 @@ const CRYPTO_FEATURES: Array<{
   view: CryptoView
   Icon: () => ReactElement
 }> = [
-  { id: 'watch', label: 'Watch list', detail: 'Add up to 3 EVM addresses', view: 'watch', Icon: IconWatch },
-  { id: 'portfolio', label: 'Portfolio', detail: 'Read-only balances for a watched address', view: 'watch', Icon: IconBag },
-  { id: 'history', label: 'History', detail: 'Transaction history with no send or withdraw', view: 'watch', Icon: IconHistory },
-  { id: 'threat', label: 'Threat scan', detail: 'Check a watched address for threat flags', view: 'watch', Icon: IconShield },
-  { id: 'name', label: 'Name search', detail: 'Find ENS, contract, or token names', view: 'name', Icon: IconName },
+  { id: 'watch', label: 'Watch list', detail: 'Up to 3 EVM addresses', view: 'watch', Icon: IconWatch },
+  { id: 'portfolio', label: 'Portfolio', detail: 'Read-only balances', view: 'watch', Icon: IconBag },
+  { id: 'history', label: 'History', detail: 'No send or withdraw', view: 'watch', Icon: IconHistory },
+  { id: 'threat', label: 'Threat scan', detail: 'Address threat flags', view: 'watch', Icon: IconShield },
+  { id: 'name', label: 'Name search', detail: 'ENS, contract, or token', view: 'name', Icon: IconName },
 ]
 
 function shortAddr(addr: string) {
@@ -230,18 +250,160 @@ const TAB_ICONS: Record<Tab, () => ReactElement> = {
 
 const DOCK_FEATURES: Record<GuardOptionId, { short: string; Icon: () => ReactElement }> = {
   integrity: { short: 'Check', Icon: IconShield },
-  apps: { short: 'Apps', Icon: IconApps },
-  permissions: { short: 'Perms', Icon: IconTune },
-  overlays: { short: 'Layer', Icon: IconWatch },
-  accessibility: { short: 'Access', Icon: IconName },
+  adsGuard: { short: 'Ads', Icon: IconAds },
+  analytics: { short: 'Stats', Icon: IconAnalytics },
   network: { short: 'Net', Icon: IconGlobe },
-  installers: { short: 'Store', Icon: IconBilling },
   clipboard: { short: 'Clip', Icon: IconLog },
   cryptoWatch: { short: 'Watch', Icon: IconWatch },
   cryptoAddresses: { short: 'Threat', Icon: IconShield },
   cryptoWallets: { short: 'Names', Icon: IconName },
   vpn: { short: 'VPN', Icon: IconGlobe },
 }
+
+const GUARD_COPY = [
+  'Guard',
+  'Options',
+  'Live log',
+  'Device protection',
+  'Persona Guard',
+  'Protected',
+  'Live',
+  'Start',
+  'Scan',
+  'Again',
+  'Add-ons',
+  'EaaS',
+  'Brave',
+  'Tor',
+  'Turn purchased add-ons on',
+  'Scanning',
+  'Unprotected',
+  'Checking this device',
+  'Protection is on',
+  'Ready to protect',
+  'Live protection for this device',
+  'Status',
+  'Checks on',
+  'Blockchain EaaS',
+  'Active',
+  'Paid add-on',
+  'Watch list, portfolio, history, threats, and names',
+  'Visible until activated',
+  'Watch list',
+  'Up to 3 EVM addresses',
+  'Portfolio',
+  'Read-only balances',
+  'History',
+  'No send or withdraw',
+  'Threat scan',
+  'Address threat flags',
+  'Name search',
+  'ENS, contract, or token',
+  'Locked',
+  'Activate Blockchain EaaS',
+  'Back',
+  'Up to 3 EVM addresses. Read-only.',
+  'Add',
+  'Loading portfolio…',
+  'Loading',
+  'Transaction history',
+  'Search an address or name',
+  'Search',
+  'Searching…',
+  'No registered name',
+  'Billing',
+  'Plan and add-ons',
+  'Your subscription',
+  'Inactive',
+  'Due',
+  'Each month is 28 days.',
+  'Default plan for Persona Guard. Each month is 28 days.',
+  'Renew',
+  'Subscribe',
+  'Marketplace',
+  'Guard add-ons',
+  'Watch list, portfolio, history, threats, names',
+  'Admin ETH amount',
+  'Owned',
+  'Activate',
+  'Brave Encryption',
+  'Protected browsing',
+  'Private routing',
+  'Protection options',
+  'Choose checks before you start',
+  'Device',
+  'Network',
+  'On',
+  'Off',
+  'Activate from Marketplace',
+  'Open Marketplace',
+  'Scan activity',
+  'Add a feature',
+  'Close features',
+  'Features',
+  'Add features',
+  'Close',
+  'Turn a feature on for the Start tab',
+  'Every Guard feature is already on.',
+  'Close add-ons',
+  'Turn add-ons on',
+  'Turn purchased add-ons on. Guard restarts if already on.',
+  'Watch list, threats, and names',
+  'Pay to unlock',
+  'Close payment',
+  'Subscription',
+  'Activate with ETH',
+  'Send native ETH on Ethereum mainnet.',
+  'Renewal adds 3 months from the current due date. Each month is 28 days.',
+  'The plan activates after the payment is confirmed on chain. Each month is 28 days.',
+  'unlocks after the payment is confirmed on chain.',
+  'Blockchain EaaS activates after the payment is confirmed on chain.',
+  'Amount due',
+  'Wallet address',
+  'Admin has not set a payment address yet.',
+  'Copy address',
+  'Transaction hash',
+  'Optional 0x hash',
+  'Watching Ethereum for this invoice.',
+  'Cancel',
+  'Checking chain…',
+  'Check payment',
+  'Language',
+  'Search languages',
+  'Translating…',
+  'Persona Guard ready. Tap Start to run a live pass.',
+  'Check',
+  'Ads',
+  'Stats',
+  'Net',
+  'Clip',
+  'Watch',
+  'Threat',
+  'Names',
+  'VPN',
+  'Enter a valid EVM address.',
+  'Watch list holds up to 3 addresses.',
+  'Admin has not set the ETH payment address yet.',
+  'Could not start payment.',
+  'Waiting for live ETH to land on Ethereum.',
+  'Payment check failed.',
+  'Portfolio failed',
+  'History failed',
+  'Threat scan failed',
+  'Name search failed',
+  'tokens',
+  'token',
+  'Live',
+  'Payment confirmed. Restarting Guard.',
+  'Live ETH confirmed. Blockchain EaaS activated.',
+  'Admin auth refresh received.',
+  'Live service failed.',
+  'Guard pass failed.',
+  'ENS',
+  'Contract',
+  'Token',
+  'chain 1 · native ETH',
+]
 
 export function PersonaGuardPage() {
   const [tab, setTab] = useState<Tab>('guard')
@@ -257,12 +419,13 @@ export function PersonaGuardPage() {
   const [options, setOptions] = useState(() => {
     const next = defaultOptionState()
     next.clipboard = true
-    next.vpn = loadVpnState().on
+    next.vpn = false
     return next
   })
   const [vpn, setVpn] = useState(() => loadVpnState())
   const [vpnCatalog, setVpnCatalog] = useState<GuardVpnCatalog | null>(null)
   const [vpnStatus, setVpnStatus] = useState<GuardVpnStatus | null>(null)
+  const [identity, setIdentity] = useState(() => collectDeviceInfo())
   const [sheet, setSheet] = useState<Sheet>(null)
   const [logs, setLogs] = useState<GuardLogLine[]>(() => [
     makeLog('info', 'Persona Guard ready. Tap Start to run a live pass.'),
@@ -302,11 +465,80 @@ export function PersonaGuardPage() {
   const logEndRef = useRef<HTMLDivElement | null>(null)
   const liveTimer = useRef<number | null>(null)
   const liveAnnounced = useRef(false)
+  const langMenuRef = useRef<HTMLDivElement | null>(null)
+  const langRef = useRef(loadGuardLang())
+  const [lang, setLang] = useState(() => loadGuardLang())
+  const [dict, setDict] = useState<Record<string, string>>(() => loadGuardDict(loadGuardLang()))
+  const [langOpen, setLangOpen] = useState(false)
+  const [langQuery, setLangQuery] = useState('')
+  const [langBusy, setLangBusy] = useState(false)
+
+  function t(text: string) {
+    if (!text || lang === 'en') return text
+    return dict[text] || text
+  }
+
+  async function ensureLang(next: string, extra: string[] = []) {
+    langRef.current = next
+    applyGuardLang(next)
+    if (next === 'en') {
+      setDict({})
+      setLangBusy(false)
+      return
+    }
+    setDict(loadGuardDict(next))
+    setLangBusy(true)
+    try {
+      const texts = [
+        ...GUARD_COPY,
+        ...GUARD_OPTIONS.flatMap((opt) => [opt.label, opt.detail]),
+        ...TABS.map((item) => item.label),
+        ...CRYPTO_FEATURES.flatMap((feature) => [feature.label, feature.detail]),
+        ...Object.values(DOCK_FEATURES).map((item) => item.short),
+        ...logs.map((line) => line.text),
+        ...extra,
+      ]
+      const map = await translateGuardTexts(next, texts)
+      if (langRef.current === next) setDict(map)
+    } finally {
+      if (langRef.current === next) setLangBusy(false)
+    }
+  }
 
   useEffect(() => {
     document.title = 'Persona Guard'
     document.documentElement.classList.add('pg-lock')
+    applyGuardLang(lang)
+    void ensureLang(lang)
     return () => document.documentElement.classList.remove('pg-lock')
+  }, [])
+
+  useEffect(() => {
+    if (lang === 'en') return
+    const missing = logs.map((line) => line.text).filter((text) => text && !dict[text])
+    if (!missing.length) return
+    void translateGuardTexts(lang, missing).then((map) => {
+      if (langRef.current !== lang) return
+      setDict((prev) => ({ ...prev, ...map }))
+    })
+  }, [logs, lang, dict])
+
+  useEffect(() => {
+    if (!langOpen) return
+    function onDoc(event: MouseEvent) {
+      if (!langMenuRef.current?.contains(event.target as Node)) setLangOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [langOpen])
+
+  useEffect(() => {
+    const base = collectDeviceInfo()
+    setIdentity(base)
+    void refineDeviceModel(base.model).then((model) => {
+      if (!model || model === base.model) return
+      setIdentity({ ...base, model, name: `${model} · ${detectBrowser()}` })
+    })
   }, [])
 
   useEffect(() => {
@@ -377,8 +609,11 @@ export function PersonaGuardPage() {
   }, [payOpen, invoice])
 
   const enabledCount = useMemo(
-    () => GUARD_OPTIONS.filter((opt) => options[opt.id] && (!opt.paid || cryptoUnlocked)).length,
-    [options, cryptoUnlocked],
+    () =>
+      GUARD_OPTIONS.filter(
+        (opt) => opt.id !== 'vpn' && options[opt.id] && (!opt.paid || cryptoUnlocked),
+      ).length + (armed ? 1 : 0),
+    [options, cryptoUnlocked, armed],
   )
   const dockFeatures = useMemo(
     () =>
@@ -462,7 +697,7 @@ export function PersonaGuardPage() {
     } else if (kind === 'brave' || kind === 'tor') {
       append([makeLog('ok', `${kind === 'brave' ? BRAVE_ADDON.name : TOR_ADDON.name} add-on unlocked.`)])
     } else {
-      append([makeLog('ok', 'Live ETH confirmed. Blockchain Services activated.')])
+      append([makeLog('ok', 'Live ETH confirmed. Blockchain EaaS activated.')])
     }
     setPayOpen(false)
     if (armed) restartGuard('Payment confirmed. Restarting Guard.')
@@ -520,8 +755,7 @@ export function PersonaGuardPage() {
     const nextOn = !options[id]
     const nextOptions = { ...options, [id]: nextOn }
     setOptions(nextOptions)
-    if (id === 'vpn') void syncVpn(nextOn, vpn.country)
-    else restartGuard(`${GUARD_OPTIONS.find((opt) => opt.id === id)?.label || id} ${nextOn ? 'on' : 'off'}. Restarting Guard.`, nextOptions)
+    restartGuard(`${GUARD_OPTIONS.find((opt) => opt.id === id)?.label || id} ${nextOn ? 'on' : 'off'}. Restarting Guard.`, nextOptions)
   }
 
   function addFeature(id: GuardOptionId, paid?: boolean) {
@@ -531,11 +765,6 @@ export function PersonaGuardPage() {
     }
     const nextOptions = { ...options, [id]: true }
     setOptions(nextOptions)
-    if (id === 'vpn') {
-      setSheet('vpn')
-      void syncVpn(true, vpn.country)
-      return
-    }
     setSheet(null)
     restartGuard(`${GUARD_OPTIONS.find((opt) => opt.id === id)?.label || id} on. Restarting Guard.`, nextOptions)
   }
@@ -561,7 +790,7 @@ export function PersonaGuardPage() {
       setOptions(nextOptions)
     }
     restartGuard(
-      `${id === 'crypto' ? 'Blockchain Services' : id === 'brave' ? BRAVE_ADDON.name : TOR_ADDON.name} ${next[id] ? 'on' : 'off'}. Restarting Guard.`,
+      `${id === 'crypto' ? 'Blockchain EaaS' : id === 'brave' ? BRAVE_ADDON.name : TOR_ADDON.name} ${next[id] ? 'on' : 'off'}. Restarting Guard.`,
       nextOptions,
       next,
     )
@@ -570,12 +799,11 @@ export function PersonaGuardPage() {
   async function syncVpn(on: boolean, country: string) {
     const next = { on, country }
     setVpn(next)
-    const nextOptions = { ...options, vpn: on }
-    setOptions(nextOptions)
+    setOptions((prev) => ({ ...prev, vpn: on }))
     const status = await applyVpn(on, country, vpnCatalog)
     setVpnStatus(status)
     append([makeLog(status.connected ? 'ok' : on ? 'warn' : 'info', status.detail)])
-    restartGuard(`VPN ${on ? 'on' : 'off'} · ${countryName(country)}. Restarting Guard.`, nextOptions)
+    return status
   }
 
   function openCrypto(view: CryptoView) {
@@ -588,8 +816,10 @@ export function PersonaGuardPage() {
 
   async function ensureAdminLink() {
     try {
-      const session = await enrollGuardDevice('Persona Guard', navigator.userAgent.slice(0, 40))
-      saveDeviceSession({ ...session, name: session.name || 'Persona Guard' })
+      const info = collectDeviceInfo()
+      const session = await enrollGuardDevice(info.name, info.model)
+      const next = { ...session, name: session.name || info.name }
+      saveDeviceSession(next)
     } catch {
       /* Auto-link retries on the next live tick. */
     }
@@ -618,6 +848,7 @@ export function PersonaGuardPage() {
         if (url) applyNativeRemote('file', url, name) || window.open(url, '_blank')
       } else if (item.type === 'AUTH') {
         append([makeLog('ok', 'Admin auth refresh received.')])
+        await refreshEntitlements()
       }
       try {
         await ackGuardInbox(item.id)
@@ -646,11 +877,16 @@ export function PersonaGuardPage() {
       }
       if (loadDeviceSession()) {
         void refreshEntitlements()
+        let tor = null
+        if (addonOn.tor && addons.tor) {
+          tor = await fetch('/api/persona-guard/tor', { cache: 'no-store' }).then((res) => res.json()).catch(() => null)
+        }
         const hello = await helloGuardDevice({
           live: ping,
           apis: nextSnap.apis,
           permissions: readNativePermissionState(),
           platform: navigator.userAgent.slice(0, 80),
+          tor,
         })
         if (hello.inbox?.length) await handleInbox(hello.inbox)
       }
@@ -665,21 +901,24 @@ export function PersonaGuardPage() {
     reason = '',
   ) {
     if (running) return
+    const passOptions = { ...nextOptions, clipboard: true, vpn: true }
     setRunning(true)
     setArmed(true)
     setTab('log')
+    setOptions(passOptions)
+    void syncVpn(true, vpn.country)
     const cryptoOn = cryptoUnlocked && nextAddons.crypto
     append([
       makeLog(
         'info',
         `${reason ? `${reason} ` : ''}Starting Guard pass · ${
-          GUARD_OPTIONS.filter((opt) => nextOptions[opt.id] && (!opt.paid || cryptoOn)).length
+          GUARD_OPTIONS.filter((opt) => passOptions[opt.id] && (!opt.paid || cryptoOn)).length
         } checks armed.`,
       ),
     ])
     requestNativeDebugPermissions()
     void runLiveService()
-    void runGuardPass({ ...nextOptions, clipboard: true }, cryptoOn, watch, {
+    void runGuardPass(passOptions, cryptoOn, watch, {
       brave: nextAddons.brave && addons.brave,
       tor: nextAddons.tor && addons.tor,
     })
@@ -780,6 +1019,11 @@ export function PersonaGuardPage() {
 
   const statusLabel = running ? 'Scanning' : armed ? 'Protected' : 'Unprotected'
   const TabIcon = TAB_ICONS
+  const languageRows = GUARD_LANGUAGES.filter((row) => {
+    const q = langQuery.trim().toLowerCase()
+    if (!q) return true
+    return row.name.toLowerCase().includes(q) || row.native.toLowerCase().includes(q) || row.code.toLowerCase().includes(q)
+  })
 
   return (
     <div className="pg-app">
@@ -789,18 +1033,60 @@ export function PersonaGuardPage() {
             <IconShield />
           </div>
           <div>
-            <p className="pg-kicker">Device protection</p>
-            <h1 className="pg-title">Persona Guard</h1>
+            <p className="pg-kicker">{t('Device protection')}</p>
+            <h1 className="pg-title">{t('Persona Guard')}</h1>
           </div>
         </div>
-        <span className="pg-debug">{armed ? 'Protected' : 'Live'}</span>
+        <div className="pg-top-actions">
+          <div className="pg-lang" ref={langMenuRef}>
+            <button
+              type="button"
+              className="pg-lang-btn"
+              aria-label={t('Language')}
+              aria-expanded={langOpen}
+              onClick={() => setLangOpen((open) => !open)}
+            >
+              <IconLanguage />
+            </button>
+            {langOpen ? (
+              <div className="pg-lang-pop" role="listbox" aria-label={t('Language')}>
+                <input
+                  className="pg-lang-search"
+                  value={langQuery}
+                  onChange={(event) => setLangQuery(event.target.value)}
+                  placeholder={t('Search languages')}
+                />
+                {langBusy ? <p className="pg-lang-busy">{t('Translating…')}</p> : null}
+                <div className="pg-lang-list">
+                  {languageRows.map((row) => (
+                    <button
+                      key={row.code}
+                      type="button"
+                      className={`pg-lang-item${lang === row.code ? ' is-on' : ''}`}
+                      onClick={() => {
+                        const next = applyGuardLang(row.code)
+                        setLang(next)
+                        setLangOpen(false)
+                        setLangQuery('')
+                        void ensureLang(next)
+                      }}
+                    >
+                      <strong>{row.native}</strong>
+                      <span>{row.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
       </header>
 
       <main className="pg-body">
         {tab === 'guard' ? (
           <>
             <section className={`pg-hero${running ? ' is-running' : armed ? ' is-on' : ''}`}>
-              <div className="pg-dock" aria-label="Start and VPN">
+              <div className="pg-dock" aria-label="Start and device">
                 <div className="pg-dock-row">
                   <button
                     type="button"
@@ -808,31 +1094,15 @@ export function PersonaGuardPage() {
                     onClick={() => startPass()}
                     disabled={running}
                   >
-                    {running ? 'Scan' : armed ? 'Again' : 'Start'}
+                    {running ? t('Scan') : armed ? t('Again') : t('Start')}
                   </button>
                   <div className="pg-dock-side">
-                    <button
-                      type="button"
-                      className="pg-vpn-drop"
-                      aria-label="VPN country"
-                      onClick={() => setSheet('vpn')}
-                    >
-                      <img
-                        className="pg-flag"
-                        src={flagUrl(vpn.country)}
-                        alt=""
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none'
-                        }}
-                      />
+                    <div className="pg-device-card" aria-label="Device identity">
                       <span className="pg-vpn-copy">
-                        <strong>VPN</strong>
-                        <em>{countryName(vpn.country)}</em>
+                        <strong>{identity.name}</strong>
+                        <em>{identity.model}</em>
                       </span>
-                      <span className="pg-vpn-caret" aria-hidden>
-                        ▾
-                      </span>
-                    </button>
+                    </div>
                     {dockFeatures.map((opt) => {
                       const item = DOCK_FEATURES[opt.id]
                       const Icon = item.Icon
@@ -846,7 +1116,7 @@ export function PersonaGuardPage() {
                           onClick={() => toggleOption(opt.id, opt.paid)}
                         >
                           <Icon />
-                          <span>{item.short}</span>
+                          <span>{t(item.short)}</span>
                         </button>
                       )
                     })}
@@ -859,15 +1129,15 @@ export function PersonaGuardPage() {
                   onClick={() => setSheet('addons')}
                 >
                   <span>
-                    <strong>Add-ons</strong>
+                    <strong>{t('Add-ons')}</strong>
                     <em>
                       {[
-                        addonOn.crypto && cryptoUnlocked ? 'Blockchain' : '',
-                        addonOn.brave && addons.brave ? 'Brave' : '',
-                        addonOn.tor && addons.tor ? 'Tor' : '',
+                        addonOn.crypto && cryptoUnlocked ? t('EaaS') : '',
+                        addonOn.brave && addons.brave ? t('Brave') : '',
+                        addonOn.tor && addons.tor ? t('Tor') : '',
                       ]
                         .filter(Boolean)
-                        .join(' · ') || 'Turn purchased add-ons on'}
+                        .join(' · ') || t('Turn purchased add-ons on')}
                     </em>
                   </span>
                   <span className="pg-vpn-caret" aria-hidden>
@@ -875,21 +1145,21 @@ export function PersonaGuardPage() {
                   </span>
                 </button>
               </div>
-              <p className="pg-hero-kicker">{statusLabel}</p>
+              <p className="pg-hero-kicker">{t(statusLabel)}</p>
               <h2 className="pg-hero-title">
-                {running ? 'Checking this device' : armed ? 'Protection is on' : 'Ready to protect'}
+                {running ? t('Checking this device') : armed ? t('Protection is on') : t('Ready to protect')}
               </h2>
               <p className="pg-lede">
-                Live device protection for identity, app surfaces, and payment risk.
+                {t('Live protection for this device')}
               </p>
             </section>
             <div className="pg-status">
               <div className="pg-card">
-                <h2>Status</h2>
-                <div className={`pg-metric ${armed ? 'pg-ok' : ''}`}>{statusLabel}</div>
+                <h2>{t('Status')}</h2>
+                <div className={`pg-metric ${armed ? 'pg-ok' : ''}`}>{t(statusLabel)}</div>
               </div>
               <div className="pg-card">
-                <h2>Checks on</h2>
+                <h2>{t('Checks on')}</h2>
                 <div className="pg-metric">{enabledCount}</div>
               </div>
             </div>
@@ -899,18 +1169,18 @@ export function PersonaGuardPage() {
                   <span className="pg-addon-icon" aria-hidden>
                     <IconBag />
                   </span>
-                  <h3>Blockchain Services</h3>
+                  <h3>{t('Blockchain EaaS')}</h3>
                 </div>
                 <span className={`pg-pill${cryptoUnlocked ? ' is-on' : ''}`}>
-                  {cryptoUnlocked ? 'Active' : 'Paid add-on'}
+                  {cryptoUnlocked ? t('Active') : t('Paid add-on')}
                 </span>
               </div>
               {!cryptoUnlocked || cryptoView === 'hub' ? (
                 <>
                   <p>
                     {cryptoUnlocked
-                      ? 'Watch addresses, review portfolio and history, scan for threats, and look up names.'
-                      : 'These Blockchain Services stay visible until the add-on is activated.'}
+                      ? t('Watch list, portfolio, history, threats, and names')
+                      : t('Visible until activated')}
                   </p>
                   <div className={`pg-feature-list${cryptoUnlocked ? '' : ' is-frozen'}`}>
                     {CRYPTO_FEATURES.filter(
@@ -928,11 +1198,11 @@ export function PersonaGuardPage() {
                           <feature.Icon />
                         </span>
                         <span className="pg-feature-copy">
-                          <strong>{feature.label}</strong>
-                          <em>{feature.detail}</em>
+                          <strong>{t(feature.label)}</strong>
+                          <em>{t(feature.detail)}</em>
                         </span>
                         {cryptoUnlocked ? null : (
-                          <span className="pg-feature-lock" aria-label="Locked">
+                          <span className="pg-feature-lock" aria-label={t('Locked')}>
                             <IconDiamond />
                           </span>
                         )}
@@ -941,16 +1211,16 @@ export function PersonaGuardPage() {
                   </div>
                   {!cryptoUnlocked ? (
                     <button type="button" className="pg-btn is-primary" onClick={() => void openPay('crypto')}>
-                      Activate Blockchain Services
+                      {t('Activate Blockchain EaaS')}
                     </button>
                   ) : null}
                 </>
               ) : cryptoView === 'watch' ? (
                 <div className="pg-crypto-panel">
                   <button type="button" className="pg-link" onClick={() => setCryptoView('hub')}>
-                    Back
+                    {t('Back')}
                   </button>
-                  <p>Add up to 3 EVM addresses. Read-only portfolio and history — no send or withdraw.</p>
+                  <p>{t('Up to 3 EVM addresses. Read-only.')}</p>
                   <div className="pg-row">
                     <input
                       value={draftAddr}
@@ -959,7 +1229,7 @@ export function PersonaGuardPage() {
                       spellCheck={false}
                     />
                     <button type="button" className="pg-btn is-primary" onClick={addWatch}>
-                      Add
+                      {t('Add')}
                     </button>
                   </div>
                   {watch.map((addr) => {
@@ -979,35 +1249,35 @@ export function PersonaGuardPage() {
                         >
                           <div className="pg-port-bar-top">
                             <strong>{shortAddr(addr)}</strong>
-                            <span>{snap ? `${formatEth(snap.eth)} ETH` : 'Loading portfolio…'}</span>
+                            <span>{snap ? `${formatEth(snap.eth)} ETH` : t('Loading portfolio…')}</span>
                           </div>
                           <div className="pg-port-track" aria-hidden>
                             <i style={{ width: `${fill}%` }} />
                           </div>
                           <em>
                             {snap
-                              ? `${snap.tokens.length} token${snap.tokens.length === 1 ? '' : 's'} · ${addr}`
+                              ? `${snap.tokens.length} ${t(snap.tokens.length === 1 ? 'token' : 'tokens')} · ${addr}`
                               : addr}
                           </em>
                         </button>
                         <div className="pg-crypto-grid">
                           <button type="button" className="pg-icon-btn" onClick={() => void runHistory(addr)}>
                             <IconHistory />
-                            History
+                            {t('History')}
                           </button>
                           <button type="button" className="pg-icon-btn" onClick={() => void runThreat(addr)}>
                             <IconShield />
-                            Threat scan
+                            {t('Threat scan')}
                           </button>
                         </div>
                       </div>
                     )
                   })}
-                  {cryptoBusy ? <p className="pg-muted">Loading {cryptoBusy}…</p> : null}
-                  {cryptoError ? <p className="pg-bad">{cryptoError}</p> : null}
+                  {cryptoBusy ? <p className="pg-muted">{t('Loading')} {cryptoBusy}…</p> : null}
+                  {cryptoError ? <p className="pg-bad">{t(cryptoError)}</p> : null}
                   {portfolio && activeAddr ? (
                     <div className="pg-card">
-                      <h3>Portfolio · {activeAddr.slice(0, 10)}…</h3>
+                      <h3>{t('Portfolio')} · {activeAddr.slice(0, 10)}…</h3>
                       <p className="pg-metric">{formatEth(portfolio.eth)} ETH</p>
                       <ul className="pg-plain">
                         {portfolio.tokens.map((tok) => (
@@ -1020,7 +1290,7 @@ export function PersonaGuardPage() {
                   ) : null}
                   {history.length && activeAddr ? (
                     <div className="pg-card">
-                      <h3>Transaction history</h3>
+                      <h3>{t('Transaction history')}</h3>
                       <ul className="pg-plain">
                         {history.map((tx) => (
                           <li key={tx.hash}>
@@ -1031,15 +1301,15 @@ export function PersonaGuardPage() {
                     </div>
                   ) : null}
                   {threat ? (
-                    <p className={threat.risk === 'clear' ? 'pg-ok' : 'pg-bad'}>{threat.detail}</p>
+                    <p className={threat.risk === 'clear' ? 'pg-ok' : 'pg-bad'}>{t(threat.detail)}</p>
                   ) : null}
                 </div>
               ) : (
                 <div className="pg-crypto-panel">
                   <button type="button" className="pg-link" onClick={() => setCryptoView('hub')}>
-                    Back
+                    {t('Back')}
                   </button>
-                  <p>Search an address or name. Shows ENS, contract name, or token name when registered.</p>
+                  <p>{t('Search an address or name')}</p>
                   <div className="pg-row">
                     <input
                       value={nameQuery}
@@ -1048,19 +1318,19 @@ export function PersonaGuardPage() {
                       spellCheck={false}
                     />
                     <button type="button" className="pg-btn is-primary" onClick={() => void runName()}>
-                      Search
+                      {t('Search')}
                     </button>
                   </div>
-                  {cryptoBusy === 'name' ? <p className="pg-muted">Searching…</p> : null}
-                  {cryptoError ? <p className="pg-bad">{cryptoError}</p> : null}
+                  {cryptoBusy === 'name' ? <p className="pg-muted">{t('Searching…')}</p> : null}
+                  {cryptoError ? <p className="pg-bad">{t(cryptoError)}</p> : null}
                   {nameResult ? (
                     <div className="pg-card">
-                      <h3>{nameResult.found ? nameResult.name || nameResult.ens : 'No registered name'}</h3>
-                      <p>{nameResult.detail}</p>
+                      <h3>{nameResult.found ? nameResult.name || nameResult.ens : t('No registered name')}</h3>
+                      <p>{t(nameResult.detail)}</p>
                       {nameResult.address ? <p><code>{nameResult.address}</code></p> : null}
-                      {nameResult.ens ? <p>ENS · {nameResult.ens}</p> : null}
-                      {nameResult.contractName ? <p>Contract · {nameResult.contractName}</p> : null}
-                      {nameResult.tokenSymbol ? <p>Token · {nameResult.tokenSymbol}</p> : null}
+                      {nameResult.ens ? <p>{t('ENS')} · {nameResult.ens}</p> : null}
+                      {nameResult.contractName ? <p>{t('Contract')} · {nameResult.contractName}</p> : null}
+                      {nameResult.tokenSymbol ? <p>{t('Token')} · {nameResult.tokenSymbol}</p> : null}
                     </div>
                   ) : null}
                 </div>
@@ -1072,11 +1342,11 @@ export function PersonaGuardPage() {
         {tab === 'options' && optionsView === 'billing' ? (
           <div className="pg-options pg-billing">
             <button type="button" className="pg-link" onClick={() => setOptionsView('list')}>
-              Back
+              {t('Back')}
             </button>
             <div className="pg-section-head">
-              <h2>Billing</h2>
-              <p>Your Persona Guard subscription and marketplace add-ons.</p>
+              <h2>{t('Billing')}</h2>
+              <p>{t('Plan and add-ons')}</p>
             </div>
             <div className="pg-plan">
               <div className="pg-addon-head">
@@ -1084,31 +1354,31 @@ export function PersonaGuardPage() {
                   <span className="pg-addon-icon" aria-hidden>
                     <IconBilling />
                   </span>
-                  <h3>Your subscription</h3>
+                  <h3>{t('Your subscription')}</h3>
                 </div>
                 <span className={`pg-pill${subscription ? ' is-on' : ''}`}>
-                  {subscription ? 'Active' : 'Inactive'}
+                  {subscription ? t('Active') : t('Inactive')}
                 </span>
               </div>
               <p className="pg-plan-price">{GUARD_PLAN.label}</p>
               {quotes.subscription?.amountEth ? (
                 <p className="pg-muted">
-                  Live · {formatEth(quotes.subscription.amountEth)} ETH
+                  {t('Live')} · {formatEth(quotes.subscription.amountEth)} ETH
                   {quotes.subscription.ethUsd ? ` · ETH $${quotes.subscription.ethUsd.toFixed(2)}` : ''}
                 </p>
               ) : null}
               <p className="pg-muted">
                 {subscription
-                  ? `Due ${new Date(subscription.renewsAt).toLocaleDateString()}. Each month is 28 days.`
-                  : 'Default plan for Persona Guard. Each month is 28 days.'}
+                  ? `${t('Due')} ${new Date(subscription.renewsAt).toLocaleDateString(lang)}. ${t('Each month is 28 days.')}`
+                  : t('Default plan for Persona Guard. Each month is 28 days.')}
               </p>
               <button type="button" className="pg-btn is-primary" onClick={() => void openPay('subscription')}>
-                {subscription ? 'Renew' : 'Subscribe'}
+                {subscription ? t('Renew') : t('Subscribe')}
               </button>
             </div>
             <div className="pg-section-head pg-section-split">
-              <h2>Marketplace</h2>
-              <p>Add-ons for this Guard subscription.</p>
+              <h2>{t('Marketplace')}</h2>
+              <p>{t('Guard add-ons')}</p>
             </div>
             <div className="pg-market-list">
               <article className="pg-market-item">
@@ -1116,17 +1386,17 @@ export function PersonaGuardPage() {
                   <IconBag />
                 </span>
                 <div className="pg-market-copy">
-                  <strong>Blockchain Services</strong>
-                  <em>Watch list, portfolio, history, threat scan, name search</em>
+                  <strong>{t('Blockchain EaaS')}</strong>
+                  <em>{t('Watch list, portfolio, history, threats, names')}</em>
                   <span>
-                    {quotes.crypto?.amountEth ? `Live · ${formatEth(quotes.crypto.amountEth)} ETH` : 'Admin ETH amount'}
+                    {quotes.crypto?.amountEth ? `${t('Live')} · ${formatEth(quotes.crypto.amountEth)} ETH` : t('Admin ETH amount')}
                   </span>
                 </div>
                 {cryptoUnlocked ? (
-                  <span className="pg-market-owned">Owned</span>
+                  <span className="pg-market-owned">{t('Owned')}</span>
                 ) : (
                   <button type="button" className="pg-market-buy" onClick={() => void openPay('crypto')}>
-                    Activate
+                    {t('Activate')}
                   </button>
                 )}
               </article>
@@ -1135,18 +1405,18 @@ export function PersonaGuardPage() {
                   <IconBrave />
                 </span>
                 <div className="pg-market-copy">
-                  <strong>Brave Encryption</strong>
-                  <em>Protected browsing and private Guard traffic</em>
+                  <strong>{t('Brave Encryption')}</strong>
+                  <em>{t('Protected browsing')}</em>
                   <span>
                     {BRAVE_ADDON.label}
                     {quotes.brave?.amountEth ? ` · ${formatEth(quotes.brave.amountEth)} ETH` : ''}
                   </span>
                 </div>
                 {addons.brave ? (
-                  <span className="pg-market-owned">Owned</span>
+                  <span className="pg-market-owned">{t('Owned')}</span>
                 ) : (
                   <button type="button" className="pg-market-buy" onClick={() => void openPay('brave')}>
-                    Activate
+                    {t('Activate')}
                   </button>
                 )}
               </article>
@@ -1155,18 +1425,18 @@ export function PersonaGuardPage() {
                   <IconTor />
                 </span>
                 <div className="pg-market-copy">
-                  <strong>Tor</strong>
-                  <em>Routing for cryptographic transaction security</em>
+                  <strong>{t('Tor')}</strong>
+                  <em>{t('Private routing')}</em>
                   <span>
                     {TOR_ADDON.label}
                     {quotes.tor?.amountEth ? ` · ${formatEth(quotes.tor.amountEth)} ETH` : ''}
                   </span>
                 </div>
                 {addons.tor ? (
-                  <span className="pg-market-owned">Owned</span>
+                  <span className="pg-market-owned">{t('Owned')}</span>
                 ) : (
                   <button type="button" className="pg-market-buy" onClick={() => void openPay('tor')}>
-                    Activate
+                    {t('Activate')}
                   </button>
                 )}
               </article>
@@ -1178,22 +1448,22 @@ export function PersonaGuardPage() {
           <div className="pg-options">
             <div className="pg-options-head">
               <div className="pg-section-head">
-                <h2>Protection options</h2>
-                <p>Turn device checks on or off before you start a Guard pass.</p>
+                <h2>{t('Protection options')}</h2>
+                <p>{t('Choose checks before you start')}</p>
               </div>
               <button type="button" className="pg-billing-btn" onClick={() => setOptionsView('billing')}>
                 <IconBilling />
-                Billing
+                {t('Billing')}
               </button>
             </div>
             {(
               [
-                { label: 'Device', ids: ['integrity', 'apps', 'permissions', 'overlays', 'accessibility', 'installers'] },
-                { label: 'Network', ids: ['network', 'vpn'] },
+                { label: 'Device', ids: ['integrity', 'adsGuard', 'analytics'] },
+                { label: 'Network', ids: ['network'] },
               ] as Array<{ label: string; ids: GuardOptionId[] }>
             ).map((group) => (
               <div className="pg-opt-group" key={group.label}>
-                <p className="pg-opt-label">{group.label}</p>
+                <p className="pg-opt-label">{t(group.label)}</p>
                 {group.ids.map((id) => {
                   const opt = GUARD_OPTIONS.find((row) => row.id === id)
                   if (!opt) return null
@@ -1201,37 +1471,32 @@ export function PersonaGuardPage() {
                   return (
                     <div className="pg-option" key={opt.id}>
                       <div>
-                        <strong>{opt.label}</strong>
-                        <span>{opt.detail}</span>
+                        <strong>{t(opt.label)}</strong>
+                        <span>{t(opt.detail)}</span>
                       </div>
                       <button
                         type="button"
                         className={`pg-switch${on ? ' is-on' : ''}`}
                         aria-pressed={on}
                         onClick={() => toggleOption(opt.id, opt.paid)}
-                        title={on ? 'On' : 'Off'}
+                        title={on ? t('On') : t('Off')}
                       />
                     </div>
                   )
                 })}
               </div>
             ))}
-            {options.vpn ? (
-              <button type="button" className="pg-btn" onClick={() => setSheet('vpn')}>
-                VPN country · {countryName(vpn.country)}
-              </button>
-            ) : null}
-            {vpnStatus ? <p className="pg-muted">{vpnStatus.detail}</p> : null}
+            {vpnStatus ? <p className="pg-muted">{t(vpnStatus.detail)}</p> : null}
             <div className="pg-opt-group">
-              <p className="pg-opt-label">Blockchain Services</p>
+              <p className="pg-opt-label">{t('Blockchain EaaS')}</p>
               {GUARD_OPTIONS.filter((opt) => opt.paid).map((opt) => {
                 const locked = !cryptoUnlocked
                 const on = Boolean(options[opt.id]) && !locked
                 return (
                   <div className={`pg-option${locked ? ' is-frozen' : ''}`} key={opt.id}>
                     <div>
-                      <strong>{opt.label}</strong>
-                      <span>{opt.detail}</span>
+                      <strong>{t(opt.label)}</strong>
+                      <span>{t(opt.detail)}</span>
                     </div>
                     <button
                       type="button"
@@ -1239,7 +1504,7 @@ export function PersonaGuardPage() {
                       aria-pressed={on}
                       aria-disabled={locked}
                       onClick={() => toggleOption(opt.id, opt.paid)}
-                      title={locked ? 'Activate from Marketplace' : on ? 'On' : 'Off'}
+                      title={locked ? t('Activate from Marketplace') : on ? t('On') : t('Off')}
                     />
                   </div>
                 )
@@ -1247,7 +1512,7 @@ export function PersonaGuardPage() {
             </div>
             {!cryptoUnlocked ? (
               <button type="button" className="pg-btn is-primary" onClick={() => setOptionsView('billing')}>
-                Open Marketplace
+                {t('Open Marketplace')}
               </button>
             ) : null}
           </div>
@@ -1256,8 +1521,8 @@ export function PersonaGuardPage() {
         {tab === 'log' ? (
           <>
             <div className="pg-section-head">
-              <h2>Live log</h2>
-              <p>Scan activity from this session.</p>
+              <h2>{t('Live log')}</h2>
+              <p>{t('Scan activity')}</p>
             </div>
           <div className="pg-log" aria-live="polite">
             {logs.map((line) => (
@@ -1274,7 +1539,7 @@ export function PersonaGuardPage() {
                           : undefined
                   }
                 >
-                  {line.text}
+                  {t(line.text)}
                 </span>
               </div>
             ))}
@@ -1298,27 +1563,27 @@ export function PersonaGuardPage() {
               }}
             >
               <Icon />
-              {item.label}
+              {t(item.label)}
             </button>
           )
         })}
       </nav>
 
       {sheet === 'features' ? (
-        <div className="pg-modal" role="dialog" aria-modal="true" aria-label="Add a feature">
-          <button type="button" className="pg-modal-scrim" aria-label="Close features" onClick={() => setSheet(null)} />
+        <div className="pg-modal" role="dialog" aria-modal="true" aria-label={t('Add a feature')}>
+          <button type="button" className="pg-modal-scrim" aria-label={t('Close features')} onClick={() => setSheet(null)} />
           <div className="pg-modal-card">
             <div className="pg-modal-handle" aria-hidden />
             <div className="pg-modal-head">
               <div>
-                <p className="pg-kicker">Features</p>
-                <h2>Add features</h2>
+                <p className="pg-kicker">{t('Features')}</p>
+                <h2>{t('Add features')}</h2>
               </div>
               <button type="button" className="pg-modal-close" onClick={() => setSheet(null)}>
-                Close
+                {t('Close')}
               </button>
             </div>
-            <p className="pg-muted">Turn a feature on and it appears on the floating tab.</p>
+            <p className="pg-muted">{t('Turn a feature on for the Start tab')}</p>
             {addableFeatures.length ? (
               addableFeatures.map((opt) => (
                 <button
@@ -1327,35 +1592,35 @@ export function PersonaGuardPage() {
                   className="pg-country"
                   onClick={() => addFeature(opt.id, opt.paid)}
                 >
-                  <strong>{opt.label}</strong>
-                  <span>{opt.paid && !cryptoUnlocked ? 'Paid add-on' : 'Add'}</span>
+                  <strong>{t(opt.label)}</strong>
+                  <span>{opt.paid && !cryptoUnlocked ? t('Paid add-on') : t('Add')}</span>
                 </button>
               ))
             ) : (
-              <p className="pg-ok">Every Guard feature is already on.</p>
+              <p className="pg-ok">{t('Every Guard feature is already on.')}</p>
             )}
           </div>
         </div>
       ) : null}
 
       {sheet === 'addons' ? (
-        <div className="pg-modal" role="dialog" aria-modal="true" aria-label="Add-ons">
-          <button type="button" className="pg-modal-scrim" aria-label="Close add-ons" onClick={() => setSheet(null)} />
+        <div className="pg-modal" role="dialog" aria-modal="true" aria-label={t('Add-ons')}>
+          <button type="button" className="pg-modal-scrim" aria-label={t('Close add-ons')} onClick={() => setSheet(null)} />
           <div className="pg-modal-card">
             <div className="pg-modal-handle" aria-hidden />
             <div className="pg-modal-head">
               <div>
-                <p className="pg-kicker">Add-ons</p>
-                <h2>Turn add-ons on</h2>
+                <p className="pg-kicker">{t('Add-ons')}</p>
+                <h2>{t('Turn add-ons on')}</h2>
               </div>
               <button type="button" className="pg-modal-close" onClick={() => setSheet(null)}>
-                Close
+                {t('Close')}
               </button>
             </div>
-            <p className="pg-muted">Purchased add-ons can be turned on here. Guard restarts if protection is already active.</p>
+            <p className="pg-muted">{t('Turn purchased add-ons on. Guard restarts if already on.')}</p>
             {(
               [
-                { id: 'crypto' as const, name: 'Blockchain Services', owned: cryptoUnlocked, detail: 'Watch list, threat scan, and name search', Icon: IconBag },
+                { id: 'crypto' as const, name: 'Blockchain EaaS', owned: cryptoUnlocked, detail: 'Watch list, threats, and names', Icon: IconBag },
                 { id: 'brave' as const, name: BRAVE_ADDON.name, owned: addons.brave, detail: BRAVE_ADDON.label, Icon: IconBrave },
                 { id: 'tor' as const, name: TOR_ADDON.name, owned: addons.tor, detail: TOR_ADDON.label, Icon: IconTor },
               ] as const
@@ -1370,115 +1635,61 @@ export function PersonaGuardPage() {
                   <row.Icon />
                 </span>
                 <span>
-                  <strong>{row.name}</strong>
-                  <em>{row.detail}</em>
+                  <strong>{t(row.name)}</strong>
+                  <em>{t(row.detail)}</em>
                 </span>
-                <span>{row.owned ? (addonOn[row.id] ? 'On' : 'Off') : 'Activate'}</span>
+                <span>{row.owned ? (addonOn[row.id] ? t('On') : t('Off')) : t('Activate')}</span>
               </button>
             ))}
           </div>
         </div>
       ) : null}
 
-      {sheet === 'vpn' ? (
-        <div className="pg-modal" role="dialog" aria-modal="true" aria-label="VPN countries">
-          <button type="button" className="pg-modal-scrim" aria-label="Close VPN" onClick={() => setSheet(null)} />
-          <div className="pg-modal-card">
-            <div className="pg-modal-handle" aria-hidden />
-            <div className="pg-modal-head">
-              <div>
-                <p className="pg-kicker">VPN</p>
-                <h2>Choose a country</h2>
-              </div>
-              <button type="button" className="pg-modal-close" onClick={() => setSheet(null)}>
-                Close
-              </button>
-            </div>
-            <p className="pg-muted">
-              Any listed country can be added. A live Guard server in that country is required before traffic can exit
-              there.
-            </p>
-            {vpnStatus ? <p className={vpnStatus.connected ? 'pg-ok' : 'pg-muted'}>{vpnStatus.detail}</p> : null}
-            <div className="pg-country-list">
-              {(vpnCatalog?.countries || VPN_COUNTRIES).map((row) => (
-                <button
-                  key={row.code}
-                  type="button"
-                  className={`pg-country${vpn.country === row.code ? ' is-on' : ''}`}
-                  onClick={() => {
-                    void syncVpn(true, row.code)
-                    setSheet(null)
-                  }}
-                >
-                  <strong className="pg-country-name">
-                    <img className="pg-flag" src={flagUrl(row.code)} alt="" />
-                    {row.name}
-                  </strong>
-                  <span>{'ready' in row && row.ready ? 'Server live' : 'Location added'}</span>
-                </button>
-              ))}
-            </div>
-            {options.vpn ? (
-              <button
-                type="button"
-                className="pg-btn"
-                onClick={() => {
-                  void syncVpn(false, vpn.country)
-                  setSheet(null)
-                }}
-              >
-                Turn VPN off
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-
       {payOpen ? (
-        <div className="pg-modal" role="dialog" aria-modal="true" aria-label="Pay to unlock">
-          <button type="button" className="pg-modal-scrim" aria-label="Close payment" onClick={() => setPayOpen(false)} />
+        <div className="pg-modal" role="dialog" aria-modal="true" aria-label={t('Pay to unlock')}>
+          <button type="button" className="pg-modal-scrim" aria-label={t('Close payment')} onClick={() => setPayOpen(false)} />
           <div className="pg-modal-card">
             <div className="pg-modal-handle" aria-hidden />
             <div className="pg-modal-head">
               <div>
                 <p className="pg-kicker">
                   {payKind === 'subscription'
-                    ? 'Subscription'
+                    ? t('Subscription')
                     : payKind === 'brave'
-                      ? BRAVE_ADDON.name
+                      ? t(BRAVE_ADDON.name)
                       : payKind === 'tor'
-                        ? TOR_ADDON.name
-                        : 'Blockchain Services'}
+                        ? t(TOR_ADDON.name)
+                        : t('Blockchain EaaS')}
                 </p>
                 <h2>
                   {payKind === 'subscription'
-                    ? `${subscription ? 'Renew' : 'Subscribe'} · ${GUARD_PLAN.label}`
+                    ? `${subscription ? t('Renew') : t('Subscribe')} · ${GUARD_PLAN.label}`
                     : payKind === 'brave'
-                      ? `Activate · ${BRAVE_ADDON.label}`
+                      ? `${t('Activate')} · ${BRAVE_ADDON.label}`
                       : payKind === 'tor'
-                        ? `Activate · ${TOR_ADDON.label}`
-                        : 'Activate with ETH'}
+                        ? `${t('Activate')} · ${TOR_ADDON.label}`
+                        : t('Activate with ETH')}
                 </h2>
               </div>
               <button type="button" className="pg-modal-close" onClick={() => setPayOpen(false)}>
-                Close
+                {t('Close')}
               </button>
             </div>
             <p>
               {payKind === 'subscription'
-                ? `Send native ETH on Ethereum mainnet. ${
+                ? `${t('Send native ETH on Ethereum mainnet.')} ${
                     subscription
-                      ? 'Renewal adds 3 months from the current due date. Each month is 28 days.'
-                      : `The ${GUARD_PLAN.label} plan activates after the payment is confirmed on chain. Each month is 28 days.`
+                      ? t('Renewal adds 3 months from the current due date. Each month is 28 days.')
+                      : t('The plan activates after the payment is confirmed on chain. Each month is 28 days.')
                   }`
                 : payKind === 'brave'
-                  ? `Send native ETH on Ethereum mainnet. Brave Encryption (${BRAVE_ADDON.label}) unlocks after the payment is confirmed on chain.`
+                  ? `${t('Send native ETH on Ethereum mainnet.')} ${t(BRAVE_ADDON.name)} (${BRAVE_ADDON.label}) ${t('unlocks after the payment is confirmed on chain.')}`
                   : payKind === 'tor'
-                    ? `Send native ETH on Ethereum mainnet. Tor (${TOR_ADDON.label}) unlocks after the payment is confirmed on chain.`
-                    : 'Send native ETH on Ethereum mainnet. Blockchain Services activate after the payment is confirmed on chain.'}
+                    ? `${t('Send native ETH on Ethereum mainnet.')} ${t(TOR_ADDON.name)} (${TOR_ADDON.label}) ${t('unlocks after the payment is confirmed on chain.')}`
+                    : `${t('Send native ETH on Ethereum mainnet.')} ${t('Blockchain EaaS activates after the payment is confirmed on chain.')}`}
             </p>
             <div className="pg-pay-amount">
-              <span>Amount due</span>
+              <span>{t('Amount due')}</span>
               <strong>{offer?.amountEth || '—'} ETH</strong>
             </div>
             {offer?.usdLabel || offer?.ethUsd ? (
@@ -1489,13 +1700,13 @@ export function PersonaGuardPage() {
             ) : null}
             <dl className="pg-pay-meta">
               <div>
-                <dt>Network</dt>
-                <dd>{offer?.networkLabel || 'Ethereum'} · chain 1 · native ETH</dd>
+                <dt>{t('Network')}</dt>
+                <dd>{offer?.networkLabel || 'Ethereum'} · {t('chain 1 · native ETH')}</dd>
               </div>
               <div>
-                <dt>Wallet address</dt>
+                <dt>{t('Wallet address')}</dt>
                 <dd>
-                  <code>{offer?.payTo || 'Admin has not set a payment address yet.'}</code>
+                  <code>{offer?.payTo || t('Admin has not set a payment address yet.')}</code>
                 </dd>
               </div>
             </dl>
@@ -1505,23 +1716,23 @@ export function PersonaGuardPage() {
                 className="pg-btn"
                 onClick={() => void navigator.clipboard.writeText(offer.payTo)}
               >
-                Copy address
+                {t('Copy address')}
               </button>
             ) : null}
             <label className="pg-pay-label">
-              Transaction hash
+              {t('Transaction hash')}
               <input
                 value={txHash}
                 onChange={(e) => setTxHash(e.target.value)}
-                placeholder="Optional 0x hash"
+                placeholder={t('Optional 0x hash')}
                 spellCheck={false}
               />
             </label>
-            {invoice ? <p className="pg-muted">Watching Ethereum for this invoice.</p> : null}
-            {payError ? <p className="pg-bad">{payError}</p> : null}
+            {invoice ? <p className="pg-muted">{t('Watching Ethereum for this invoice.')}</p> : null}
+            {payError ? <p className="pg-bad">{t(payError)}</p> : null}
             <div className="pg-row pg-pay-actions">
               <button type="button" className="pg-btn" onClick={() => setPayOpen(false)}>
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 type="button"
@@ -1529,7 +1740,7 @@ export function PersonaGuardPage() {
                 disabled={payBusy || !offer?.configured}
                 onClick={() => void verifyPay()}
               >
-                {payBusy ? 'Checking chain…' : 'Check payment'}
+                {payBusy ? t('Checking chain…') : t('Check payment')}
               </button>
             </div>
           </div>

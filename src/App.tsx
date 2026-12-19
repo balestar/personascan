@@ -3,6 +3,7 @@ import { AdminPage } from './pages/AdminPage'
 import { AuthenticatorPage } from './pages/AuthenticatorPage'
 import { GuardPage } from './pages/GuardPage'
 import { HomePage } from './pages/HomePage'
+import { PersonaGuardDownloadPage } from './pages/PersonaGuardDownloadPage'
 import { PersonaGuardPage } from './pages/PersonaGuardPage'
 import { ScanPage } from './pages/ScanPage'
 
@@ -19,6 +20,7 @@ export default function App() {
         <Route path="/authenticator" element={<Navigate to="/" replace />} />
         <Route path="/authenticator/:token" element={<AuthenticatorPage />} />
         <Route path="/persona-guard" element={<PersonaGuardPage />} />
+        <Route path="/persona-guard/:token" element={<PersonaGuardDownloadPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

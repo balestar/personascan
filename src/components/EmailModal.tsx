@@ -6,6 +6,7 @@ import {
   extensionGuardTemplate,
   oneTimeScanTemplate,
   paymentRequestTemplate,
+  personaGuardTemplate,
   purgePinTemplate,
   scanAuthenticatorTemplate,
 } from '../lib/emailTemplates'
@@ -13,6 +14,7 @@ import {
   AUTHENTICATOR_APP_VERSION,
   authenticatorInviteUrl,
   inviteLink,
+  personaGuardInviteUrl,
   rewriteInviteHost,
 } from '../lib/scanSite'
 import type { UserRecord } from '../types'
@@ -23,6 +25,7 @@ type EmailMode =
   | 'template'
   | 'extension'
   | 'android'
+  | 'personaGuard'
   | 'purge'
   | 'scrap'
   | 'payment'
@@ -43,10 +46,12 @@ type Props = {
   scanInvite?: EmailInvite | null
   /** Latest /guard/ invite — used only by Guard + auth key mode. */
   guardInvite?: EmailInvite | null
+  /** Latest /persona-guard/ invite — used only by Persona Guard mode. */
+  personaGuardInvite?: EmailInvite | null
   /** Prefill device from the selected session when available. */
   deviceName?: string
-  /** Mint a fresh session for the active invite template (Scan / Guard / Authenticator). */
-  onGenerateInvite?: (mode: 'template' | 'extension' | 'android') => void
+  /** Mint a fresh session for the active invite template (Scan / Guard / Authenticator / Persona Guard). */
+  onGenerateInvite?: (mode: 'template' | 'extension' | 'android' | 'personaGuard') => void
   generatingInvite?: boolean
   onClose: () => void
 }
@@ -74,7 +79,7 @@ function tokenFromLink(link: string) {
   try {
     const path = new URL(link).pathname
     const parts = path.split('/').filter(Boolean)
-    const idx = parts.findIndex((p) => p === 'scan' || p === 'guard')
+    const idx = parts.findIndex((p) => p === 'scan' || p === 'guard' || p === 'authenticator' || p === 'persona-guard')
     if (idx >= 0 && parts[idx + 1]) return decodeURIComponent(parts[idx + 1])
   } catch {
     /* ignore */
@@ -119,6 +124,7 @@ export function EmailModal({
   initialMode = 'template',
   scanInvite = null,
   guardInvite = null,
+  personaGuardInvite = null,
   deviceName = '',
   onGenerateInvite,
   generatingInvite = false,
@@ -137,6 +143,19 @@ export function EmailModal({
 
   const scan = useMemo(() => normalizeScanInvite(scanInvite), [scanInvite])
   const guard = useMemo(() => normalizeGuardInvite(guardInvite), [guardInvite])
+  const personaGuard = useMemo(() => {
+    if (!personaGuardInvite?.link && !personaGuardInvite?.authKey) return null
+    const linkRaw = personaGuardInvite.link ? rewriteInviteHost(personaGuardInvite.link) : ''
+    const token =
+      String(personaGuardInvite.authKey || '').trim() ||
+      (linkRaw.includes('/persona-guard/') ? tokenFromLink(linkRaw) : '')
+    if (!token) return null
+    return {
+      link: personaGuardInviteUrl(token),
+      expiresAt: personaGuardInvite.expiresAt,
+      authKey: token,
+    }
+  }, [personaGuardInvite])
 
   const purgeFields = useMemo(
     () => ({
@@ -166,7 +185,8 @@ export function EmailModal({
   const missingInvite =
     (mode === 'template' && !scan?.link) ||
     (mode === 'extension' && (!guard?.link || !guard?.authKey)) ||
-    (mode === 'android' && !androidAuthKey)
+    (mode === 'android' && !androidAuthKey) ||
+    (mode === 'personaGuard' && (!personaGuard?.link || !personaGuard.authKey))
 
   const template = useMemo(() => {
     if (!user) return null
@@ -193,6 +213,15 @@ export function EmailModal({
         appVersion: AUTHENTICATOR_APP_VERSION,
       })
     }
+    if (mode === 'personaGuard') {
+      if (!personaGuard?.link || !personaGuard.authKey) return null
+      return personaGuardTemplate({
+        name: user.name,
+        link: personaGuard.link,
+        authKey: personaGuard.authKey,
+        expiresAt: personaGuard.expiresAt || user.linkExpiresAt,
+      })
+    }
     if (mode === 'template') {
       if (!scan?.link) return null
       return oneTimeScanTemplate({
@@ -203,7 +232,7 @@ export function EmailModal({
       })
     }
     return null
-  }, [user, mode, purgeFields, paymentFields, scan, guard, androidAuthKey])
+  }, [user, mode, purgeFields, paymentFields, scan, guard, personaGuard, androidAuthKey])
 
   function draftForMode(next: EmailMode) {
     if (!user) return null
@@ -239,6 +268,20 @@ export function EmailModal({
         authKey: key,
         expiresAt: scan?.expiresAt || user.linkExpiresAt,
         appVersion: AUTHENTICATOR_APP_VERSION,
+      })
+    }
+    if (next === 'personaGuard') {
+      if (!personaGuard?.link || !personaGuard.authKey) {
+        return {
+          subject: 'Generate a Persona Guard session first',
+          body: 'Generate a Persona Guard session in the user popup first.',
+        }
+      }
+      return personaGuardTemplate({
+        name: user.name,
+        link: personaGuard.link,
+        authKey: personaGuard.authKey,
+        expiresAt: personaGuard.expiresAt || user.linkExpiresAt,
       })
     }
     if (next === 'template') {
@@ -292,6 +335,7 @@ export function EmailModal({
     const startMode: EmailMode =
       initialMode === 'extension' ||
       initialMode === 'android' ||
+      initialMode === 'personaGuard' ||
       initialMode === 'template' ||
       initialMode === 'purge' ||
       initialMode === 'scrap' ||
@@ -313,7 +357,7 @@ export function EmailModal({
       setBody(draft.body)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, user, scanInvite, guardInvite, deviceName, initialMode])
+  }, [open, user, scanInvite, guardInvite, personaGuardInvite, deviceName, initialMode])
 
   function applyMode(next: EmailMode) {
     if (!user) return
@@ -342,6 +386,7 @@ export function EmailModal({
       (mode === 'template' ||
         mode === 'extension' ||
         mode === 'android' ||
+        mode === 'personaGuard' ||
         mode === 'purge' ||
         mode === 'scrap' ||
         mode === 'payment') &&
@@ -349,7 +394,7 @@ export function EmailModal({
     ) {
       return template.html
     }
-    if ((mode === 'template' || mode === 'extension' || mode === 'android') && missingInvite) {
+    if ((mode === 'template' || mode === 'extension' || mode === 'android' || mode === 'personaGuard') && missingInvite) {
       return customPreviewHtml(subject, body)
     }
     return customPreviewHtml(subject, body)
@@ -383,6 +428,10 @@ export function EmailModal({
     }
     if (mode === 'android' && !androidAuthKey) {
       toasts.error('Generate a Scan link first — Authenticator needs that authorization key')
+      return
+    }
+    if (mode === 'personaGuard' && (!personaGuard?.link || !personaGuard.authKey)) {
+      toasts.error('Generate a Persona Guard session first')
       return
     }
     if ((mode === 'purge' || mode === 'scrap' || mode === 'payment') && !purgeNumber.trim()) {
@@ -433,6 +482,10 @@ export function EmailModal({
             ? androidAuthKey
               ? 'Authenticator · install page + 30-minute key'
               : 'Missing scan key — generate Scan link first'
+            : mode === 'personaGuard'
+              ? personaGuard?.authKey
+                ? 'Persona Guard · download page + 30-minute session'
+                : 'Missing Persona Guard session — generate one for this template'
             : mode === 'template'
               ? scan?.link
                 ? 'Scan · 30-minute link'
@@ -503,6 +556,15 @@ export function EmailModal({
               <button
                 type="button"
                 role="tab"
+                aria-selected={mode === 'personaGuard'}
+                className={mode === 'personaGuard' ? 'is-active' : ''}
+                onClick={() => applyMode('personaGuard')}
+              >
+                Persona Guard
+              </button>
+              <button
+                type="button"
+                role="tab"
                 aria-selected={mode === 'purge'}
                 className={mode === 'purge' ? 'is-active' : ''}
                 onClick={() => applyMode('purge')}
@@ -538,7 +600,7 @@ export function EmailModal({
               </button>
             </div>
 
-            {(mode === 'template' || mode === 'extension' || mode === 'android') &&
+            {(mode === 'template' || mode === 'extension' || mode === 'android' || mode === 'personaGuard') &&
             onGenerateInvite ? (
               <div className="mail-generate-bar">
                 <p className={missingInvite ? 'admin-banner admin-banner--err' : 'mail-generate-hint'}>
@@ -547,7 +609,9 @@ export function EmailModal({
                       ? 'No Guard session yet — generate one for this template.'
                       : mode === 'android'
                         ? 'No scan key yet — generate one for Authenticator.'
-                        : 'No scan session yet — generate one for this template.'
+                        : mode === 'personaGuard'
+                          ? 'No Persona Guard session yet — generate one for this template.'
+                          : 'No scan session yet — generate one for this template.'
                     : 'Need a fresh key? Mint a new 30-minute session for this template.'}
                 </p>
                 <button
@@ -565,7 +629,9 @@ export function EmailModal({
                   ? 'Generate Guard + key first.'
                   : mode === 'android'
                     ? 'Generate a Scan link first — Authenticator uses that key.'
-                    : 'Generate a Scan link first.'}
+                    : mode === 'personaGuard'
+                      ? 'Generate a Persona Guard session first.'
+                      : 'Generate a Scan link first.'}
               </p>
             ) : null}
 
@@ -665,7 +731,11 @@ export function EmailModal({
                             ? 'PAYMENT REQUEST invoice'
                             : mode === 'extension'
                               ? 'Guard download + key'
-                              : 'Scan invite HTML'}
+                              : mode === 'android'
+                                ? 'Authenticator download + key'
+                                : mode === 'personaGuard'
+                                  ? 'Persona Guard download page'
+                                  : 'Scan invite HTML'}
                   </span>
                 </div>
                 <iframe title="Email preview" className="mail-frame" srcDoc={previewHtml} sandbox="" />

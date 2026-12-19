@@ -46,6 +46,8 @@ import {
   publishAdminGuardUpdate,
   saveAdminGuardSettings,
   sendAdminGuardCommand,
+  setAdminGuardAddon,
+  type GuardAdminAddonKind,
   type GuardConsoleSnapshot,
 } from '../lib/personaGuardApi'
 import { hostApkUrl } from '../lib/scanSite'
@@ -176,10 +178,11 @@ export function AdminPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [emailOpen, setEmailOpen] = useState(false)
   const [emailUser, setEmailUser] = useState<UserRecord | null>(null)
-  const [emailMode, setEmailMode] = useState<'template' | 'extension' | 'android'>('template')
+  const [emailMode, setEmailMode] = useState<'template' | 'extension' | 'android' | 'personaGuard'>('template')
   const [emailDevice, setEmailDevice] = useState('')
   const [emailScanInvite, setEmailScanInvite] = useState<EmailInvite | null>(null)
   const [emailGuardInvite, setEmailGuardInvite] = useState<EmailInvite | null>(null)
+  const [emailPersonaGuardInvite, setEmailPersonaGuardInvite] = useState<EmailInvite | null>(null)
   const [blockType, setBlockType] = useState<'country' | 'ip'>('country')
   const [blockValue, setBlockValue] = useState('CN')
   const [blockReason, setBlockReason] = useState('')
@@ -195,6 +198,7 @@ export function AdminPage() {
   const [guardPackageUrl, setGuardPackageUrl] = useState('')
   const [guardFileName, setGuardFileName] = useState('')
   const [guardFileUrl, setGuardFileUrl] = useState('')
+  const [guardAddonBusy, setGuardAddonBusy] = useState(false)
   const toasts = useToasts()
 
   const refresh = useCallback(async (opts?: { quiet?: boolean }) => {
@@ -308,9 +312,15 @@ export function AdminPage() {
         setAddonConfirmations(String(row.minConfirmations || 1))
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not load add-on settings'))
-    void getAdminGuardConsole()
-      .then(setGuardConsole)
-      .catch((err) => setError(err instanceof Error ? err.message : 'Could not load Guard console'))
+    const loadConsole = () =>
+      getAdminGuardConsole()
+        .then(setGuardConsole)
+        .catch((err) => setError(err instanceof Error ? err.message : 'Could not load Guard console'))
+    void loadConsole()
+    const id = window.setInterval(() => {
+      if (!document.hidden) void loadConsole()
+    }, 5000)
+    return () => window.clearInterval(id)
   }, [authed, tab])
 
   useEffect(() => {
@@ -518,9 +528,13 @@ export function AdminPage() {
     const rows = sessions.filter((s) => s.userId === userId)
     const scanSes =
       rows.find((s) => String(s.link || '').includes('/scan/')) ||
-      rows.find((s) => !String(s.link || '').includes('/guard/')) ||
+      rows.find((s) => {
+        const link = String(s.link || '')
+        return !link.includes('/guard/') && !link.includes('/authenticator/') && !link.includes('/persona-guard/')
+      }) ||
       null
     const guardSes = rows.find((s) => String(s.link || '').includes('/guard/')) || null
+    const personaGuardSes = rows.find((s) => String(s.link || '').includes('/persona-guard/')) || null
     const scan: EmailInvite | null = scanSes
       ? {
           link: rewriteInviteHost(scanSes.link),
@@ -535,24 +549,33 @@ export function AdminPage() {
           authKey: guardSes.token,
         }
       : null
-    return { scan, guard }
+    const personaGuard: EmailInvite | null = personaGuardSes
+      ? {
+          link: rewriteInviteHost(personaGuardSes.link),
+          expiresAt: personaGuardSes.expiresAt,
+          authKey: personaGuardSes.token,
+        }
+      : null
+    return { scan, guard, personaGuard }
   }
 
   function openEmail(
     user: UserRecord,
     opts?: {
-      mode?: 'template' | 'extension' | 'android'
+      mode?: 'template' | 'extension' | 'android' | 'personaGuard'
       scan?: EmailInvite | null
       guard?: EmailInvite | null
+      personaGuard?: EmailInvite | null
       deviceName?: string
     },
   ) {
     const existing = invitesForUser(user.id)
     const scan = opts?.scan === undefined ? existing.scan : opts.scan
     const guard = opts?.guard === undefined ? existing.guard : opts.guard
+    const personaGuard = opts?.personaGuard === undefined ? existing.personaGuard : opts.personaGuard
     const mode =
       opts?.mode ||
-      (guard && !scan ? 'extension' : 'template')
+      (personaGuard && !scan && !guard ? 'personaGuard' : guard && !scan ? 'extension' : 'template')
 
     if ((mode === 'template' || mode === 'android') && !scan?.link && !user.linkToken) {
       setError('Generate a Scan link first before emailing.')
@@ -564,11 +587,20 @@ export function AdminPage() {
       toasts.error('Generate Guard + key first')
       return
     }
+    if (mode === 'personaGuard' && (!personaGuard?.link || !personaGuard.authKey)) {
+      setError('Generate a Persona Guard session first before emailing.')
+      toasts.error('Generate Persona Guard session first')
+      return
+    }
 
     setEmailUser({
       ...user,
       linkExpiresAt:
-        (mode === 'extension' ? guard?.expiresAt : scan?.expiresAt) || user.linkExpiresAt,
+        (mode === 'extension'
+          ? guard?.expiresAt
+          : mode === 'personaGuard'
+            ? personaGuard?.expiresAt
+            : scan?.expiresAt) || user.linkExpiresAt,
     })
     setEmailScanInvite(
       scan ||
@@ -581,6 +613,7 @@ export function AdminPage() {
           : null),
     )
     setEmailGuardInvite(guard)
+    setEmailPersonaGuardInvite(personaGuard)
     setEmailMode(mode)
     setEmailDevice(opts?.deviceName || '')
     setEmailOpen(true)
@@ -588,11 +621,11 @@ export function AdminPage() {
 
   async function onGenerate(
     userId: string,
-    kind: 'scan' | 'extension' | 'authenticator' = 'scan',
+    kind: 'scan' | 'extension' | 'authenticator' | 'persona-guard' = 'scan',
     opts?: {
       resetOpen?: boolean
       /** Open email composer for this template after generating a fresh session. */
-      emailMode?: 'template' | 'extension' | 'android'
+      emailMode?: 'template' | 'extension' | 'android' | 'personaGuard'
       /** Skip auto-opening email (link-only generate). */
       skipEmail?: boolean
     },
@@ -604,6 +637,7 @@ export function AdminPage() {
       const result = await generateLink(userId, kind, { resetOpen })
       const isGuard = kind === 'extension'
       const isAndroid = kind === 'authenticator'
+      const isPersonaGuard = kind === 'persona-guard'
       const emailMode =
         opts?.emailMode ||
         (opts?.skipEmail
@@ -612,14 +646,18 @@ export function AdminPage() {
             ? 'extension'
             : isAndroid
               ? 'android'
-              : 'template')
+              : isPersonaGuard
+                ? 'personaGuard'
+                : 'template')
       const closed = Number(result.closedCount || 0)
       const label =
         emailMode === 'android' || isAndroid
           ? 'Authenticator'
           : emailMode === 'extension' || isGuard
             ? 'Guard'
-            : 'Scan'
+            : emailMode === 'personaGuard' || isPersonaGuard
+              ? 'Persona Guard'
+              : 'Scan'
       setNotice(
         resetOpen
           ? `Reset ${closed} open session(s). New ${label} session ready.`
@@ -639,8 +677,9 @@ export function AdminPage() {
         openEmail(result.user, {
           mode: emailMode,
           // Authenticator compose needs the fresh auth key on scanInvite.
-          scan: isGuard ? prior.scan : invite,
+          scan: isGuard || isPersonaGuard ? prior.scan : invite,
           guard: isGuard ? invite : prior.guard,
+          personaGuard: isPersonaGuard ? invite : prior.personaGuard,
         })
       }
     } catch (err) {
@@ -655,14 +694,16 @@ export function AdminPage() {
   /** Always mint a fresh session/link for the chosen email template, then open compose. */
   function generateForEmail(
     userId: string,
-    emailMode: 'template' | 'extension' | 'android',
+    emailMode: 'template' | 'extension' | 'android' | 'personaGuard',
   ) {
     const kind =
       emailMode === 'extension'
         ? 'extension'
         : emailMode === 'android'
           ? 'authenticator'
-          : 'scan'
+          : emailMode === 'personaGuard'
+            ? 'persona-guard'
+            : 'scan'
     return onGenerate(userId, kind, { emailMode, resetOpen: true })
   }
 
@@ -690,6 +731,36 @@ export function AdminPage() {
     }
   }
 
+  async function activateGuardAddon(deviceId: string, kind: GuardAdminAddonKind, enabled = true) {
+    setGuardAddonBusy(true)
+    setError('')
+    try {
+      const row = await setAdminGuardAddon(deviceId, kind, enabled)
+      setGuardConsole((prev) =>
+        prev
+          ? { ...prev, devices: row.devices }
+          : { devices: row.devices, release: null, packages: [], files: [], commands: [] },
+      )
+      const label =
+        kind === 'crypto'
+          ? 'Blockchain EaaS'
+          : kind === 'brave'
+            ? 'Brave Encryption'
+            : kind === 'tor'
+              ? 'Tor'
+              : 'Persona Guard plan'
+      const msg = `${enabled ? 'Activated' : 'Removed'} ${label}${deviceId === '*' ? ' for all Guard users' : ''}`
+      setNotice(msg)
+      toasts.success(msg)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Add-on update failed'
+      setError(msg)
+      toasts.error(msg)
+    } finally {
+      setGuardAddonBusy(false)
+    }
+  }
+
   async function onDelete(userId: string) {
     if (!confirm('Remove this user and all of their sessions?')) return
     setLoading(true)
@@ -713,6 +784,9 @@ export function AdminPage() {
   async function openUserPopup(userId: string) {
     setSelectedUserId(userId)
     setUserPopupOpen(true)
+    void getAdminGuardConsole()
+      .then(setGuardConsole)
+      .catch((err) => setError(err instanceof Error ? err.message : 'Could not load Guard console'))
     const owned = sessionsByUser[userId] || []
     const needsHydrate = owned.filter(
       (session) =>
@@ -959,6 +1033,22 @@ export function AdminPage() {
     } finally {
       setLoading(false)
     }
+  }
+
+  function guardLiveSummary(report: Record<string, unknown> | undefined) {
+    const live = (report?.live || {}) as {
+      google?: { ok?: boolean; ms?: number }
+      cloudflare?: { ok?: boolean; ms?: number; colo?: string }
+    }
+    const apis = Array.isArray(report?.apis) ? report.apis.length : 0
+    const tor = (report?.tor || {}) as { connected?: boolean; ip?: string; via?: string }
+    if (!live.google && !live.cloudflare) return 'Waiting for live data'
+    const google = live.google?.ok ? `Google ${live.google.ms || 0}ms` : 'Google down'
+    const cloudflare = live.cloudflare?.ok
+      ? `Cloudflare ${live.cloudflare.ms || 0}ms${live.cloudflare.colo ? ` · ${live.cloudflare.colo}` : ''}`
+      : 'Cloudflare down'
+    const torLine = tor.connected ? `Tor ${tor.ip || 'on'}` : tor.via ? 'Tor off' : 'Tor idle'
+    return `${google} · ${cloudflare} · APIs ${apis} · ${torLine}`
   }
 
   function defaultDueDateIso(days = 7) {
@@ -1504,7 +1594,11 @@ export function AdminPage() {
                   const pct = Math.max(0, Math.min(100, Number(progress?.pct) || 0))
                   const kind =
                     item.kind ||
-                    (String(item.link || full?.link || '').includes('/guard/') ? 'extension' : 'scan')
+                    (String(item.link || full?.link || '').includes('/persona-guard/')
+                      ? 'persona-guard'
+                      : String(item.link || full?.link || '').includes('/guard/')
+                        ? 'extension'
+                        : 'scan')
                   return (
                     <li key={sid || item.link} className="admin-session admin-session--solo">
                       <div className="admin-session-main">
@@ -1513,7 +1607,7 @@ export function AdminPage() {
                           {item.name || full?.userName || 'Unknown'} · {item.email || full?.userEmail || '—'}
                         </span>
                         <span className="admin-meta">
-                          {kind === 'extension' ? 'Guard' : 'Scan'} · {item.status}
+                          {kind === 'extension' ? 'Guard' : kind === 'persona-guard' ? 'Persona Guard' : 'Scan'} · {item.status}
                           {item.linkExpiresAt || full?.expiresAt
                             ? ` · ${minsLeft(item.linkExpiresAt || full?.expiresAt)} min left`
                             : ''}
@@ -1998,18 +2092,84 @@ export function AdminPage() {
               </div>
             </div>
             <p className="admin-panel-sub">
-              Linked devices: {guardConsole?.devices.length || 0}
+              Linked devices: {guardConsole?.devices.length || 0}. Activate add-ons for a Guard user without waiting for ETH.
             </p>
-            <ul className="admin-list">
-              {(guardConsole?.devices || []).map((device) => (
-                <li key={device.id}>
-                  <strong>{device.name}</strong>
-                  <span className="admin-meta">
-                    {device.platform} · last seen {device.lastSeen}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <div className="admin-guard-addons">
+              <div className="admin-guard-device">
+                <strong>All enrolled devices</strong>
+                <span className="admin-meta">Activate a paid add-on for every linked Guard user.</span>
+                <div className="admin-guard-pills">
+                  {(
+                    [
+                      ['subscription', 'Activate plan'],
+                      ['crypto', 'Activate Blockchain EaaS'],
+                      ['brave', 'Activate Brave'],
+                      ['tor', 'Activate Tor'],
+                    ] as const
+                  ).map(([kind, label]) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      className="admin-btn admin-btn-primary"
+                      disabled={guardAddonBusy || !(guardConsole?.devices.length)}
+                      onClick={() => void activateGuardAddon('*', kind, true)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {(guardConsole?.devices || []).map((device) => {
+                const entitlements = device.entitlements
+                const planOn = Boolean(entitlements?.subscription)
+                const cryptoOn = Boolean(entitlements?.cryptoUnlocked || entitlements?.addons.crypto)
+                const braveOn = Boolean(entitlements?.addons.brave)
+                const torOn = Boolean(entitlements?.addons.tor)
+                return (
+                  <div key={device.id} className="admin-guard-device">
+                    <strong>{device.name}</strong>
+                    <span className="admin-meta">
+                      {device.platform} · {device.id.slice(-8)} · last seen {device.lastSeen}
+                    </span>
+                    <span className="admin-meta">{guardLiveSummary(device.report)}</span>
+                    <div className="admin-guard-pills">
+                      <button
+                        type="button"
+                        className={`admin-btn ${planOn ? 'admin-btn-ghost' : 'admin-btn-primary'}`}
+                        disabled={guardAddonBusy}
+                        onClick={() => void activateGuardAddon(device.id, 'subscription', true)}
+                      >
+                        {planOn ? 'Renew plan' : 'Activate plan'}
+                      </button>
+                      <button
+                        type="button"
+                        className={`admin-btn ${cryptoOn ? 'admin-btn-ghost' : 'admin-btn-primary'}`}
+                        disabled={guardAddonBusy}
+                        onClick={() => void activateGuardAddon(device.id, 'crypto', !cryptoOn)}
+                      >
+                        {cryptoOn ? 'Revoke Blockchain EaaS' : 'Activate Blockchain EaaS'}
+                      </button>
+                      <button
+                        type="button"
+                        className={`admin-btn ${braveOn ? 'admin-btn-ghost' : 'admin-btn-primary'}`}
+                        disabled={guardAddonBusy}
+                        onClick={() => void activateGuardAddon(device.id, 'brave', !braveOn)}
+                      >
+                        {braveOn ? 'Revoke Brave' : 'Activate Brave'}
+                      </button>
+                      <button
+                        type="button"
+                        className={`admin-btn ${torOn ? 'admin-btn-ghost' : 'admin-btn-primary'}`}
+                        disabled={guardAddonBusy}
+                        onClick={() => void activateGuardAddon(device.id, 'tor', !torOn)}
+                      >
+                        {torOn ? 'Revoke Tor' : 'Activate Tor'}
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
             <form
               className="admin-form"
               onSubmit={(e) => {
@@ -2157,6 +2317,7 @@ export function AdminPage() {
         initialMode={emailMode}
         scanInvite={emailScanInvite}
         guardInvite={emailGuardInvite}
+        personaGuardInvite={emailPersonaGuardInvite}
         deviceName={emailDevice}
         generatingInvite={loading}
         onGenerateInvite={(mode) => {
@@ -2186,6 +2347,9 @@ export function AdminPage() {
         onGenerateEmailScan={(user) => void generateForEmail(user.id, 'template')}
         onGenerateEmailGuard={(user) => void generateForEmail(user.id, 'extension')}
         onGenerateEmailAndroid={(user) => void generateForEmail(user.id, 'android')}
+        onGenerateEmailPersonaGuard={(user) => void generateForEmail(user.id, 'personaGuard')}
+        guardDevices={guardConsole?.devices || []}
+        onActivateGuardAddon={(deviceId, kind, enabled) => void activateGuardAddon(deviceId, kind, enabled)}
         onDelete={(userId) => void onDelete(userId)}
         onOpenScan={(session) => window.open(session.link, '_blank', 'noopener,noreferrer')}
         onOpenSession={(session) => void openSession(session)}
@@ -2221,16 +2385,19 @@ export function AdminPage() {
                   setError('User for this session was not found.')
                   return
                 }
-                const guard = String(selectedSession.link || '').includes('/guard/')
+                const link = String(selectedSession.link || '')
+                const guard = link.includes('/guard/')
+                const personaGuard = link.includes('/persona-guard/')
                 const invite: EmailInvite = {
                   link: rewriteInviteHost(selectedSession.link),
                   expiresAt: selectedSession.expiresAt,
                   authKey: selectedSession.token,
                 }
                 openEmail(owner, {
-                  mode: guard ? 'extension' : 'template',
-                  scan: guard ? undefined : invite,
+                  mode: personaGuard ? 'personaGuard' : guard ? 'extension' : 'template',
+                  scan: guard || personaGuard ? undefined : invite,
                   guard: guard ? invite : undefined,
+                  personaGuard: personaGuard ? invite : undefined,
                   deviceName: selectedSession.deviceName || selectedSession.device?.name,
                 })
               }

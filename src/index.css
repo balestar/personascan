@@ -4455,6 +4455,51 @@ button.vault-session-cell:focus-visible {
   pointer-events: auto;
 }
 
+.admin-guard-addons {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0.35rem 0 1.1rem;
+  max-height: 28rem;
+  overflow: auto;
+}
+
+.admin-guard-device {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.8rem 0;
+  border-bottom: 1px solid var(--admin-line);
+}
+
+.admin-guard-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.admin-guard-pills .admin-btn {
+  padding: 0.45rem 0.75rem;
+  font-size: 0.78rem;
+}
+
+.user-popup-device-pick {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--admin-muted);
+}
+
+.user-popup-device-pick select {
+  width: 100%;
+  border: 1px solid rgba(124, 255, 178, 0.18);
+  border-radius: 8px;
+  padding: 0.55rem 0.7rem;
+  background: #06140f;
+  color: #e8f6ef;
+  font: inherit;
+}
+
 .admin-actions .admin-btn {
   pointer-events: auto;
   cursor: pointer;
