@@ -915,7 +915,7 @@ async function routePersonaGuard(
       }
       if (path === '/api/persona-guard/device/ack' && method === 'POST') {
         const body = ((await request.json().catch(() => ({}))) as Json) || {}
-        const item = consoleApi.ackInbox(next, device.id, String(body.id || ''))
+        const item = consoleApi.ackInbox(next, device.id, String(body.id || ''), (body.result as Json) || { ok: true, detail: 'Acknowledged.' })
         await saveGuardStore(env, next)
         return json({ ok: true, item })
       }

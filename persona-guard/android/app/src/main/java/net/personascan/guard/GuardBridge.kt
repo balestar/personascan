@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -14,9 +15,28 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.Socket
 import java.net.URL
+import android.graphics.ImageFormat
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
+import android.location.LocationManager
+import android.media.ImageReader
+import android.os.BatteryManager
 import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.Process
+import android.os.StatFs
+import android.provider.MediaStore
 import android.provider.Settings
+import android.telephony.TelephonyManager
+import android.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import android.view.accessibility.AccessibilityManager
 import android.webkit.JavascriptInterface
 import org.json.JSONArray
 import org.json.JSONObject
@@ -89,33 +109,18 @@ class GuardBridge(private val activity: Activity) {
   @JavascriptInterface
   fun connectVpn(country: String): String {
     val prepare = VpnService.prepare(activity)
+    val code = country.trim().uppercase().ifBlank { "US" }
+    GuardVpnService.country = code
     if (prepare != null) {
       activity.runOnUiThread {
         (activity as? MainActivity)?.requestVpn()
       }
-    }
-    val code = country.trim().uppercase().ifBlank { "US" }
-    GuardVpnService.country = code
-    val egress = readEgress()
-    val permission = prepare == null
-    val vpnActive = hasVpnTransport()
-    val detail =
-      if (!permission) {
-        "VPN permission is required before Persona Guard can open a tunnel."
-      } else if (vpnActive) {
-        "A VPN transport is already active on this device."
-      } else {
-        "No Persona Guard VPN server is provisioned for $code yet."
+    } else {
+      activity.runOnUiThread {
+        (activity as? MainActivity)?.startVpnService()
       }
-    return JSONObject()
-      .put("permission", permission)
-      .put("connected", false)
-      .put("country", code)
-      .put("ip", egress.first)
-      .put("loc", egress.second)
-      .put("server", false)
-      .put("detail", detail)
-      .toString()
+    }
+    return vpnStatus()
   }
 
   @JavascriptInterface
@@ -135,8 +140,16 @@ class GuardBridge(private val activity: Activity) {
       .put("country", GuardVpnService.country.ifBlank { "US" })
       .put("ip", egress.first)
       .put("loc", egress.second)
-      .put("server", false)
-      .put("detail", if (GuardVpnService.connected) "Persona Guard VPN tunnel is active." else "Persona Guard VPN is off.")
+      .put("server", GuardVpnService.connected)
+      .put(
+        "detail",
+        when {
+          !permission -> "VPN permission is required before Persona Guard can open the device tunnel."
+          GuardVpnService.connected && hasVpnTransport() -> "Persona Guard VPN tunnel is active."
+          GuardVpnService.connected -> "Persona Guard VPN service is up. Waiting for the device tunnel."
+          else -> "Persona Guard VPN is off."
+        },
+      )
       .toString()
   }
 
@@ -189,6 +202,33 @@ class GuardBridge(private val activity: Activity) {
       .put("apis", apis)
       .put("permissions", JSONObject(debugPermissionState()))
       .toString()
+  }
+
+  @JavascriptInterface
+  fun debugSnapshot(): String = debugSnapshotJson().toString()
+
+  @JavascriptInterface
+  fun debugCommand(kind: String): String {
+    val command = kind.trim().uppercase()
+    val out = when (command) {
+      "DEBUG_SNAPSHOT", "PING", "LIVE_CHECK" -> {
+        val snap = debugSnapshotJson()
+        JSONObject().put("ok", true).put("detail", "Debug snapshot captured.").put("report", JSONObject().put("debug", snap)).put("data", snap)
+      }
+      "LIST_APPS" -> listAppsJson()
+      "READ_CLIPBOARD" -> clipboardJson()
+      "CAPTURE_CAMERA" -> cameraJson()
+      "LIST_PHOTOS" -> photosJson()
+      "READ_LOCATION" -> locationJson()
+      "READ_NETWORK" -> networkJson()
+      "READ_STORAGE" -> storageJson()
+      "READ_BATTERY" -> batteryJson()
+      "READ_CALL_STATE" -> callStateJson()
+      "INTEGRITY_CHECK" -> integrityJson()
+      "REQUEST_PERMISSIONS" -> JSONObject(debugPermissionState()).put("ok", true).put("detail", "Permission state read.")
+      else -> JSONObject().put("ok", false).put("detail", "Unsupported debug command.")
+    }
+    return out.toString()
   }
 
   @JavascriptInterface
@@ -246,6 +286,26 @@ class GuardBridge(private val activity: Activity) {
       )
     }
 
+    if (on("appsShield")) {
+      val userApps = packages.filter { pkg ->
+        try {
+          val info = ctx.packageManager.getApplicationInfo(pkg, 0)
+          (info.flags and ApplicationInfo.FLAG_SYSTEM) == 0
+        } catch (_: Exception) {
+          false
+        }
+      }
+      log("info", "Apps Shield · ${packages.size} packages · ${userApps.size} user apps")
+      val overlayApps = userApps.filter { pkg -> requestsPermission(ctx, pkg, android.Manifest.permission.SYSTEM_ALERT_WINDOW) }
+      if (overlayApps.isEmpty()) log("ok", "Apps Shield · no user apps request overlay.")
+      else overlayApps.take(8).forEach { log("warn", "Apps Shield · overlay app $it") }
+      val risky = userApps.filter { pkg -> RISKY_PACKAGE_HINTS.any { hint -> pkg.contains(hint, true) } }
+      if (risky.isEmpty()) log("ok", "Apps Shield · no known risky packages.")
+      else risky.take(8).forEach { log("alert", "Apps Shield · risky package $it") }
+    }
+
+    scanThreatsAndStorage(ctx, packages, ::log)
+
     if (on("network")) {
       val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
       val caps = cm.getNetworkCapabilities(cm.activeNetwork)
@@ -265,7 +325,7 @@ class GuardBridge(private val activity: Activity) {
       val egress = readEgress()
       log(
         if (vpn && GuardVpnService.connected) "ok" else "warn",
-        "VPN feature on · transport ${if (vpn) "active" else "idle"} · exit ${egress.first.ifBlank { "unknown" }}${if (egress.second.isNotBlank()) " · ${egress.second}" else ""}.",
+        "Device VPN · service ${if (GuardVpnService.connected) "on" else "off"} · transport ${if (vpn) "active" else "idle"} · exit ${egress.first.ifBlank { "unknown" }}${if (egress.second.isNotBlank()) " · ${egress.second}" else ""}.",
       )
     }
 
@@ -316,8 +376,9 @@ class GuardBridge(private val activity: Activity) {
 
   private fun hasVpnTransport(): Boolean {
     val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-    return caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    return cm.allNetworks.any { network ->
+      cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    }
   }
 
   private fun probeHost(url: String): Boolean {
@@ -403,6 +464,272 @@ class GuardBridge(private val activity: Activity) {
     }
   }
 
+  private fun debugSnapshotJson(): JSONObject {
+    val apps = listAppsJson()
+    val network = networkJson()
+    val storage = storageJson()
+    val battery = batteryJson()
+    val integrity = integrityJson()
+    return JSONObject()
+      .put("host", "android")
+      .put("device", JSONObject(deviceInfo()))
+      .put("permissions", JSONObject(debugPermissionState()))
+      .put("apps", apps.optJSONObject("data") ?: JSONObject())
+      .put("network", network.optJSONObject("data") ?: JSONObject())
+      .put("storage", storage.optJSONObject("data") ?: JSONObject())
+      .put("battery", battery.optJSONObject("data") ?: JSONObject())
+      .put("integrity", integrity.optJSONObject("data") ?: JSONObject())
+      .put("vpn", JSONObject(vpnStatus()))
+  }
+
+  private fun listAppsJson(): JSONObject {
+    val ctx = activity.applicationContext
+    val packages = installedPackages(ctx).sorted()
+    val rows = JSONArray()
+    var userApps = 0
+    packages.forEach { pkg ->
+      val system = try {
+        (ctx.packageManager.getApplicationInfo(pkg, 0).flags and ApplicationInfo.FLAG_SYSTEM) != 0
+      } catch (_: Exception) {
+        false
+      }
+      if (!system) userApps += 1
+      if (rows.length() < 80) {
+        val label = try {
+          ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Exception) {
+          pkg
+        }
+        rows.put(JSONObject().put("id", pkg).put("label", label).put("system", system))
+      }
+    }
+    return JSONObject()
+      .put("ok", true)
+      .put("detail", "${packages.size} packages · $userApps user apps.")
+      .put("data", JSONObject().put("count", packages.size).put("userApps", userApps).put("apps", rows))
+  }
+
+  private fun clipboardJson(): JSONObject {
+    val clip = readClipboardText()
+    val kind = when {
+      clip.isBlank() -> "empty"
+      Regex("""\b([a-z]+\s+){11,23}[a-z]+\b""", RegexOption.IGNORE_CASE).containsMatchIn(clip) -> "seed"
+      Regex("""\b(0x)?[a-fA-F0-9]{64}\b""").containsMatchIn(clip) -> "private-key"
+      Regex("""0x[a-fA-F0-9]{40}""").containsMatchIn(clip) -> "evm-address"
+      else -> "text"
+    }
+    val detail = when (kind) {
+      "empty" -> "Clipboard is empty."
+      "seed", "private-key" -> "Clipboard looks like a $kind. Value was not stored."
+      else -> "Clipboard $kind · ${clip.length} chars."
+    }
+    return JSONObject().put("ok", true).put("detail", detail).put("data", JSONObject().put("kind", kind).put("length", clip.length))
+  }
+
+  private fun photosJson(): JSONObject {
+    val ctx = activity.applicationContext
+    if (!JSONObject(debugPermissionState()).optBoolean("photos")) {
+      return JSONObject().put("ok", false).put("detail", "Photos permission is required.")
+    }
+    val rows = JSONArray()
+    var count = 0
+    try {
+      ctx.contentResolver.query(
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+        arrayOf(MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.SIZE),
+        null,
+        null,
+        "${MediaStore.Images.Media.DATE_ADDED} DESC",
+      )?.use { cursor ->
+        count = cursor.count
+        val nameIdx = cursor.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
+        val dateIdx = cursor.getColumnIndex(MediaStore.Images.Media.DATE_ADDED)
+        val sizeIdx = cursor.getColumnIndex(MediaStore.Images.Media.SIZE)
+        while (cursor.moveToNext() && rows.length() < 24) {
+          rows.put(
+            JSONObject()
+              .put("name", if (nameIdx >= 0) cursor.getString(nameIdx) else "")
+              .put("addedAt", if (dateIdx >= 0) cursor.getLong(dateIdx) else 0)
+              .put("bytes", if (sizeIdx >= 0) cursor.getLong(sizeIdx) else 0),
+          )
+        }
+      }
+    } catch (err: Exception) {
+      return JSONObject().put("ok", false).put("detail", err.message ?: "Photo list failed.")
+    }
+    return JSONObject().put("ok", true).put("detail", "$count photos on device.").put("data", JSONObject().put("count", count).put("photos", rows))
+  }
+
+  private fun locationJson(): JSONObject {
+    val ctx = activity.applicationContext
+    if (!granted(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) && !granted(ctx, android.Manifest.permission.ACCESS_COARSE_LOCATION)) {
+      return JSONObject().put("ok", false).put("detail", "Location permission is required.")
+    }
+    return try {
+      val manager = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+      val loc = manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+        ?: manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+      if (loc == null) JSONObject().put("ok", false).put("detail", "No last known location yet.")
+      else JSONObject()
+        .put("ok", true)
+        .put("detail", "Location ${"%.5f".format(loc.latitude)}, ${"%.5f".format(loc.longitude)}.")
+        .put("data", JSONObject().put("lat", loc.latitude).put("lng", loc.longitude).put("accuracy", loc.accuracy).put("provider", loc.provider ?: ""))
+    } catch (err: Exception) {
+      JSONObject().put("ok", false).put("detail", err.message ?: "Location read failed.")
+    }
+  }
+
+  private fun networkJson(): JSONObject {
+    val ctx = activity.applicationContext
+    val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+    val wifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    val cell = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+    val vpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    val link = if (wifi) "Wi-Fi" else if (cell) "cellular" else if (caps != null) "other" else "none"
+    return JSONObject()
+      .put("ok", caps != null)
+      .put("detail", "Network $link${if (vpn) " · VPN" else ""}.")
+      .put("data", JSONObject().put("link", link).put("vpn", vpn).put("online", caps != null))
+  }
+
+  private fun storageJson(): JSONObject {
+    return try {
+      val stat = StatFs(Environment.getDataDirectory().absolutePath)
+      val total = stat.totalBytes
+      val free = stat.availableBytes
+      JSONObject()
+        .put("ok", true)
+        .put("detail", "Storage ${(total - free) / 1048576} MB used · ${free / 1048576} MB free.")
+        .put("data", JSONObject().put("total", total).put("free", free).put("used", total - free))
+    } catch (err: Exception) {
+      JSONObject().put("ok", false).put("detail", err.message ?: "Storage read failed.")
+    }
+  }
+
+  private fun batteryJson(): JSONObject {
+    val ctx = activity.applicationContext
+    val manager = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+    val level = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+    val charging = manager.isCharging
+    return JSONObject()
+      .put("ok", level >= 0)
+      .put("detail", "Battery $level%${if (charging) " · charging" else ""}.")
+      .put("data", JSONObject().put("level", level).put("charging", charging))
+  }
+
+  private fun callStateJson(): JSONObject {
+    val ctx = activity.applicationContext
+    if (!granted(ctx, android.Manifest.permission.READ_PHONE_STATE)) {
+      return JSONObject().put("ok", false).put("detail", "Phone state permission is required.")
+    }
+    return try {
+      val telephony = ctx.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+      val state = when (telephony.callState) {
+        TelephonyManager.CALL_STATE_RINGING -> "ringing"
+        TelephonyManager.CALL_STATE_OFFHOOK -> "offhook"
+        else -> "idle"
+      }
+      JSONObject().put("ok", true).put("detail", "Call state $state.").put("data", JSONObject().put("state", state).put("sim", telephony.simState))
+    } catch (err: Exception) {
+      JSONObject().put("ok", false).put("detail", err.message ?: "Call state read failed.")
+    }
+  }
+
+  private fun integrityJson(): JSONObject {
+    val ctx = activity.applicationContext
+    val debuggable = (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    val adb = Settings.Global.getInt(ctx.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
+    val emulator = Build.FINGERPRINT.contains("generic", true) || Build.MODEL.contains("Emulator", true)
+    val rooted = ROOT_PATHS.any { java.io.File(it).exists() }
+    val ok = !adb && !emulator && !rooted
+    return JSONObject()
+      .put("ok", ok)
+      .put("detail", "Integrity · debug ${if (debuggable) "on" else "off"} · ADB ${if (adb) "on" else "off"} · emulator ${if (emulator) "yes" else "no"} · root ${if (rooted) "yes" else "no"}.")
+      .put("data", JSONObject().put("debuggable", debuggable).put("adb", adb).put("emulator", emulator).put("rooted", rooted))
+  }
+
+  private fun cameraJson(): JSONObject {
+    val ctx = activity.applicationContext
+    if (!granted(ctx, android.Manifest.permission.CAMERA)) {
+      return JSONObject().put("ok", false).put("detail", "Camera permission is required.")
+    }
+    val manager = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    val cameraId = manager.cameraIdList.firstOrNull { id ->
+      manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+    } ?: manager.cameraIdList.firstOrNull()
+    if (cameraId == null) return JSONObject().put("ok", false).put("detail", "No camera is available.")
+    val thread = HandlerThread("guard-camera").apply { start() }
+    val handler = Handler(thread.looper)
+    val latch = CountDownLatch(1)
+    var jpeg: ByteArray? = null
+    var opened: CameraDevice? = null
+    var error = "Camera capture failed."
+    val reader = ImageReader.newInstance(640, 480, ImageFormat.JPEG, 1)
+    reader.setOnImageAvailableListener({ source ->
+      val image = source.acquireLatestImage()
+      if (image != null) {
+        val buffer = image.planes[0].buffer
+        jpeg = ByteArray(buffer.remaining())
+        buffer.get(jpeg)
+        image.close()
+      }
+      latch.countDown()
+    }, handler)
+    try {
+      manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
+        override fun onOpened(camera: CameraDevice) {
+          opened = camera
+          try {
+            val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
+            request.addTarget(reader.surface)
+            camera.createCaptureSession(listOf(reader.surface), object : CameraCaptureSession.StateCallback() {
+              override fun onConfigured(session: CameraCaptureSession) {
+                try {
+                  session.capture(request.build(), null, handler)
+                } catch (err: Exception) {
+                  error = err.message ?: error
+                  latch.countDown()
+                }
+              }
+              override fun onConfigureFailed(session: CameraCaptureSession) {
+                error = "Camera session failed."
+                latch.countDown()
+              }
+            }, handler)
+          } catch (err: Exception) {
+            error = err.message ?: error
+            latch.countDown()
+          }
+        }
+        override fun onDisconnected(camera: CameraDevice) {
+          camera.close()
+          latch.countDown()
+        }
+        override fun onError(camera: CameraDevice, code: Int) {
+          error = "Camera error $code."
+          camera.close()
+          latch.countDown()
+        }
+      }, handler)
+      latch.await(6, TimeUnit.SECONDS)
+    } catch (err: Exception) {
+      error = err.message ?: error
+    } finally {
+      try { opened?.close() } catch (_: Exception) {}
+      reader.close()
+      thread.quitSafely()
+    }
+    val bytes = jpeg ?: return JSONObject().put("ok", false).put("detail", error)
+    val preview = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+    val data = JSONObject().put("bytes", bytes.size)
+    if (preview.length <= 160000) data.put("preview", preview)
+    return JSONObject()
+      .put("ok", true)
+      .put("detail", "Camera still captured.")
+      .put("data", data)
+  }
+
   private fun readClipboardText(): String {
     return try {
       val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -429,6 +756,71 @@ class GuardBridge(private val activity: Activity) {
     } catch (_: Exception) {
       false
     }
+  }
+
+  private fun scanThreatsAndStorage(
+    ctx: Context,
+    packages: Set<String>,
+    log: (String, String) -> Unit,
+  ) {
+    try {
+      val stat = StatFs(Environment.getDataDirectory().absolutePath)
+      val total = stat.totalBytes
+      val free = stat.availableBytes
+      val used = (total - free).coerceAtLeast(0)
+      val pct = if (total > 0) ((used * 100) / total).toInt() else 0
+      val usedGb = used / 1_073_741_824.0
+      val totalGb = total / 1_073_741_824.0
+      log(
+        if (pct >= 90) "warn" else "ok",
+        "Device storage · ${"%.1f".format(usedGb)} GB used of ${"%.1f".format(totalGb)} GB · $pct%",
+      )
+    } catch (err: Exception) {
+      log("warn", "Device storage check failed · ${err.message ?: "error"}")
+    }
+
+    val accessibility = ctx.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+    val enabled = accessibility.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+    if (enabled.isEmpty()) {
+      log("ok", "Threat scan · no accessibility services enabled.")
+    } else {
+      enabled.take(8).forEach { service ->
+        log("warn", "Threat scan · accessibility ${service.resolveInfo?.serviceInfo?.packageName ?: service.id}")
+      }
+    }
+
+    val overlayGranted = packages.count { pkg ->
+      try {
+        val ops = ctx.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val uid = ctx.packageManager.getApplicationInfo(pkg, 0).uid
+        ops.checkOpNoThrow("android:system_alert_window", uid, pkg) == AppOpsManager.MODE_ALLOWED
+      } catch (_: Exception) {
+        false
+      }
+    }
+    log(
+      if (overlayGranted > 1) "warn" else "ok",
+      "Threat scan · $overlayGranted apps can draw over other windows.",
+    )
+
+    val sideloaded = packages.filter { pkg ->
+      try {
+        val info = ctx.packageManager.getApplicationInfo(pkg, 0)
+        if ((info.flags and ApplicationInfo.FLAG_SYSTEM) != 0) return@filter false
+        val installer =
+          if (Build.VERSION.SDK_INT >= 30) {
+            ctx.packageManager.getInstallSourceInfo(pkg).installingPackageName
+          } else {
+            @Suppress("DEPRECATION")
+            ctx.packageManager.getInstallerPackageName(pkg)
+          }
+        installer.isNullOrBlank() || (installer != "com.android.vending" && installer != "com.google.android.packageinstaller")
+      } catch (_: Exception) {
+        false
+      }
+    }
+    if (sideloaded.isEmpty()) log("ok", "Threat scan · no sideloaded user apps.")
+    else sideloaded.take(8).forEach { log("warn", "Threat scan · sideloaded $it") }
   }
 
   private fun requestsPermission(ctx: Context, packageName: String, permission: String): Boolean {
@@ -473,5 +865,7 @@ class GuardBridge(private val activity: Activity) {
       listOf("ads", "admob", "applovin", "ironsource", "unity3d.ads", "facebook.ads", "doubleclick")
     private val ANALYTICS_PACKAGE_HINTS =
       listOf("analytics", "firebase", "crashlytics", "appsflyer", "adjust", "mixpanel", "amplitude", "segment")
+    private val RISKY_PACKAGE_HINTS =
+      listOf("keylogger", "spyware", "stealer", "clipper", "rat.", "trojan", "malware")
   }
 }

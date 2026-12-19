@@ -166,7 +166,7 @@ export const GUARD_PRODUCTS = {
   subscription: { kind: 'subscription', name: 'Persona Guard', usd: 649, label: '$649 / 3 months' },
   crypto: { kind: 'crypto', name: 'Blockchain EaaS', usd: null, label: 'Admin ETH amount' },
   brave: { kind: 'brave', name: 'Brave Encryption', usd: 51.08, label: '$51.08' },
-  tor: { kind: 'tor', name: 'Tor', usd: 110, label: '$110' },
+  tor: { kind: 'tor', name: 'Tor', usd: 0, label: 'Free' },
 }
 
 const PLAN_TERM_MS = 3 * 28 * 24 * 60 * 60 * 1000
@@ -215,6 +215,7 @@ export async function fetchEthUsd() {
 }
 
 export async function quoteProduct(settings, kind = 'crypto') {
+  if (kind === 'tor') throw new Error('Onion routing is free.')
   const product = GUARD_PRODUCTS[kind] || GUARD_PRODUCTS.crypto
   const base = publicOffer(settings)
   let amountEth = base.amountEth
@@ -253,7 +254,7 @@ export function readEntitlements(store, deviceId) {
     addons: {
       crypto: Boolean(addons.crypto),
       brave: Boolean(addons.brave),
-      tor: Boolean(addons.tor),
+      tor: true,
     },
     cryptoUnlocked: Boolean(addons.crypto && billing.unlockToken),
     unlockToken: addons.crypto ? String(billing.unlockToken || '') : '',

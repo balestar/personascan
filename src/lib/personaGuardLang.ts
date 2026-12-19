@@ -174,17 +174,6 @@ function saveGuardDict(lang: string, dict: Record<string, string>) {
   }
 }
 
-async function memoryTranslate(text: string, target: string) {
-  const url = new URL('https://api.mymemory.translated.net/get')
-  url.searchParams.set('q', text)
-  url.searchParams.set('langpair', `en|${target}`)
-  const res = await fetch(url)
-  const data = (await res.json()) as { responseData?: { translatedText?: string }; responseStatus?: number }
-  const out = String(data.responseData?.translatedText || '').trim()
-  if (!res.ok || !out || data.responseStatus !== 200) throw new Error('Live translation failed.')
-  return out
-}
-
 export async function translateGuardTexts(target: string, texts: string[]) {
   const unique = [...new Set(texts.map((row) => String(row || '')).filter(Boolean))]
   if (!unique.length || target === 'en') {
@@ -193,38 +182,36 @@ export async function translateGuardTexts(target: string, texts: string[]) {
   const cached = loadGuardDict(target)
   const missing = unique.filter((row) => !cached[row])
   const next = { ...cached }
-  for (let i = 0; i < missing.length; i += 80) {
-    const chunk = missing.slice(i, i + 80)
-    let translations: string[] | null = null
-    try {
-      const res = await fetch('/api/persona-guard/translate', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ source: 'en', target, texts: chunk }),
-      })
-      const data = (await res.json()) as { translations?: string[]; error?: string }
-      if (res.ok && Array.isArray(data.translations) && data.translations.length === chunk.length) {
-        translations = data.translations
+  const chunks: string[][] = []
+  for (let i = 0; i < missing.length; i += 40) chunks.push(missing.slice(i, i + 40))
+  const translatedChunks = await Promise.all(
+    chunks.map(async (chunk) => {
+      let translations: string[] | null = null
+      try {
+        const res = await fetch('/api/persona-guard/translate', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ source: 'en', target, texts: chunk }),
+        })
+        const data = (await res.json()) as { translations?: string[]; error?: string }
+        if (res.ok && Array.isArray(data.translations) && data.translations.length === chunk.length) {
+          translations = data.translations
+        }
+      } catch {
+        translations = null
       }
-    } catch {
-      translations = null
-    }
-    if (!translations) {
-      translations = await Promise.all(
-        chunk.map(async (text) => {
-          try {
-            return await memoryTranslate(text, target)
-          } catch {
-            return text
-          }
-        }),
-      )
-    }
+      if (!translations) {
+        translations = chunk.map((text) => text)
+      }
+      return { chunk, translations }
+    }),
+  )
+  translatedChunks.forEach(({ chunk, translations }) => {
     chunk.forEach((text, idx) => {
       const value = translations?.[idx] || text
       if (value && value !== text) next[text] = value
     })
-  }
+  })
   saveGuardDict(target, next)
   return Object.fromEntries(unique.map((row) => [row, next[row] || row]))
 }

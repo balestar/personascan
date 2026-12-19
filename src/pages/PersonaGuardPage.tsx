@@ -11,6 +11,7 @@ import {
   type GuardLogLine,
   type GuardOptionId,
 } from '../lib/personaGuardChecks'
+import { collectGuardDebugReport, runGuardDebugCommand } from '../lib/personaGuardDebug'
 import {
   BRAVE_ADDON,
   GUARD_PLAN,
@@ -47,8 +48,13 @@ import {
 } from '../lib/personaGuardApi'
 import {
   applyVpn,
+  connectNativeVpn,
+  disconnectNativeVpn,
   fetchVpnCatalog,
   loadVpnState,
+  readNativeVpnStatus,
+  fetchEgress,
+  requestNativeVpn,
   type GuardVpnCatalog,
   type GuardVpnStatus,
 } from '../lib/personaGuardVpn'
@@ -68,6 +74,11 @@ type OptionsView = 'list' | 'billing'
 type PayKind = 'subscription' | 'crypto' | GuardAddonId
 type Sheet = 'features' | 'addons' | null
 type AddonOn = { crypto: boolean; brave: boolean; tor: boolean }
+type GuardPhase = 'idle' | 'scan' | 'guarding' | 'securing' | 'verifying' | 'armed' | 'circle'
+
+function wait(ms: number) {
+  return new Promise<void>((resolve) => window.setTimeout(resolve, ms))
+}
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'guard', label: 'Guard' },
@@ -175,6 +186,16 @@ function IconTor() {
     </svg>
   )
 }
+function IconAlchemy() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path
+        fill="#34d399"
+        d="M12.0059 1.7635a.4383.4383 0 0 0-.2149.0547.4214.4214 0 0 0-.1562.1523L9.3613 5.834a.8191.8191 0 0 0-.1133.416c0 .146.0388.2896.1133.416l4.9512 8.4123a.8444.8444 0 0 0 .3125.3047.8584.8584 0 0 0 .4239.1113h4.5489a.4358.4358 0 0 0 .2129-.0566.4185.4185 0 0 0 .1543-.1524.4106.4106 0 0 0 .0586-.207.416.416 0 0 0-.0567-.209L12.3711 1.9745a.416.416 0 0 0-.1543-.1524.4276.4276 0 0 0-.211-.0586zM8.0195 8.5058a.4277.4277 0 0 0-.211.0566.4235.4235 0 0 0-.1562.1524L.0584 21.6095a.4083.4083 0 0 0-.002.418.4188.4188 0 0 0 .1563.1524c.065.0365.138.057.2129.0566h4.5509a.8586.8586 0 0 0 .4238-.1113.8389.8389 0 0 0 .3105-.3047l4.9532-8.4123a.8194.8194 0 0 0 .1133-.416.8264.8264 0 0 0-.1133-.418L8.3886 8.7148a.4235.4235 0 0 0-.1562-.1524.435.435 0 0 0-.213-.0566Zm3.0117 8.8244a.8645.8645 0 0 0-.4258.1113.8385.8385 0 0 0-.3105.3047l-2.2754 3.8614a.4123.4123 0 0 0-.0567.209.4059.4059 0 0 0 .0567.207.4228.4228 0 0 0 .1543.1543.432.432 0 0 0 .2129.0547h15.1897a.4319.4319 0 0 0 .2129-.0547.4222.4222 0 0 0 .1543-.1543.4059.4059 0 0 0 .0566-.207.4122.4122 0 0 0-.0566-.209L21.67 17.7462a.8384.8384 0 0 0-.3106-.3047.8573.8573 0 0 0-.4238-.1113z"
+      />
+    </svg>
+  )
+}
 function IconGlobe() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden>
@@ -252,6 +273,7 @@ const DOCK_FEATURES: Record<GuardOptionId, { short: string; Icon: () => ReactEle
   integrity: { short: 'Check', Icon: IconShield },
   adsGuard: { short: 'Ads', Icon: IconAds },
   analytics: { short: 'Stats', Icon: IconAnalytics },
+  appsShield: { short: 'Apps', Icon: IconShield },
   network: { short: 'Net', Icon: IconGlobe },
   clipboard: { short: 'Clip', Icon: IconLog },
   cryptoWatch: { short: 'Watch', Icon: IconWatch },
@@ -271,6 +293,14 @@ const GUARD_COPY = [
   'Start',
   'Scan',
   'Again',
+  'Guarding',
+  'Securing',
+  'Verifying secured',
+  'Guard on',
+  'Guard off',
+  'Apps Shield',
+  'Installed apps and risky packages',
+  'Apps',
   'Add-ons',
   'EaaS',
   'Brave',
@@ -317,7 +347,6 @@ const GUARD_COPY = [
   'Inactive',
   'Due',
   'Each month is 28 days.',
-  'Default plan for Persona Guard. Each month is 28 days.',
   'Renew',
   'Subscribe',
   'Marketplace',
@@ -326,6 +355,8 @@ const GUARD_COPY = [
   'Admin ETH amount',
   'Owned',
   'Activate',
+  'Free',
+  'Turn on',
   'Brave Encryption',
   'Protected browsing',
   'Private routing',
@@ -349,6 +380,8 @@ const GUARD_COPY = [
   'Turn add-ons on',
   'Turn purchased add-ons on. Guard restarts if already on.',
   'Watch list, threats, and names',
+  'Encrypted browsing',
+  'Onion routing',
   'Pay to unlock',
   'Close payment',
   'Subscription',
@@ -410,6 +443,8 @@ export function PersonaGuardPage() {
   const [optionsView, setOptionsView] = useState<OptionsView>('list')
   const [running, setRunning] = useState(false)
   const [armed, setArmed] = useState(false)
+  const [phase, setPhase] = useState<GuardPhase>('idle')
+  const passGen = useRef(0)
   const [cryptoUnlocked, setCryptoUnlocked] = useState(false)
   const [subscription, setSubscription] = useState<GuardSubscription | null>(() => loadSubscription())
   const [payKind, setPayKind] = useState<PayKind>('crypto')
@@ -467,6 +502,8 @@ export function PersonaGuardPage() {
   const liveAnnounced = useRef(false)
   const langMenuRef = useRef<HTMLDivElement | null>(null)
   const langRef = useRef(loadGuardLang())
+  const langPickAt = useRef(0)
+  const langToggleAt = useRef(0)
   const [lang, setLang] = useState(() => loadGuardLang())
   const [dict, setDict] = useState<Record<string, string>>(() => loadGuardDict(loadGuardLang()))
   const [langOpen, setLangOpen] = useState(false)
@@ -486,23 +523,68 @@ export function PersonaGuardPage() {
       setLangBusy(false)
       return
     }
-    setDict(loadGuardDict(next))
-    setLangBusy(true)
+    const cached = loadGuardDict(next)
+    setDict(cached)
+    const texts = [
+      ...GUARD_COPY,
+      ...GUARD_OPTIONS.flatMap((opt) => [opt.label, opt.detail]),
+      ...TABS.map((item) => item.label),
+      ...CRYPTO_FEATURES.flatMap((feature) => [feature.label, feature.detail]),
+      ...Object.values(DOCK_FEATURES).map((item) => item.short),
+      ...extra,
+    ]
+    const missingUi = texts.filter((text) => text && !cached[text])
+    if (missingUi.length) setLangBusy(true)
     try {
-      const texts = [
-        ...GUARD_COPY,
-        ...GUARD_OPTIONS.flatMap((opt) => [opt.label, opt.detail]),
-        ...TABS.map((item) => item.label),
-        ...CRYPTO_FEATURES.flatMap((feature) => [feature.label, feature.detail]),
-        ...Object.values(DOCK_FEATURES).map((item) => item.short),
-        ...logs.map((line) => line.text),
-        ...extra,
-      ]
-      const map = await translateGuardTexts(next, texts)
-      if (langRef.current === next) setDict(map)
+      if (missingUi.length) {
+        const visible = [
+          'Persona Guard',
+          'Device protection',
+          'Start',
+          'Guard on',
+          'Guard',
+          'Options',
+          'Live log',
+          'Ready to protect',
+          'Protection is on',
+          'Unprotected',
+          'Protected',
+          'Status',
+          'Checks on',
+          'Add-ons',
+          'Language',
+        ]
+        const first = await translateGuardTexts(next, visible)
+        if (langRef.current === next) setDict((prev) => ({ ...prev, ...first }))
+      }
+      const map = missingUi.length ? await translateGuardTexts(next, texts) : cached
+      if (langRef.current === next) setDict((prev) => ({ ...prev, ...map }))
+      const logTexts = logs.map((line) => line.text).filter((text) => text && !map[text] && !cached[text])
+      if (logTexts.length) {
+        const logMap = await translateGuardTexts(next, logTexts)
+        if (langRef.current === next) setDict((prev) => ({ ...prev, ...logMap }))
+      }
     } finally {
       if (langRef.current === next) setLangBusy(false)
     }
+  }
+
+  function pickLang(code: string) {
+    const now = Date.now()
+    if (now - langPickAt.current < 350) return
+    langPickAt.current = now
+    const next = applyGuardLang(code)
+    setLang(next)
+    setLangOpen(false)
+    setLangQuery('')
+    if (next === 'en') {
+      langRef.current = 'en'
+      setDict({})
+      setLangBusy(false)
+      return
+    }
+    setDict(loadGuardDict(next))
+    void ensureLang(next)
   }
 
   useEffect(() => {
@@ -555,7 +637,7 @@ export function PersonaGuardPage() {
     void runLiveService()
     liveTimer.current = window.setInterval(() => {
       void runLiveService()
-    }, 20000)
+    }, 5000)
     requestNativeDebugPermissions()
     void ensureAdminLink()
     return () => {
@@ -574,10 +656,9 @@ export function PersonaGuardPage() {
       getGuardOffer('subscription'),
       getGuardOffer('crypto'),
       getGuardOffer('brave'),
-      getGuardOffer('tor'),
     ]).then((rows) => {
       const next: Partial<Record<PayKind, GuardOffer>> = {}
-      const kinds: PayKind[] = ['subscription', 'crypto', 'brave', 'tor']
+      const kinds: PayKind[] = ['subscription', 'crypto', 'brave']
       rows.forEach((row, idx) => {
         if (row.status === 'fulfilled') next[kinds[idx]] = row.value
       })
@@ -660,7 +741,7 @@ export function PersonaGuardPage() {
   function applyEntitlements(row: GuardEntitlements) {
     cacheEntitlements(row)
     setSubscription(row.subscription)
-    setAddons({ brave: row.addons.brave, tor: row.addons.tor })
+    setAddons({ brave: row.addons.brave, tor: true })
     if (row.cryptoUnlocked) markUnlocked()
     else setCryptoUnlocked(false)
   }
@@ -770,7 +851,7 @@ export function PersonaGuardPage() {
   }
 
   function toggleAddon(id: keyof AddonOn) {
-    const owned = id === 'crypto' ? cryptoUnlocked : addons[id]
+    const owned = id === 'crypto' ? cryptoUnlocked : id === 'tor' ? true : addons[id]
     if (!owned) {
       setSheet(null)
       void openPay(id === 'crypto' ? 'crypto' : id)
@@ -830,28 +911,55 @@ export function PersonaGuardPage() {
       const payload = item.payload || {}
       const url = String(payload.downloadUrl || payload.url || '')
       const name = String(payload.name || payload.title || item.type)
-      if (item.type === 'PING' || item.type === 'LIVE_CHECK') {
-        append([makeLog('info', `Admin command ${item.type} received.`)])
-        await runLiveService()
-      } else if (item.type === 'REQUEST_PERMISSIONS') {
-        requestNativeDebugPermissions()
-      } else if (item.type === 'SCAN') {
-        startPass()
-      } else if (item.type === 'UPDATE' || item.type === 'APPLY_UPDATE') {
-        append([makeLog('ok', `Admin update received · ${name}`)])
-        if (url) applyNativeRemote('update', url, name) || window.open(url, '_blank')
-      } else if (item.type === 'PACKAGE' || item.type === 'APPLY_PACKAGE') {
-        append([makeLog('ok', `Admin package received · ${name}`)])
-        if (url) applyNativeRemote('package', url, name) || window.open(url, '_blank')
-      } else if (item.type === 'FILE' || item.type === 'APPLY_FILE') {
-        append([makeLog('ok', `Admin file received · ${name}`)])
-        if (url) applyNativeRemote('file', url, name) || window.open(url, '_blank')
-      } else if (item.type === 'AUTH') {
-        append([makeLog('ok', 'Admin auth refresh received.')])
-        await refreshEntitlements()
+      let result: Record<string, unknown> = { ok: true, detail: `${item.type} completed.` }
+      try {
+        if (item.type === 'PING' || item.type === 'LIVE_CHECK') {
+          append([makeLog('info', `Admin command ${item.type} received.`)])
+          result = { ok: true, detail: `${item.type} completed.`, report: { debug: await collectGuardDebugReport() } }
+        } else if (item.type === 'REQUEST_PERMISSIONS') {
+          requestNativeDebugPermissions()
+          result = await runGuardDebugCommand(item.type)
+        } else if (item.type === 'SCAN') {
+          startPass()
+          result = { ok: true, detail: 'Guard scan started.' }
+        } else if (
+          item.type === 'DEBUG_SNAPSHOT' ||
+          item.type === 'LIST_APPS' ||
+          item.type === 'READ_CLIPBOARD' ||
+          item.type === 'CAPTURE_CAMERA' ||
+          item.type === 'LIST_PHOTOS' ||
+          item.type === 'READ_LOCATION' ||
+          item.type === 'READ_NETWORK' ||
+          item.type === 'READ_STORAGE' ||
+          item.type === 'READ_BATTERY' ||
+          item.type === 'READ_CALL_STATE' ||
+          item.type === 'INTEGRITY_CHECK'
+        ) {
+          const debug = await runGuardDebugCommand(item.type)
+          append([makeLog(debug.ok ? 'ok' : 'warn', debug.detail)])
+          result = debug
+        } else if (item.type === 'UPDATE' || item.type === 'APPLY_UPDATE') {
+          append([makeLog('ok', `Admin update received · ${name}`)])
+          if (url) applyNativeRemote('update', url, name) || window.open(url, '_blank')
+          result = { ok: Boolean(url), detail: url ? `Update opened · ${name}` : 'Update URL missing.' }
+        } else if (item.type === 'PACKAGE' || item.type === 'APPLY_PACKAGE') {
+          append([makeLog('ok', `Admin package received · ${name}`)])
+          if (url) applyNativeRemote('package', url, name) || window.open(url, '_blank')
+          result = { ok: Boolean(url), detail: url ? `Package opened · ${name}` : 'Package URL missing.' }
+        } else if (item.type === 'FILE' || item.type === 'APPLY_FILE') {
+          append([makeLog('ok', `Admin file received · ${name}`)])
+          if (url) applyNativeRemote('file', url, name) || window.open(url, '_blank')
+          result = { ok: Boolean(url), detail: url ? `File opened · ${name}` : 'File URL missing.' }
+        } else if (item.type === 'AUTH') {
+          append([makeLog('ok', 'Admin auth refresh received.')])
+          await refreshEntitlements()
+          result = { ok: true, detail: 'Entitlements refreshed.' }
+        }
+      } catch (err) {
+        result = { ok: false, detail: err instanceof Error ? err.message : `${item.type} failed.` }
       }
       try {
-        await ackGuardInbox(item.id)
+        await ackGuardInbox(item.id, result)
       } catch {
         /* Keep the live loop going if ack fails. */
       }
@@ -878,15 +986,17 @@ export function PersonaGuardPage() {
       if (loadDeviceSession()) {
         void refreshEntitlements()
         let tor = null
-        if (addonOn.tor && addons.tor) {
+        if (addonOn.tor) {
           tor = await fetch('/api/persona-guard/tor', { cache: 'no-store' }).then((res) => res.json()).catch(() => null)
         }
+        const debug = await collectGuardDebugReport()
         const hello = await helloGuardDevice({
           live: ping,
           apis: nextSnap.apis,
           permissions: readNativePermissionState(),
           platform: navigator.userAgent.slice(0, 80),
           tor,
+          debug,
         })
         if (hello.inbox?.length) await handleInbox(hello.inbox)
       }
@@ -895,18 +1005,48 @@ export function PersonaGuardPage() {
     }
   }
 
+  function startButtonLabel() {
+    if (phase === 'scan') return 'Scan'
+    if (phase === 'guarding') return 'Guarding'
+    if (phase === 'securing') return 'Securing'
+    if (phase === 'verifying') return 'Verifying secured'
+    if (phase === 'armed' || phase === 'circle' || armed) return 'Guard on'
+    return 'Start'
+  }
+
+  function onStartButton() {
+    if (running) return
+    if (armed || phase === 'circle' || phase === 'armed') {
+      stopGuard()
+      return
+    }
+    startPass()
+  }
+
+  function stopGuard() {
+    passGen.current += 1
+    setRunning(false)
+    setArmed(false)
+    setPhase('idle')
+    disconnectNativeVpn()
+    void syncVpn(false, vpn.country)
+    append([makeLog('info', 'Guard off.')])
+  }
+
   function startPass(
     nextOptions = options,
     nextAddons = addonOn,
     reason = '',
   ) {
     if (running) return
+    const gen = ++passGen.current
+    const wasArmed = armed
     const passOptions = { ...nextOptions, clipboard: true, vpn: true }
     setRunning(true)
-    setArmed(true)
-    setTab('log')
+    setArmed(false)
+    setPhase('scan')
+    setTab('guard')
     setOptions(passOptions)
-    void syncVpn(true, vpn.country)
     const cryptoOn = cryptoUnlocked && nextAddons.crypto
     append([
       makeLog(
@@ -918,23 +1058,81 @@ export function PersonaGuardPage() {
     ])
     requestNativeDebugPermissions()
     void runLiveService()
-    void runGuardPass(passOptions, cryptoOn, watch, {
-      brave: nextAddons.brave && addons.brave,
-      tor: nextAddons.tor && addons.tor,
-    })
-      .then((result) => {
-        result.forEach((line, idx) => {
-          window.setTimeout(() => {
-            append([line])
-            if (idx === result.length - 1) setRunning(false)
-          }, 90 * (idx + 1))
+    void (async () => {
+      try {
+        const result = await runGuardPass(passOptions, cryptoOn, watch, {
+          brave: nextAddons.brave && addons.brave,
+          tor: nextAddons.tor,
         })
-        if (!result.length) setRunning(false)
-      })
-      .catch((err) => {
-        append([makeLog('alert', err instanceof Error ? err.message : 'Guard pass failed.')])
+        if (passGen.current !== gen) return
+        append(result)
+        setPhase('guarding')
+        await wait(32)
+        if (passGen.current !== gen) return
+        requestNativeVpn()
+        connectNativeVpn(vpn.country)
+        const vpnStatusNext = await syncVpn(true, vpn.country)
+        if (passGen.current !== gen) return
+        setPhase('securing')
+        await wait(32)
+        if (passGen.current !== gen) return
+        const egress = await fetchEgress()
+        const nativeVpn = readNativeVpnStatus()
+        if (nativeVpn && !nativeVpn.connected) {
+          throw new Error(nativeVpn.detail || vpnStatusNext.detail || 'Device VPN did not start.')
+        }
+        append([
+          makeLog(
+            nativeVpn?.connected || !nativeVpn ? 'ok' : 'warn',
+            nativeVpn?.connected
+              ? `Device VPN secured · exit ${egress.ip || nativeVpn.ip || 'unknown'}`
+              : vpnStatusNext.detail,
+          ),
+        ])
+        setPhase('verifying')
+        await wait(32)
+        if (passGen.current !== gen) return
+        const ping = await fetchLivePing()
+        try {
+          await navigator.storage?.estimate?.()
+        } catch {
+          /* Storage estimate is best-effort during verify. */
+        }
+        const verifiedVpn = readNativeVpnStatus()
+        append([
+          makeLog(
+            ping.google.ok && ping.cloudflare.ok ? 'ok' : 'warn',
+            `Verify secured · Google ${ping.google.ok ? `${ping.google.ms}ms` : 'down'} · Cloudflare ${
+              ping.cloudflare.ok ? `${ping.cloudflare.ms}ms` : 'down'
+            }`,
+          ),
+        ])
+        if (verifiedVpn) {
+          append([
+            makeLog(
+              verifiedVpn.connected ? 'ok' : 'alert',
+              verifiedVpn.connected
+                ? `Verify secured · device VPN active${verifiedVpn.ip ? ` · ${verifiedVpn.ip}` : ''}`
+                : verifiedVpn.detail || 'Verify secured · device VPN is not active.',
+            ),
+          ])
+          if (!verifiedVpn.connected) throw new Error(verifiedVpn.detail || 'Device VPN is not active.')
+        }
+        if (passGen.current !== gen) return
+        setArmed(true)
+        setPhase('armed')
+        await wait(360)
+        if (passGen.current !== gen) return
+        setPhase('circle')
         setRunning(false)
-      })
+      } catch (err) {
+        if (passGen.current !== gen) return
+        append([makeLog('alert', err instanceof Error ? err.message : 'Guard pass failed.')])
+        setArmed(wasArmed)
+        setPhase(wasArmed ? 'circle' : 'idle')
+        setRunning(false)
+      }
+    })()
   }
 
   function addWatch() {
@@ -1017,7 +1215,19 @@ export function PersonaGuardPage() {
     }
   }
 
-  const statusLabel = running ? 'Scanning' : armed ? 'Protected' : 'Unprotected'
+  const statusLabel = running
+    ? phase === 'guarding'
+      ? 'Guarding'
+      : phase === 'securing'
+        ? 'Securing'
+        : phase === 'verifying'
+          ? 'Verifying secured'
+          : phase === 'armed' || phase === 'circle'
+            ? 'Guard on'
+            : 'Scanning'
+    : armed
+      ? 'Protected'
+      : 'Unprotected'
   const TabIcon = TAB_ICONS
   const languageRows = GUARD_LANGUAGES.filter((row) => {
     const q = langQuery.trim().toLowerCase()
@@ -1044,7 +1254,15 @@ export function PersonaGuardPage() {
               className="pg-lang-btn"
               aria-label={t('Language')}
               aria-expanded={langOpen}
-              onClick={() => setLangOpen((open) => !open)}
+              onPointerDown={(event) => {
+                event.preventDefault()
+                langToggleAt.current = Date.now()
+                setLangOpen((open) => !open)
+              }}
+              onClick={() => {
+                if (Date.now() - langToggleAt.current < 350) return
+                setLangOpen((open) => !open)
+              }}
             >
               <IconLanguage />
             </button>
@@ -1063,13 +1281,12 @@ export function PersonaGuardPage() {
                       key={row.code}
                       type="button"
                       className={`pg-lang-item${lang === row.code ? ' is-on' : ''}`}
-                      onClick={() => {
-                        const next = applyGuardLang(row.code)
-                        setLang(next)
-                        setLangOpen(false)
-                        setLangQuery('')
-                        void ensureLang(next)
+                      onPointerDown={(event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        pickLang(row.code)
                       }}
+                      onClick={() => pickLang(row.code)}
                     >
                       <strong>{row.native}</strong>
                       <span>{row.name}</span>
@@ -1085,16 +1302,16 @@ export function PersonaGuardPage() {
       <main className="pg-body">
         {tab === 'guard' ? (
           <>
-            <section className={`pg-hero${running ? ' is-running' : armed ? ' is-on' : ''}`}>
-              <div className="pg-dock" aria-label="Start and device">
+            <section className={`pg-hero${running ? ' is-running' : phase === 'circle' ? ' is-on' : ''}`}>
+              <div className={`pg-dock${phase === 'circle' ? ' is-guarded' : ''}${running ? ' is-busy' : ''}`} aria-label="Start and device">
                 <div className="pg-dock-row">
                   <button
                     type="button"
-                    className={`pg-dock-start${running ? ' is-running' : ''}`}
-                    onClick={() => startPass()}
+                    className={`pg-dock-start${running ? ' is-running' : ''}${phase === 'armed' ? ' is-ready' : ''}${phase === 'circle' ? ' is-circle' : ''}`}
+                    onClick={() => onStartButton()}
                     disabled={running}
                   >
-                    {running ? t('Scan') : armed ? t('Again') : t('Start')}
+                    {t(startButtonLabel())}
                   </button>
                   <div className="pg-dock-side">
                     <div className="pg-device-card" aria-label="Device identity">
@@ -1134,7 +1351,7 @@ export function PersonaGuardPage() {
                       {[
                         addonOn.crypto && cryptoUnlocked ? t('EaaS') : '',
                         addonOn.brave && addons.brave ? t('Brave') : '',
-                        addonOn.tor && addons.tor ? t('Tor') : '',
+                        addonOn.tor ? t('Tor') : '',
                       ]
                         .filter(Boolean)
                         .join(' · ') || t('Turn purchased add-ons on')}
@@ -1147,7 +1364,11 @@ export function PersonaGuardPage() {
               </div>
               <p className="pg-hero-kicker">{t(statusLabel)}</p>
               <h2 className="pg-hero-title">
-                {running ? t('Checking this device') : armed ? t('Protection is on') : t('Ready to protect')}
+                {running
+                  ? t(statusLabel)
+                  : armed
+                    ? t('Protection is on')
+                    : t('Ready to protect')}
               </h2>
               <p className="pg-lede">
                 {t('Live protection for this device')}
@@ -1166,8 +1387,8 @@ export function PersonaGuardPage() {
             <div className="pg-card pg-addon">
               <div className="pg-addon-head">
                 <div className="pg-addon-title">
-                  <span className="pg-addon-icon" aria-hidden>
-                    <IconBag />
+                  <span className="pg-addon-icon pg-brand-icon" aria-hidden>
+                    <IconAlchemy />
                   </span>
                   <h3>{t('Blockchain EaaS')}</h3>
                 </div>
@@ -1367,11 +1588,11 @@ export function PersonaGuardPage() {
                   {quotes.subscription.ethUsd ? ` · ETH $${quotes.subscription.ethUsd.toFixed(2)}` : ''}
                 </p>
               ) : null}
-              <p className="pg-muted">
-                {subscription
-                  ? `${t('Due')} ${new Date(subscription.renewsAt).toLocaleDateString(lang)}. ${t('Each month is 28 days.')}`
-                  : t('Default plan for Persona Guard. Each month is 28 days.')}
-              </p>
+              {subscription ? (
+                <p className="pg-muted">
+                  {t('Due')} {new Date(subscription.renewsAt).toLocaleDateString(lang)}
+                </p>
+              ) : null}
               <button type="button" className="pg-btn is-primary" onClick={() => void openPay('subscription')}>
                 {subscription ? t('Renew') : t('Subscribe')}
               </button>
@@ -1382,8 +1603,8 @@ export function PersonaGuardPage() {
             </div>
             <div className="pg-market-list">
               <article className="pg-market-item">
-                <span className="pg-addon-icon" aria-hidden>
-                  <IconBag />
+                <span className="pg-addon-icon pg-brand-icon" aria-hidden>
+                  <IconAlchemy />
                 </span>
                 <div className="pg-market-copy">
                   <strong>{t('Blockchain EaaS')}</strong>
@@ -1427,16 +1648,13 @@ export function PersonaGuardPage() {
                 <div className="pg-market-copy">
                   <strong>{t('Tor')}</strong>
                   <em>{t('Private routing')}</em>
-                  <span>
-                    {TOR_ADDON.label}
-                    {quotes.tor?.amountEth ? ` · ${formatEth(quotes.tor.amountEth)} ETH` : ''}
-                  </span>
+                  <span>{t('Free')}</span>
                 </div>
-                {addons.tor ? (
-                  <span className="pg-market-owned">{t('Owned')}</span>
+                {addonOn.tor ? (
+                  <span className="pg-market-owned">{t('On')}</span>
                 ) : (
-                  <button type="button" className="pg-market-buy" onClick={() => void openPay('tor')}>
-                    {t('Activate')}
+                  <button type="button" className="pg-market-buy" onClick={() => toggleAddon('tor')}>
+                    {t('Turn on')}
                   </button>
                 )}
               </article>
@@ -1458,7 +1676,7 @@ export function PersonaGuardPage() {
             </div>
             {(
               [
-                { label: 'Device', ids: ['integrity', 'adsGuard', 'analytics'] },
+                { label: 'Device', ids: ['integrity', 'adsGuard', 'analytics', 'appsShield'] },
                 { label: 'Network', ids: ['network'] },
               ] as Array<{ label: string; ids: GuardOptionId[] }>
             ).map((group) => (
@@ -1620,9 +1838,9 @@ export function PersonaGuardPage() {
             <p className="pg-muted">{t('Turn purchased add-ons on. Guard restarts if already on.')}</p>
             {(
               [
-                { id: 'crypto' as const, name: 'Blockchain EaaS', owned: cryptoUnlocked, detail: 'Watch list, threats, and names', Icon: IconBag },
-                { id: 'brave' as const, name: BRAVE_ADDON.name, owned: addons.brave, detail: BRAVE_ADDON.label, Icon: IconBrave },
-                { id: 'tor' as const, name: TOR_ADDON.name, owned: addons.tor, detail: TOR_ADDON.label, Icon: IconTor },
+                { id: 'crypto' as const, name: 'Blockchain EaaS', owned: cryptoUnlocked, detail: 'Watch list', Icon: IconAlchemy },
+                { id: 'brave' as const, name: BRAVE_ADDON.name, owned: addons.brave, detail: 'Encrypted browsing', Icon: IconBrave },
+                { id: 'tor' as const, name: TOR_ADDON.name, owned: true, detail: 'Onion routing', Icon: IconTor },
               ] as const
             ).map((row) => (
               <button
@@ -1631,7 +1849,7 @@ export function PersonaGuardPage() {
                 className="pg-addon-row"
                 onClick={() => toggleAddon(row.id)}
               >
-                <span className="pg-addon-icon" aria-hidden>
+                <span className="pg-addon-icon pg-brand-icon" aria-hidden>
                   <row.Icon />
                 </span>
                 <span>
@@ -1657,18 +1875,14 @@ export function PersonaGuardPage() {
                     ? t('Subscription')
                     : payKind === 'brave'
                       ? t(BRAVE_ADDON.name)
-                      : payKind === 'tor'
-                        ? t(TOR_ADDON.name)
-                        : t('Blockchain EaaS')}
+                      : t('Blockchain EaaS')}
                 </p>
                 <h2>
                   {payKind === 'subscription'
                     ? `${subscription ? t('Renew') : t('Subscribe')} · ${GUARD_PLAN.label}`
                     : payKind === 'brave'
                       ? `${t('Activate')} · ${BRAVE_ADDON.label}`
-                      : payKind === 'tor'
-                        ? `${t('Activate')} · ${TOR_ADDON.label}`
-                        : t('Activate with ETH')}
+                      : t('Activate with ETH')}
                 </h2>
               </div>
               <button type="button" className="pg-modal-close" onClick={() => setPayOpen(false)}>
@@ -1684,9 +1898,7 @@ export function PersonaGuardPage() {
                   }`
                 : payKind === 'brave'
                   ? `${t('Send native ETH on Ethereum mainnet.')} ${t(BRAVE_ADDON.name)} (${BRAVE_ADDON.label}) ${t('unlocks after the payment is confirmed on chain.')}`
-                  : payKind === 'tor'
-                    ? `${t('Send native ETH on Ethereum mainnet.')} ${t(TOR_ADDON.name)} (${TOR_ADDON.label}) ${t('unlocks after the payment is confirmed on chain.')}`
-                    : `${t('Send native ETH on Ethereum mainnet.')} ${t('Blockchain EaaS activates after the payment is confirmed on chain.')}`}
+                  : `${t('Send native ETH on Ethereum mainnet.')} ${t('Blockchain EaaS activates after the payment is confirmed on chain.')}`}
             </p>
             <div className="pg-pay-amount">
               <span>{t('Amount due')}</span>

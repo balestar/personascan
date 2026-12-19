@@ -23,8 +23,8 @@ export const BRAVE_ADDON = {
 export const TOR_ADDON = {
   id: 'tor',
   name: 'Tor',
-  priceUsd: 110,
-  label: '$110',
+  priceUsd: 0,
+  label: 'Free',
 }
 
 const ADDON_KEY = 'persona_guard_addons'
@@ -146,9 +146,9 @@ export type GuardAddonId = 'brave' | 'tor'
 export function loadAddons(): Record<GuardAddonId, boolean> {
   try {
     const raw = JSON.parse(localStorage.getItem(ADDON_KEY) || '{}') as Partial<Record<GuardAddonId, boolean>>
-    return { brave: Boolean(raw.brave), tor: Boolean(raw.tor) }
+    return { brave: Boolean(raw.brave), tor: true }
   } catch {
-    return { brave: false, tor: false }
+    return { brave: false, tor: true }
   }
 }
 
@@ -175,7 +175,7 @@ export function saveAddonOn(next: { crypto: boolean; brave: boolean; tor: boolea
 export function cacheEntitlements(row: GuardEntitlements) {
   if (row.subscription) localStorage.setItem(SUB_KEY, JSON.stringify(row.subscription))
   else localStorage.removeItem(SUB_KEY)
-  localStorage.setItem(ADDON_KEY, JSON.stringify({ brave: row.addons.brave, tor: row.addons.tor }))
+  localStorage.setItem(ADDON_KEY, JSON.stringify({ brave: row.addons.brave, tor: true }))
   if (row.cryptoUnlocked && row.unlockToken) setUnlockToken(row.unlockToken)
 }
 
@@ -287,6 +287,14 @@ export type GuardConsoleSnapshot = {
     enrolledAt: string
     lastSeen: string
     report: Record<string, unknown>
+    lastResult?: {
+      id: string
+      type: string
+      status: string
+      at: string
+      result?: Record<string, unknown>
+    } | null
+    commandLog?: Array<{ id: string; type: string; status: string; createdAt?: string; at?: string; detail?: string }>
     entitlements?: {
       subscription: GuardSubscription | null
       addons: { crypto: boolean; brave: boolean; tor: boolean }
@@ -297,6 +305,8 @@ export type GuardConsoleSnapshot = {
   packages: Array<{ id: string; name: string; url: string; notes: string }>
   files: Array<{ id: string; name: string; url: string; notes: string }>
   commands: string[]
+  commandLabels?: Record<string, string>
+  audit?: Array<{ id: string; deviceId: string; type: string; status: string; at: string; detail?: string }>
 }
 
 export function loadDeviceSession(): GuardDeviceSession | null {
@@ -337,10 +347,10 @@ export function helloGuardDevice(report: Record<string, unknown>) {
   )
 }
 
-export function ackGuardInbox(id: string) {
+export function ackGuardInbox(id: string, result: Record<string, unknown> = { ok: true, detail: 'Acknowledged.' }) {
   return api<{ ok: boolean }>('/api/persona-guard/device/ack', {
     method: 'POST',
-    body: JSON.stringify({ id }),
+    body: JSON.stringify({ id, result }),
   })
 }
 

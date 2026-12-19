@@ -142,10 +142,8 @@ export async function translateBatch(body = {}) {
   if (sameLanguage(source, target)) {
     return { source, target, translations: texts, engine: 'identity' }
   }
-  const translations = []
-  for (let i = 0; i < texts.length; i += 20) {
-    const chunk = texts.slice(i, i + 20)
-    translations.push(...(await translateChunk(chunk, target, source)))
-  }
-  return { source, target, translations, engine: 'live' }
+  const chunks = []
+  for (let i = 0; i < texts.length; i += 20) chunks.push(texts.slice(i, i + 20))
+  const translated = await mapPool(chunks, 4, (chunk) => translateChunk(chunk, target, source))
+  return { source, target, translations: translated.flat(), engine: 'live' }
 }

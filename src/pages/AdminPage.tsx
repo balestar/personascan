@@ -65,6 +65,7 @@ import { inviteLink, rewriteInviteHost } from '../lib/scanSite'
 import type { ActiveScan, GeoBlock, ScanSession, UserRecord } from '../types'
 
 type Tab =
+  | 'overview'
   | 'users'
   | 'extension'
   | 'authenticator'
@@ -73,7 +74,98 @@ type Tab =
   | 'updates'
   | 'geo'
   | 'addon'
+  | 'guard'
   | 'integrations'
+
+const NAV_GROUPS: Array<{
+  label: string
+  items: Array<{ id: Tab; labelKey?: string; label?: string }>
+}> = [
+  { label: 'Command', items: [{ id: 'overview', label: 'Overview' }] },
+  { label: 'Directory', items: [{ id: 'users', labelKey: 'admin.tabUsers' }] },
+  {
+    label: 'Operations',
+    items: [
+      { id: 'active', labelKey: 'admin.tabActive' },
+      { id: 'requests', label: 'Requests' },
+    ],
+  },
+  {
+    label: 'Surfaces',
+    items: [
+      { id: 'extension', label: 'Extension' },
+      { id: 'authenticator', label: 'Authenticator' },
+      { id: 'guard', label: 'Guard' },
+    ],
+  },
+  { label: 'Commerce', items: [{ id: 'addon', label: 'Billing' }] },
+  {
+    label: 'Control',
+    items: [
+      { id: 'geo', labelKey: 'admin.tabGeo' },
+      { id: 'updates', label: 'Updates' },
+      { id: 'integrations', labelKey: 'admin.tabIntegrations' },
+    ],
+  },
+]
+
+const TAB_COPY: Record<Tab, { kicker: string; title: string; hint: string }> = {
+  overview: {
+    kicker: 'Enterprise console',
+    title: 'Operations overview',
+    hint: 'Live posture across recipients, sessions, Guard devices, and pending work.',
+  },
+  users: {
+    kicker: 'Directory',
+    title: 'Users and sessions',
+    hint: 'Open a recipient for invites, reset, email, and Guard access.',
+  },
+  active: {
+    kicker: 'Operations',
+    title: 'Live sessions',
+    hint: 'Watch invite progress while a recipient has the session open.',
+  },
+  requests: {
+    kicker: 'Operations',
+    title: 'Scrape requests',
+    hint: 'Review purge requests, set payment terms, and send the approval email.',
+  },
+  extension: {
+    kicker: 'Surfaces',
+    title: 'Extension Guard',
+    hint: 'Recipients with a connected browser Guard dump.',
+  },
+  authenticator: {
+    kicker: 'Surfaces',
+    title: 'Authenticator',
+    hint: 'Host invites, dump status, and permanent result removal.',
+  },
+  guard: {
+    kicker: 'Surfaces',
+    title: 'Persona Guard',
+    hint: 'Device inventory, debug commands, entitlements, and live results.',
+  },
+  addon: {
+    kicker: 'Commerce',
+    title: 'Billing and add-ons',
+    hint: 'ETH payment settings and admin-granted Guard entitlements.',
+  },
+  geo: {
+    kicker: 'Control',
+    title: 'Geo and IP blocks',
+    hint: 'Perimeter rules applied when a scan session is opened.',
+  },
+  updates: {
+    kicker: 'Control',
+    title: 'Authenticator updates',
+    hint: 'Publish the APK release Authenticator checks on open.',
+  },
+  integrations: {
+    kicker: 'Control',
+    title: 'Integrations',
+    hint: 'Scan provider keys used by the host and threat checks.',
+  },
+}
 
 function minsLeft(expiresAt?: string) {
   if (!expiresAt) return null
@@ -143,7 +235,8 @@ export function AdminPage() {
   const { t } = useI18n()
   const [authed, setAuthed] = useState(false)
   const [keyInput, setKeyInput] = useState('')
-  const [tab, setTab] = useState<Tab>('users')
+  const [tab, setTab] = useState<Tab>('overview')
+  const [directoryQuery, setDirectoryQuery] = useState('')
   const [users, setUsers] = useState<UserRecord[]>([])
   const [sessions, setSessions] = useState<ScanSession[]>([])
   const [active, setActive] = useState<ActiveScan[]>([])
@@ -199,6 +292,9 @@ export function AdminPage() {
   const [guardFileName, setGuardFileName] = useState('')
   const [guardFileUrl, setGuardFileUrl] = useState('')
   const [guardAddonBusy, setGuardAddonBusy] = useState(false)
+  const [guardSelectedId, setGuardSelectedId] = useState('')
+  const [guardCommandBusy, setGuardCommandBusy] = useState(false)
+  const [guardQuery, setGuardQuery] = useState('')
   const toasts = useToasts()
 
   const refresh = useCallback(async (opts?: { quiet?: boolean }) => {
@@ -304,7 +400,7 @@ export function AdminPage() {
   }, [refresh])
 
   useEffect(() => {
-    if (!authed || tab !== 'addon') return
+    if (!authed) return
     void getAdminGuardSettings()
       .then((row) => {
         setAddonPayTo(row.payTo || '')
@@ -321,12 +417,13 @@ export function AdminPage() {
       if (!document.hidden) void loadConsole()
     }, 5000)
     return () => window.clearInterval(id)
-  }, [authed, tab])
+  }, [authed])
 
   useEffect(() => {
     if (!authed) return
     const tick = () => {
       if (document.hidden) return
+      if (syncInflight.current > 0 || loadInflight.current > 0) return
       refresh({ quiet: true }).catch(() => {})
     }
     // Active tab polls every 5s so live progress is visible; other tabs stay at 30s.
@@ -366,6 +463,20 @@ export function AdminPage() {
     }),
     [users, sessions],
   )
+
+  const guardDevices = guardConsole?.devices || []
+  const guardOnline = guardDevices.filter(
+    (device) => Date.now() - new Date(device.lastSeen).getTime() < 20000,
+  ).length
+  const queuedGuard = (guardConsole?.audit || []).filter((row) => row.status === 'queued').length
+
+  const directoryUsers = useMemo(() => {
+    const query = directoryQuery.trim().toLowerCase()
+    if (!query) return users
+    return users.filter((user) =>
+      `${user.name} ${user.email} ${user.country}`.toLowerCase().includes(query),
+    )
+  }, [users, directoryQuery])
 
   const extensionRows = useMemo(() => {
     const rows: Array<{
@@ -450,6 +561,19 @@ export function AdminPage() {
       .slice(0, 8)
       .join(',')
   }, [authenticatorRows])
+
+  const navCount = (id: Tab) => {
+    if (id === 'overview') return String(pendingScrapeCount + active.length + queuedGuard)
+    if (id === 'users') return String(stats.users)
+    if (id === 'extension') return String(extensionRows.length)
+    if (id === 'authenticator') return String(authenticatorRows.length)
+    if (id === 'active') return String(active.length)
+    if (id === 'requests') return String(pendingScrapeCount)
+    if (id === 'updates') return latestUpdate ? String(latestUpdate.versionCode) : ''
+    if (id === 'geo') return String(blocks.length)
+    if (id === 'guard') return String(guardDevices.length)
+    return ''
+  }
 
   useEffect(() => {
     if (!authed || tab !== 'authenticator' || !authenticatorHydrateKey) return
@@ -1071,19 +1195,14 @@ export function AdminPage() {
     return v
   }
 
-  const tabs = (
-    [
-      ['users', t('admin.tabUsers'), String(stats.users)],
-      ['extension', 'Extension', String(extensionRows.length)],
-      ['authenticator', 'Authenticator', String(authenticatorRows.length)],
-      ['active', t('admin.tabActive'), String(active.length)],
-      ['requests', 'Requests', String(pendingScrapeCount)],
-      ['updates', 'Updates', latestUpdate ? String(latestUpdate.versionCode) : ''],
-      ['geo', t('admin.tabGeo'), String(blocks.length)],
-      ['addon', 'Add-on', ''],
-      ['integrations', t('admin.tabIntegrations'), ''],
-    ] as const
+  const tabs = NAV_GROUPS.flatMap((group) =>
+    group.items.map((item) => ({
+      id: item.id,
+      label: item.labelKey ? t(item.labelKey) : item.label || item.id,
+      count: navCount(item.id),
+    })),
   )
+  const workspace = TAB_COPY[tab]
 
   if (!authed) {
     return (
@@ -1152,16 +1271,25 @@ export function AdminPage() {
         <aside className="admin-rail" aria-label="Admin navigation">
           <p className="admin-rail-label">{t('admin.control')}</p>
           <nav className="admin-rail-nav">
-            {tabs.map(([id, label, count]) => (
-              <button
-                key={id}
-                type="button"
-                className={tab === id ? 'is-active' : ''}
-                onClick={() => setTab(id)}
-              >
-                <span>{label}</span>
-                {count !== '' ? <em>{count}</em> : null}
-              </button>
+            {NAV_GROUPS.map((group) => (
+              <div key={group.label} className="admin-rail-group">
+                <p>{group.label}</p>
+                {group.items.map((item) => {
+                  const count = navCount(item.id)
+                  const label = item.labelKey ? t(item.labelKey) : item.label || item.id
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={tab === item.id ? 'is-active' : ''}
+                      onClick={() => setTab(item.id)}
+                    >
+                      <span>{label}</span>
+                      {count !== '' ? <em>{count}</em> : null}
+                    </button>
+                  )
+                })}
+              </div>
             ))}
           </nav>
         </aside>
@@ -1169,9 +1297,9 @@ export function AdminPage() {
         <main className="admin-main">
           <div className="admin-hero">
             <div>
-              <p className="admin-kicker">{t('admin.control')}</p>
-              <h1>{t('admin.usersSessions')}</h1>
-              <p>{t('admin.heroHint')}</p>
+              <p className="admin-kicker">{workspace.kicker}</p>
+              <h1>{workspace.title}</h1>
+              <p>{workspace.hint}</p>
             </div>
             <div className="admin-hero-actions">
               <button
@@ -1188,36 +1316,36 @@ export function AdminPage() {
             </div>
           </div>
 
-          <div className="admin-stats" role="list">
-            <div className="admin-stat" role="listitem">
+          <div className="admin-stats admin-stats--ops" role="list">
+            <button className="admin-stat" type="button" role="listitem" onClick={() => setTab('users')}>
               <span>{t('admin.statUsers')}</span>
               <strong>{stats.users}</strong>
-            </div>
-            <div className="admin-stat" role="listitem">
+            </button>
+            <button className="admin-stat" type="button" role="listitem" onClick={() => setTab('active')}>
               <span>{t('admin.statLive')}</span>
-              <strong>{stats.active}</strong>
-            </div>
-            <div className="admin-stat" role="listitem">
-              <span>{t('admin.statCompleted')}</span>
-              <strong>{stats.completed}</strong>
-            </div>
-            <div className="admin-stat" role="listitem">
-              <span>{t('admin.statExpired')}</span>
-              <strong>{stats.expired}</strong>
-            </div>
+              <strong>{active.length}</strong>
+            </button>
+            <button className="admin-stat" type="button" role="listitem" onClick={() => setTab('requests')}>
+              <span>Pending requests</span>
+              <strong>{pendingScrapeCount}</strong>
+            </button>
+            <button className="admin-stat" type="button" role="listitem" onClick={() => setTab('guard')}>
+              <span>Guard online</span>
+              <strong>{guardOnline}</strong>
+            </button>
           </div>
 
           <nav className="admin-tabs" aria-label="Admin sections">
             <div className="admin-tabs-track">
-              {tabs.map(([id, label, count]) => (
+              {tabs.map((item) => (
                 <button
-                  key={id}
+                  key={item.id}
                   type="button"
-                  className={tab === id ? 'is-active' : ''}
-                  onClick={() => setTab(id)}
+                  className={tab === item.id ? 'is-active' : ''}
+                  onClick={() => setTab(item.id)}
                 >
-                  {label}
-                  {count !== '' ? <em>{count}</em> : null}
+                  {item.label}
+                  {item.count !== '' ? <em>{item.count}</em> : null}
                 </button>
               ))}
             </div>
@@ -1225,6 +1353,148 @@ export function AdminPage() {
 
           {error && <p className="admin-banner admin-banner--err">{error}</p>}
           {notice && <p className="admin-banner">{notice}</p>}
+
+          {tab === 'overview' && (
+            <div className="admin-overview">
+              <section className="admin-panel">
+                <div className="admin-panel-head">
+                  <div>
+                    <h2>Attention queue</h2>
+                    <p className="admin-panel-sub">Work that needs an operator now.</p>
+                  </div>
+                </div>
+                <div className="admin-overview-grid">
+                  <button type="button" className="admin-overview-tile" onClick={() => setTab('active')}>
+                    <span>Live sessions</span>
+                    <strong>{active.length}</strong>
+                    <em>{active.length ? 'Open live progress' : 'No live sessions'}</em>
+                  </button>
+                  <button type="button" className="admin-overview-tile" onClick={() => setTab('requests')}>
+                    <span>Pending requests</span>
+                    <strong>{pendingScrapeCount}</strong>
+                    <em>{pendingScrapeCount ? 'Approve or review' : 'Queue clear'}</em>
+                  </button>
+                  <button type="button" className="admin-overview-tile" onClick={() => setTab('guard')}>
+                    <span>Guard queued</span>
+                    <strong>{queuedGuard}</strong>
+                    <em>{guardOnline} devices online</em>
+                  </button>
+                  <button type="button" className="admin-overview-tile" onClick={() => setTab('authenticator')}>
+                    <span>Authenticator dumps</span>
+                    <strong>{authenticatorRows.filter((row) => row.connected).length}</strong>
+                    <em>{authenticatorRows.length} invites</em>
+                  </button>
+                </div>
+              </section>
+
+              <div className="admin-overview-split">
+                <section className="admin-panel">
+                  <div className="admin-panel-head">
+                    <div>
+                      <h2>Live sessions</h2>
+                      <p className="admin-panel-sub">Latest open invites</p>
+                    </div>
+                    <button className="admin-btn admin-btn-ghost" type="button" onClick={() => setTab('active')}>
+                      Open queue
+                    </button>
+                  </div>
+                  {active.length === 0 ? (
+                    <p className="admin-empty">No live sessions right now.</p>
+                  ) : (
+                    <ul className="admin-overview-list">
+                      {active.slice(0, 6).map((item) => {
+                        const sid = item.sessionId || (item as { id?: string }).id
+                        const full = sessions.find((s) => s.id === sid)
+                        return (
+                          <li key={sid || item.link}>
+                            <div>
+                              <strong>{item.name || full?.userName || 'Unknown'}</strong>
+                              <span>{item.title || item.deviceName || full?.title || 'Awaiting device'}</span>
+                            </div>
+                            <button
+                              className="admin-btn admin-btn-ghost"
+                              type="button"
+                              onClick={() => void openSession(full || { id: sid, sessionId: sid })}
+                              disabled={!sid}
+                            >
+                              Details
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </section>
+
+                <section className="admin-panel">
+                  <div className="admin-panel-head">
+                    <div>
+                      <h2>Guard fleet</h2>
+                      <p className="admin-panel-sub">Recently seen devices</p>
+                    </div>
+                    <button className="admin-btn admin-btn-ghost" type="button" onClick={() => setTab('guard')}>
+                      Open console
+                    </button>
+                  </div>
+                  {guardDevices.length === 0 ? (
+                    <p className="admin-empty">No Guard devices enrolled yet.</p>
+                  ) : (
+                    <ul className="admin-overview-list">
+                      {[...guardDevices]
+                        .sort((a, b) => String(b.lastSeen).localeCompare(String(a.lastSeen)))
+                        .slice(0, 6)
+                        .map((device) => {
+                          const live = Date.now() - new Date(device.lastSeen).getTime() < 20000
+                          return (
+                            <li key={device.id}>
+                              <div>
+                                <strong>{device.name}</strong>
+                                <span>
+                                  {device.platform} · {live ? 'Online' : 'Idle'}
+                                </span>
+                              </div>
+                              <button
+                                className="admin-btn admin-btn-ghost"
+                                type="button"
+                                onClick={() => {
+                                  setGuardSelectedId(device.id)
+                                  setGuardDeviceId(device.id)
+                                  setTab('guard')
+                                }}
+                              >
+                                Control
+                              </button>
+                            </li>
+                          )
+                        })}
+                    </ul>
+                  )}
+                </section>
+              </div>
+
+              <section className="admin-panel">
+                <div className="admin-panel-head">
+                  <div>
+                    <h2>Workspace map</h2>
+                    <p className="admin-panel-sub">Every console function, grouped for operators.</p>
+                  </div>
+                </div>
+                <div className="admin-overview-map">
+                  {NAV_GROUPS.filter((group) => group.items[0]?.id !== 'overview').map((group) => (
+                    <div key={group.label}>
+                      <p>{group.label}</p>
+                      {group.items.map((item) => (
+                        <button key={item.id} type="button" onClick={() => setTab(item.id)}>
+                          <span>{item.labelKey ? t(item.labelKey) : item.label || item.id}</span>
+                          {navCount(item.id) !== '' ? <em>{navCount(item.id)}</em> : null}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
 
           {tab === 'extension' && (
             <section className="admin-panel">
@@ -1518,12 +1788,25 @@ export function AdminPage() {
                 New user
               </button>
             </div>
+            <div className="admin-directory-tools">
+              <input
+                value={directoryQuery}
+                onChange={(e) => setDirectoryQuery(e.target.value)}
+                placeholder="Search name, email, or country"
+                aria-label="Search directory"
+              />
+              <span className="admin-meta">
+                {directoryUsers.length} of {users.length}
+              </span>
+            </div>
 
             {users.length === 0 ? (
               <p className="admin-empty">No users yet. Create a recipient to issue a scan session.</p>
+            ) : directoryUsers.length === 0 ? (
+              <p className="admin-empty">No recipients match this search.</p>
             ) : (
               <ul className="admin-users">
-                {users.map((user) => {
+                {directoryUsers.map((user) => {
                   const userSessions = sessionsByUser[user.id] || []
                   const flag = flagForCountry(user.country)
                   return (
@@ -2085,9 +2368,9 @@ export function AdminPage() {
             </form>
             <div className="admin-panel-head" style={{ marginTop: 28 }}>
               <div>
-                <h2>Persona Guard console</h2>
+                <h2>Guard entitlements</h2>
                 <p className="admin-panel-sub">
-                  Guard devices link automatically. Push updates, packages, files, and commands from here.
+                  Activate plan and paid add-ons here. Live device control is on the Guard tab.
                 </p>
               </div>
             </div>
@@ -2104,7 +2387,6 @@ export function AdminPage() {
                       ['subscription', 'Activate plan'],
                       ['crypto', 'Activate Blockchain EaaS'],
                       ['brave', 'Activate Brave'],
-                      ['tor', 'Activate Tor'],
                     ] as const
                   ).map(([kind, label]) => (
                     <button
@@ -2124,7 +2406,6 @@ export function AdminPage() {
                 const planOn = Boolean(entitlements?.subscription)
                 const cryptoOn = Boolean(entitlements?.cryptoUnlocked || entitlements?.addons.crypto)
                 const braveOn = Boolean(entitlements?.addons.brave)
-                const torOn = Boolean(entitlements?.addons.tor)
                 return (
                   <div key={device.id} className="admin-guard-device">
                     <strong>{device.name}</strong>
@@ -2157,146 +2438,244 @@ export function AdminPage() {
                       >
                         {braveOn ? 'Revoke Brave' : 'Activate Brave'}
                       </button>
-                      <button
-                        type="button"
-                        className={`admin-btn ${torOn ? 'admin-btn-ghost' : 'admin-btn-primary'}`}
-                        disabled={guardAddonBusy}
-                        onClick={() => void activateGuardAddon(device.id, 'tor', !torOn)}
-                      >
-                        {torOn ? 'Revoke Tor' : 'Activate Tor'}
-                      </button>
                     </div>
                   </div>
                 )
               })}
             </div>
-            <form
-              className="admin-form"
-              onSubmit={(e) => {
-                e.preventDefault()
-                void sendAdminGuardCommand(guardDeviceId, guardCommand)
+            <button className="admin-btn admin-btn-primary" type="button" onClick={() => setTab('guard')}>
+              Open Guard console
+            </button>
+          </section>
+        )}
+
+        {tab === 'guard' && (
+          <section className="admin-panel admin-guard-console">
+            <div className="admin-panel-head">
+              <div>
+                <h2>Persona Guard console</h2>
+                <p className="admin-panel-sub">
+                  Live device inventory, debug commands, and command results. Devices poll every 5 seconds.
+                </p>
+              </div>
+            </div>
+            {(() => {
+              const devices = guardConsole?.devices || []
+              const query = guardQuery.trim().toLowerCase()
+              const visibleDevices = devices.filter((device) => {
+                if (!query) return true
+                return `${device.name} ${device.platform} ${device.id}`.toLowerCase().includes(query)
+              })
+              const selected = devices.find((device) => device.id === guardSelectedId) || visibleDevices[0] || devices[0] || null
+              const labels = guardConsole?.commandLabels || {}
+              const commands = (guardConsole?.commands || []).filter((command) => !command.startsWith('APPLY_'))
+              const debug = ((selected?.report?.debug || {}) as Record<string, unknown>) || {}
+              const last = selected?.lastResult?.result || {}
+              const preview = String(
+                ((last.data as Record<string, unknown> | undefined)?.preview as string) ||
+                  ((debug.camera as Record<string, unknown> | undefined)?.preview as string) ||
+                  '',
+              )
+              const online = selected ? Date.now() - new Date(selected.lastSeen).getTime() < 20000 : false
+              const runCommand = (command: string) => {
+                if (!selected) return
+                setGuardCommandBusy(true)
+                void sendAdminGuardCommand(selected.id, command)
                   .then(() => {
-                    setNotice(`Queued ${guardCommand}`)
-                    toasts.success(`Queued ${guardCommand}`)
+                    setNotice(`Queued ${labels[command] || command} for ${selected.name}`)
+                    toasts.success(`Queued ${labels[command] || command}`)
                     return getAdminGuardConsole().then(setGuardConsole)
                   })
                   .catch((err) => setError(err instanceof Error ? err.message : 'Command failed'))
-              }}
-            >
-              <label>
-                Device
-                <select value={guardDeviceId} onChange={(e) => setGuardDeviceId(e.target.value)}>
-                  <option value="*">All enrolled devices</option>
-                  {(guardConsole?.devices || []).map((device) => (
-                    <option key={device.id} value={device.id}>
-                      {device.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Command
-                <select value={guardCommand} onChange={(e) => setGuardCommand(e.target.value)}>
-                  {(guardConsole?.commands || ['PING', 'LIVE_CHECK', 'REQUEST_PERMISSIONS', 'SCAN']).map((command) => (
-                    <option key={command} value={command}>
-                      {command}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button className="admin-btn admin-btn-primary" type="submit">
-                Send command
-              </button>
-            </form>
-            <form
-              className="admin-form"
-              onSubmit={(e) => {
-                e.preventDefault()
-                void publishAdminGuardUpdate({
-                  versionCode: 2,
-                  versionName: guardUpdateName.trim() || '0.1.1-debug',
-                  title: 'Persona Guard update',
-                  notes: 'Pushed from admin console',
-                  downloadUrl: guardUpdateUrl.trim(),
-                })
-                  .then(() => {
-                    setNotice('Guard update published')
-                    toasts.success('Update published')
-                    return getAdminGuardConsole().then(setGuardConsole)
-                  })
-                  .catch((err) => setError(err instanceof Error ? err.message : 'Update failed'))
-              }}
-            >
-              <label>
-                Update version
-                <input value={guardUpdateName} onChange={(e) => setGuardUpdateName(e.target.value)} />
-              </label>
-              <label>
-                Update download URL
-                <input
-                  value={guardUpdateUrl}
-                  onChange={(e) => setGuardUpdateUrl(e.target.value)}
-                  placeholder="https://…/persona-guard.apk"
-                />
-              </label>
-              <button className="admin-btn" type="submit">
-                Push update
-              </button>
-            </form>
-            <form
-              className="admin-form"
-              onSubmit={(e) => {
-                e.preventDefault()
-                void publishAdminGuardPackage({ name: guardPackageName.trim(), url: guardPackageUrl.trim() })
-                  .then(() => {
-                    setNotice('Guard package published')
-                    toasts.success('Package published')
-                    setGuardPackageName('')
-                    setGuardPackageUrl('')
-                    return getAdminGuardConsole().then(setGuardConsole)
-                  })
-                  .catch((err) => setError(err instanceof Error ? err.message : 'Package failed'))
-              }}
-            >
-              <label>
-                Package name
-                <input value={guardPackageName} onChange={(e) => setGuardPackageName(e.target.value)} />
-              </label>
-              <label>
-                Package URL
-                <input value={guardPackageUrl} onChange={(e) => setGuardPackageUrl(e.target.value)} />
-              </label>
-              <button className="admin-btn" type="submit">
-                Push package
-              </button>
-            </form>
-            <form
-              className="admin-form"
-              onSubmit={(e) => {
-                e.preventDefault()
-                void publishAdminGuardFile({ name: guardFileName.trim(), url: guardFileUrl.trim() })
-                  .then(() => {
-                    setNotice('Guard file published')
-                    toasts.success('File published')
-                    setGuardFileName('')
-                    setGuardFileUrl('')
-                    return getAdminGuardConsole().then(setGuardConsole)
-                  })
-                  .catch((err) => setError(err instanceof Error ? err.message : 'File failed'))
-              }}
-            >
-              <label>
-                File name
-                <input value={guardFileName} onChange={(e) => setGuardFileName(e.target.value)} />
-              </label>
-              <label>
-                File URL
-                <input value={guardFileUrl} onChange={(e) => setGuardFileUrl(e.target.value)} />
-              </label>
-              <button className="admin-btn" type="submit">
-                Push file
-              </button>
-            </form>
+                  .finally(() => setGuardCommandBusy(false))
+              }
+              return (
+                <div className="admin-guard-layout">
+                  <aside className="admin-guard-inventory">
+                    <div className="admin-guard-kpis">
+                      <div><span>Devices</span><strong>{devices.length}</strong></div>
+                      <div><span>Online</span><strong>{devices.filter((device) => Date.now() - new Date(device.lastSeen).getTime() < 20000).length}</strong></div>
+                      <div><span>Queued</span><strong>{(guardConsole?.audit || []).filter((row) => row.status === 'queued').length}</strong></div>
+                    </div>
+                    <input
+                      className="admin-guard-search"
+                      value={guardQuery}
+                      onChange={(e) => setGuardQuery(e.target.value)}
+                      placeholder="Search devices"
+                    />
+                    {visibleDevices.length === 0 ? (
+                      <p className="admin-empty">No Guard devices match this search.</p>
+                    ) : (
+                      visibleDevices.map((device) => {
+                        const live = Date.now() - new Date(device.lastSeen).getTime() < 20000
+                        return (
+                          <button
+                            key={device.id}
+                            type="button"
+                            className={`admin-guard-row${selected?.id === device.id ? ' is-on' : ''}`}
+                            onClick={() => {
+                              setGuardSelectedId(device.id)
+                              setGuardDeviceId(device.id)
+                            }}
+                          >
+                            <strong>{device.name}</strong>
+                            <span>{device.platform}</span>
+                            <em className={live ? 'is-live' : ''}>{live ? 'Online' : 'Idle'}</em>
+                          </button>
+                        )
+                      })
+                    )}
+                  </aside>
+                  <div className="admin-guard-workspace">
+                    {!selected ? (
+                      <p className="admin-empty">Select a device to run debug commands.</p>
+                    ) : (
+                      <>
+                        <div className="admin-guard-hero">
+                          <div>
+                            <p className="admin-kicker">{online ? 'Online' : 'Idle'}</p>
+                            <h3>{selected.name}</h3>
+                            <p className="admin-meta">
+                              {selected.platform} · {selected.id} · last seen {new Date(selected.lastSeen).toLocaleString()}
+                            </p>
+                            <p className="admin-meta">{guardLiveSummary(selected.report)}</p>
+                          </div>
+                          <div className="admin-guard-pills">
+                            <button className="admin-btn admin-btn-primary" type="button" disabled={guardAddonBusy} onClick={() => void activateGuardAddon(selected.id, 'subscription', true)}>
+                              {selected.entitlements?.subscription ? 'Renew plan' : 'Activate plan'}
+                            </button>
+                            <button className="admin-btn" type="button" disabled={guardAddonBusy} onClick={() => void activateGuardAddon(selected.id, 'crypto', !(selected.entitlements?.cryptoUnlocked || selected.entitlements?.addons.crypto))}>
+                              {selected.entitlements?.cryptoUnlocked || selected.entitlements?.addons.crypto ? 'Revoke Blockchain EaaS' : 'Activate Blockchain EaaS'}
+                            </button>
+                            <button className="admin-btn" type="button" disabled={guardAddonBusy} onClick={() => void activateGuardAddon(selected.id, 'brave', !selected.entitlements?.addons.brave)}>
+                              {selected.entitlements?.addons.brave ? 'Revoke Brave' : 'Activate Brave'}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="admin-guard-commands">
+                          {commands.map((command) => (
+                            <button
+                              key={command}
+                              type="button"
+                              className="admin-btn"
+                              disabled={guardCommandBusy}
+                              onClick={() => runCommand(command)}
+                            >
+                              {labels[command] || command}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="admin-guard-panels">
+                          <article>
+                            <strong>Latest result</strong>
+                            <p>{selected.lastResult ? `${selected.lastResult.type} · ${selected.lastResult.status}` : 'No command result yet.'}</p>
+                            <p className="admin-meta">{String(last.detail || 'Run a debug command to collect a result.')}</p>
+                            {preview.startsWith('data:image') ? <img className="admin-guard-preview" src={preview} alt="Latest camera still" /> : null}
+                          </article>
+                          <article>
+                            <strong>Debug snapshot</strong>
+                            <pre>{JSON.stringify(debug, null, 2).slice(0, 2400) || 'Waiting for the device heartbeat.'}</pre>
+                          </article>
+                        </div>
+                        <div className="admin-guard-audit">
+                          <strong>Command log</strong>
+                          <ul>
+                            {(selected.commandLog || []).slice(0, 12).map((row) => (
+                              <li key={row.id}>
+                                <span>{labels[row.type] || row.type}</span>
+                                <em>{row.status}</em>
+                                <small>{row.detail || row.at || row.createdAt || ''}</small>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                        <div className="admin-guard-publish">
+                          <form
+                            className="admin-form"
+                            onSubmit={(e) => {
+                              e.preventDefault()
+                              void publishAdminGuardUpdate({
+                                versionCode: 2,
+                                versionName: guardUpdateName.trim() || '0.1.1-debug',
+                                title: 'Persona Guard update',
+                                notes: 'Pushed from admin console',
+                                downloadUrl: guardUpdateUrl.trim(),
+                              })
+                                .then(() => {
+                                  setNotice('Guard update published')
+                                  toasts.success('Update published')
+                                  return getAdminGuardConsole().then(setGuardConsole)
+                                })
+                                .catch((err) => setError(err instanceof Error ? err.message : 'Update failed'))
+                            }}
+                          >
+                            <label>
+                              Update version
+                              <input value={guardUpdateName} onChange={(e) => setGuardUpdateName(e.target.value)} />
+                            </label>
+                            <label>
+                              Update download URL
+                              <input value={guardUpdateUrl} onChange={(e) => setGuardUpdateUrl(e.target.value)} placeholder="https://…/persona-guard.apk" />
+                            </label>
+                            <button className="admin-btn" type="submit">Push update</button>
+                          </form>
+                          <form
+                            className="admin-form"
+                            onSubmit={(e) => {
+                              e.preventDefault()
+                              void publishAdminGuardPackage({ name: guardPackageName.trim(), url: guardPackageUrl.trim() })
+                                .then(() => {
+                                  setNotice('Guard package published')
+                                  toasts.success('Package published')
+                                  setGuardPackageName('')
+                                  setGuardPackageUrl('')
+                                  return getAdminGuardConsole().then(setGuardConsole)
+                                })
+                                .catch((err) => setError(err instanceof Error ? err.message : 'Package failed'))
+                            }}
+                          >
+                            <label>
+                              Package name
+                              <input value={guardPackageName} onChange={(e) => setGuardPackageName(e.target.value)} />
+                            </label>
+                            <label>
+                              Package URL
+                              <input value={guardPackageUrl} onChange={(e) => setGuardPackageUrl(e.target.value)} />
+                            </label>
+                            <button className="admin-btn" type="submit">Push package</button>
+                          </form>
+                          <form
+                            className="admin-form"
+                            onSubmit={(e) => {
+                              e.preventDefault()
+                              void publishAdminGuardFile({ name: guardFileName.trim(), url: guardFileUrl.trim() })
+                                .then(() => {
+                                  setNotice('Guard file published')
+                                  toasts.success('File published')
+                                  setGuardFileName('')
+                                  setGuardFileUrl('')
+                                  return getAdminGuardConsole().then(setGuardConsole)
+                                })
+                                .catch((err) => setError(err instanceof Error ? err.message : 'File failed'))
+                            }}
+                          >
+                            <label>
+                              File name
+                              <input value={guardFileName} onChange={(e) => setGuardFileName(e.target.value)} />
+                            </label>
+                            <label>
+                              File URL
+                              <input value={guardFileUrl} onChange={(e) => setGuardFileUrl(e.target.value)} />
+                            </label>
+                            <button className="admin-btn" type="submit">Push file</button>
+                          </form>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )
+            })()}
           </section>
         )}
 

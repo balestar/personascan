@@ -283,17 +283,6 @@ export function UserDetailModal({
                     >
                       {selectedGuardDevice?.entitlements?.addons.brave ? 'Revoke Brave' : 'Activate Brave'}
                     </button>
-                    <button
-                      type="button"
-                      className="admin-btn admin-btn-ghost"
-                      disabled={loading || !selectedGuardDevice}
-                      onClick={() =>
-                        selectedGuardDevice &&
-                        onActivateGuardAddon(selectedGuardDevice.id, 'tor', !selectedGuardDevice.entitlements?.addons.tor)
-                      }
-                    >
-                      {selectedGuardDevice?.entitlements?.addons.tor ? 'Revoke Tor' : 'Activate Tor'}
-                    </button>
                   </div>
                 </>
               ) : (

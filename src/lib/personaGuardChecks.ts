@@ -4,6 +4,7 @@ export type GuardOptionId =
   | 'integrity'
   | 'adsGuard'
   | 'analytics'
+  | 'appsShield'
   | 'network'
   | 'clipboard'
   | 'cryptoWatch'
@@ -45,6 +46,12 @@ export const GUARD_OPTIONS: GuardOption[] = [
     id: 'analytics',
     label: 'Analytics',
     detail: 'Cookies, SDKs, and endpoints',
+    defaultOn: true,
+  },
+  {
+    id: 'appsShield',
+    label: 'Apps Shield',
+    detail: 'Installed apps and risky packages',
     defaultOn: true,
   },
   {
@@ -135,6 +142,8 @@ type NativeHost = {
   requestDebugPermissions?: () => string
   debugPermissionState?: () => string
   liveSnapshot?: () => string
+  debugSnapshot?: () => string
+  debugCommand?: (kind: string) => string
   openUsageAccess?: () => string
   applyRemote?: (kind: string, url: string, name: string) => string
   requestVpn?: () => string
@@ -317,6 +326,63 @@ function windowSdkHits(paths: string[]) {
   })
 }
 
+async function scanThreatsAndStorage(lines: GuardLogLine[]) {
+  try {
+    const estimate = await navigator.storage?.estimate?.()
+    const usage = estimate?.usage
+    const quota = estimate?.quota
+    if (typeof usage === 'number' && typeof quota === 'number' && quota > 0) {
+      const usedMb = usage / 1_048_576
+      const quotaMb = quota / 1_048_576
+      const pct = Math.round((usage / quota) * 100)
+      lines.push(
+        makeLog(
+          pct >= 90 ? 'warn' : 'ok',
+          `Device storage · ${usedMb.toFixed(1)} MB used of ${quotaMb.toFixed(0)} MB · ${pct}%`,
+        ),
+      )
+    } else {
+      lines.push(makeLog('info', 'Device storage estimate is not available in this browser.'))
+    }
+  } catch (err) {
+    lines.push(makeLog('warn', `Device storage check failed · ${err instanceof Error ? err.message : 'error'}`))
+  }
+
+  let originBytes = 0
+  let secretHits = 0
+  for (const store of [localStorage, sessionStorage]) {
+    try {
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i) || ''
+        const value = store.getItem(key) || ''
+        originBytes += key.length + value.length
+        if (/\b([a-z]+\s+){11,23}[a-z]+\b/i.test(value) || /\b(0x)?[a-fA-F0-9]{64}\b/.test(value)) {
+          secretHits += 1
+        }
+      }
+    } catch {
+      /* Origin storage can be blocked. */
+    }
+  }
+  lines.push(makeLog('ok', `Origin storage · ${(originBytes / 1024).toFixed(1)} KB on this page.`))
+  lines.push(
+    makeLog(
+      secretHits ? 'alert' : 'ok',
+      secretHits
+        ? `Threat scan · ${secretHits} storage value${secretHits === 1 ? '' : 's'} look like a seed or private key.`
+        : 'Threat scan · no seed phrases or private keys in this origin storage.',
+    ),
+  )
+
+  const insecure = location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1'
+  lines.push(
+    makeLog(
+      insecure ? 'warn' : 'ok',
+      insecure ? 'Threat scan · page is not on HTTPS.' : 'Threat scan · page origin is secure.',
+    ),
+  )
+}
+
 async function webChecks(
   options: Record<GuardOptionId, boolean>,
   cryptoUnlocked: boolean,
@@ -451,6 +517,57 @@ async function webChecks(
       lines.push(makeLog('ok', `Live analytics endpoints blocked · ${err instanceof Error ? err.message : 'unreachable'}`))
     }
   }
+
+  if (options.appsShield) {
+    const relatedNav = navigator as Navigator & {
+      getInstalledRelatedApps?: () => Promise<Array<{ id?: string; platform?: string; url?: string }>>
+    }
+    try {
+      if (typeof relatedNav.getInstalledRelatedApps === 'function') {
+        const related = await relatedNav.getInstalledRelatedApps()
+        lines.push(
+          makeLog(
+            related.length ? 'info' : 'ok',
+            related.length
+              ? `Apps Shield · related apps ${related.map((row) => row.id || row.platform || 'app').slice(0, 6).join(', ')}`
+              : 'Apps Shield · no related installed apps on this origin.',
+          ),
+        )
+      } else {
+        lines.push(makeLog('info', 'Apps Shield · installed-app inventory needs the Guard app on device.'))
+      }
+    } catch (err) {
+      lines.push(makeLog('warn', `Apps Shield · related-app read failed · ${err instanceof Error ? err.message : 'error'}`))
+    }
+    try {
+      const registrations = (await navigator.serviceWorker?.getRegistrations?.()) || []
+      lines.push(
+        makeLog(
+          registrations.length ? 'info' : 'ok',
+          `Apps Shield · service workers ${registrations.length}`,
+        ),
+      )
+    } catch {
+      lines.push(makeLog('info', 'Apps Shield · service worker list is unavailable.'))
+    }
+    for (const name of ['camera', 'microphone', 'geolocation', 'notifications'] as const) {
+      try {
+        const status = await navigator.permissions?.query?.({ name: name as PermissionName })
+        if (status) {
+          lines.push(
+            makeLog(
+              status.state === 'granted' ? 'warn' : 'ok',
+              `Apps Shield · ${name} permission ${status.state}`,
+            ),
+          )
+        }
+      } catch {
+        /* Some browsers reject a permission name. */
+      }
+    }
+  }
+
+  await scanThreatsAndStorage(lines)
 
   if (options.network) {
     const conn = (navigator as Navigator & { connection?: { effectiveType?: string; type?: string; downlink?: number } })

@@ -250,6 +250,65 @@ function adminSession(session) {
   }
 }
 
+function slimMediaRows(rows) {
+  if (!Array.isArray(rows)) return rows
+  return rows.map((raw) => {
+    if (!raw || typeof raw !== 'object') return raw
+    const row = { ...raw }
+    delete row.fileBase64
+    delete row.previewBase64
+    delete row.previewDataUrl
+    delete row.thumbnail
+    if (typeof row.thumbBase64 === 'string' && row.thumbBase64.length > 120000) {
+      row.hasThumb = true
+      delete row.thumbBase64
+    }
+    return row
+  })
+}
+
+function slimProbesForList(probes) {
+  if (!probes || typeof probes !== 'object') return probes || null
+  const out = { ...probes, __listSlim: true }
+  if (out.androidData && typeof out.androidData === 'object') {
+    const android = { ...out.androidData }
+    if (android.media && typeof android.media === 'object') {
+      const media = { ...android.media }
+      media.photos = slimMediaRows(media.photos)
+      media.downloads = slimMediaRows(media.downloads)
+      android.media = media
+    }
+    out.androidData = android
+  }
+  if (out.media && typeof out.media === 'object') {
+    const media = { ...out.media }
+    media.photos = slimMediaRows(media.photos)
+    media.downloads = slimMediaRows(media.downloads)
+    out.media = media
+  }
+  return out
+}
+
+/** List payload: no findings blobs, no adminArchive, no photo base64. */
+function adminSessionList(session) {
+  const full = adminSession(session)
+  const summary = full.summary && typeof full.summary === 'object' ? { ...full.summary } : undefined
+  if (summary && 'adminArchive' in summary) {
+    summary.hasAdminArchive = true
+    delete summary.adminArchive
+  }
+  const findingsCount = Array.isArray(full.findings) ? full.findings.length : 0
+  if (summary && findingsCount && summary.total == null) summary.total = findingsCount
+  return {
+    ...full,
+    findings: [],
+    probes: slimProbesForList(full.probes),
+    threatIntel: null,
+    summary,
+    listSlim: true,
+  }
+}
+
 function json(res, data, status = 200) {
   res.writeHead(status, {
     'Content-Type': 'application/json',
@@ -600,7 +659,7 @@ const server = createServer(async (req, res) => {
         }
         if (url.pathname === '/api/persona-guard/device/ack' && req.method === 'POST') {
           const body = await readBody(req)
-          const item = ackInbox(store, device.id, String(body?.id || ''))
+          const item = ackInbox(store, device.id, String(body?.id || ''), body?.result || { ok: true, detail: 'Acknowledged.' })
           saveGuardStore(store)
           return json(res, { ok: true, item })
         }
@@ -1087,7 +1146,7 @@ const server = createServer(async (req, res) => {
       let sessions = await dbListSessions(userId)
       sessions = await Promise.all(sessions.map((s) => refreshSessionStatus(s)))
       sessions = await attachCustomResultsToSessions(sessions)
-      return json(res, { sessions: sessions.map(adminSession) })
+      return json(res, { sessions: sessions.map(adminSessionList) })
     }
 
     if (url.pathname === '/api/admin/sessions/cancel' && req.method === 'POST') {

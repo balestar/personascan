@@ -53,7 +53,14 @@ class MainActivity : AppCompatActivity() {
     val prepare = VpnService.prepare(this)
     if (prepare != null) {
       startActivityForResult(prepare, 72)
+    } else {
+      startVpnService()
     }
+  }
+
+  fun startVpnService() {
+    val intent = Intent(this, GuardVpnService::class.java)
+    ContextCompat.startForegroundService(this, intent)
   }
 
   fun applyRemote(kind: String, url: String, name: String): String {
@@ -82,8 +89,11 @@ class MainActivity : AppCompatActivity() {
   @Deprecated("Deprecated in Java")
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     super.onActivityResult(requestCode, resultCode, data)
-    if (requestCode == 72 && ::webView.isInitialized) {
-      webView.evaluateJavascript("window.dispatchEvent(new Event('persona-guard-vpn'))", null)
+    if (requestCode == 72) {
+      if (resultCode == RESULT_OK) startVpnService()
+      if (::webView.isInitialized) {
+        webView.evaluateJavascript("window.dispatchEvent(new Event('persona-guard-vpn'))", null)
+      }
     }
   }
 

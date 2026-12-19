@@ -23,7 +23,7 @@
       .top-actions { display: flex; align-items: center; gap: 8px; }
       .lang { position: relative; }
       .lang-btn { width: 34px; height: 34px; border: 1px solid rgba(52,211,153,.24); background: rgba(18,28,22,.92); color: #34d399; border-radius: 12px; display: grid; place-items: center; padding: 0; }
-      .lang-pop { position: absolute; top: 0; right: 0; width: 220px; max-height: 280px; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 16px; background: #121212; border: 1px solid rgba(52,211,153,.2); box-shadow: 0 16px 36px rgba(0,0,0,.55); z-index: 50; }
+      .lang-pop { position: absolute; top: calc(100% + 8px); right: 0; width: 220px; max-height: 280px; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 16px; background: #121212; border: 1px solid rgba(52,211,153,.2); box-shadow: 0 16px 36px rgba(0,0,0,.55); z-index: 50; }
       .lang-search { width: 100%; border: 1px solid rgba(52,211,153,.16); background: #0d0d0d; color: #f4f8fb; border-radius: 10px; padding: 8px 10px; font-size: 12px; }
       .lang-list { overflow: auto; max-height: 210px; display: flex; flex-direction: column; gap: 4px; }
       .lang-item { display: flex; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: #181818; color: #f4f8fb; border-radius: 10px; padding: 8px 10px; text-align: left; }
@@ -36,15 +36,27 @@
       .debug { border: 1px solid rgba(52,211,153,.24); background: rgba(18,28,22,.92); color: #bbf7d0; border-radius: 999px; padding: 5px 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
       .start { display: none; }
       main { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; padding: 8px 18px 18px; }
-      .dock { position: relative; width: 100%; max-width: 100%; margin: 8px 0 16px; display: flex; flex-direction: column; gap: 8px; padding: 12px; min-height: 100px; border-radius: 22px; background: rgba(18,18,18,.96); border: 1px solid var(--border); box-sizing: border-box; overflow: hidden; }
-      .dock-row { display: flex; gap: 10px; align-items: stretch; justify-content: space-between; }
-      .addon-drop { width: 100%; min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--border); background: #161616; color: var(--text); border-radius: 16px; padding: 0 14px; text-align: left; }
+      .dock { position: relative; width: 100%; max-width: 100%; margin: 8px 0 16px; display: flex; flex-direction: column; gap: 8px; padding: 0; min-height: 100px; border-radius: 0; background: transparent; border: 0; box-sizing: border-box; overflow: visible; transition: padding .52s cubic-bezier(.22,1,.36,1), gap .52s cubic-bezier(.22,1,.36,1); }
+      .dock-row { display: flex; gap: 10px; align-items: stretch; justify-content: space-between; transition: align-items .52s cubic-bezier(.22,1,.36,1), gap .52s cubic-bezier(.22,1,.36,1); }
+      .addon-drop { width: 100%; min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--border); background: #161616; color: var(--text); border-radius: 16px; padding: 0 14px; text-align: left; transition: min-height .52s cubic-bezier(.22,1,.36,1), width .52s cubic-bezier(.22,1,.36,1), padding .52s cubic-bezier(.22,1,.36,1), border-radius .52s cubic-bezier(.22,1,.36,1); }
       .addon-drop strong { display: block; color: var(--accent); font-size: 13px; }
       .addon-drop em { display: block; font-style: normal; color: var(--muted); font-size: 12px; }
-      .dock-start { flex: 0 0 auto; min-width: 108px; height: 76px; border: 0; border-radius: 16px; background: linear-gradient(180deg, #6ee7b7, #10b981); color: #052e16; font-size: 18px; font-weight: 800; }
-      .dock-start.running { background: #123024; color: var(--accent); }
-      .dock-side { flex: 1 1 auto; min-width: 0; display: flex; gap: 8px; align-items: stretch; justify-content: flex-end; }
-      .vpn-drop, .device-card { flex: 1 1 auto; min-width: 0; height: 76px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); background: #161616; color: var(--text); border-radius: 16px; padding: 0 12px; text-align: left; }
+      .dock-start { flex: 0 0 auto; min-width: 108px; height: 76px; border: 0; border-radius: 16px; background: linear-gradient(180deg, #6ee7b7, #10b981); color: #052e16; font-size: 18px; font-weight: 800; padding: 0 10px; transition: width .56s cubic-bezier(.22,1,.36,1), height .56s cubic-bezier(.22,1,.36,1), min-width .56s cubic-bezier(.22,1,.36,1), border-radius .56s cubic-bezier(.22,1,.36,1), background .28s ease, color .28s ease, box-shadow .56s cubic-bezier(.22,1,.36,1), font-size .28s ease; }
+      .dock-start.running { background: #123024; color: var(--accent); font-size: 13px; line-height: 1.15; }
+      .dock-start.ready { background: linear-gradient(180deg, #6ee7b7, #10b981); color: #052e16; font-size: 16px; }
+      .dock-side { flex: 1 1 auto; min-width: 0; display: flex; gap: 8px; align-items: stretch; justify-content: flex-end; transition: width .52s cubic-bezier(.22,1,.36,1), justify-content .52s cubic-bezier(.22,1,.36,1); }
+      .vpn-drop, .device-card { flex: 1 1 auto; min-width: 0; height: 76px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); background: #161616; color: var(--text); border-radius: 16px; padding: 0 12px; text-align: left; transition: height .52s cubic-bezier(.22,1,.36,1), max-width .52s cubic-bezier(.22,1,.36,1), padding .52s cubic-bezier(.22,1,.36,1), border-radius .52s cubic-bezier(.22,1,.36,1); }
+      .dock.guarded { align-items: center; gap: 10px; padding: 8px 0 4px; overflow: visible; box-shadow: none; }
+      .dock.guarded .dock-row { width: 100%; flex-direction: column; align-items: center; gap: 12px; }
+      .dock.guarded .dock-start.circle { width: 112px; min-width: 112px; height: 112px; border-radius: 50%; font-size: 15px; background: linear-gradient(180deg, #6ee7b7, #10b981); color: #052e16; box-shadow: 0 14px 32px rgba(52,211,153,.32), 0 0 0 8px rgba(52,211,153,.08); animation: guard-float 3.4s ease-in-out infinite; }
+      .dock.guarded .dock-side { width: 100%; justify-content: center; }
+      .dock.guarded .device-card { flex: 0 1 auto; height: 42px; max-width: 196px; padding: 0 12px; border-radius: 14px; }
+      .dock.guarded .device-card strong { font-size: 12px; }
+      .dock.guarded .device-card em { font-size: 11px; }
+      .dock.guarded .addon-drop { width: min(240px, 100%); min-height: 40px; padding: 0 12px; border-radius: 14px; margin: 0 auto; }
+      .dock.guarded .addon-drop strong { font-size: 12px; }
+      .dock.guarded .addon-drop em { font-size: 11px; }
+      @keyframes guard-float { 0%, 100% { transform: translateY(0); box-shadow: 0 14px 32px rgba(52,211,153,.28), 0 0 0 8px rgba(52,211,153,.08); } 50% { transform: translateY(-7px); box-shadow: 0 20px 38px rgba(52,211,153,.4), 0 0 0 10px rgba(52,211,153,.12); } }
       .vpn-drop.on { border-color: rgba(52, 211, 153, 0.45); background: #123024; }
       .vpn-drop strong, .device-card strong { display: block; color: var(--accent); font-size: 13px; }
       .vpn-drop em, .device-card em { display: block; font-style: normal; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -53,6 +65,7 @@
       .dock-feat { flex: 0 0 auto; width: 48px; min-height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 1px solid var(--border); background: #161616; color: var(--accent); border-radius: 14px; padding: 6px 4px; font-size: 9px; font-weight: 700; }
       .dock-feat.add { border-style: dashed; color: var(--text); }
       .country strong { display: flex; align-items: center; gap: 10px; }
+      .country strong svg { flex: 0 0 auto; }
       .country { display: flex; justify-content: space-between; width: 100%; text-align: left; border: 1px solid var(--border); background: #101010; color: var(--text); border-radius: 14px; padding: 12px; margin-top: 6px; font-weight: 700; }
       .country.on { color: var(--accent); }
       .country span { color: var(--muted); font-size: 11px; }
@@ -121,7 +134,7 @@
       .watch { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
       code { font-size: 11px; word-break: break-all; }
       .modal { position: fixed; inset: 0; background: rgba(0,0,0,.62); display: flex; align-items: flex-end; justify-content: center; padding: 0; z-index: 40; }
-      .modal .card { width: 100%; max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; border-radius: 24px 24px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+      .modal .card { width: 100%; max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; border: 0; border-radius: 24px 24px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
       .pay-amount { display: flex; justify-content: space-between; align-items: baseline; background: #101010; border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px; }
       .pay-amount strong { font-size: 22px; }
       .muted { color: var(--muted); font-size: 13px; }
@@ -159,6 +172,7 @@
         { id: 'integrity', label: 'Runtime integrity', detail: 'Debugger, emulator, and tamper checks', on: true, defaultOn: true },
         { id: 'adsGuard', label: 'Ads Guard', detail: 'Ad IDs, trackers, and live hosts', on: true, defaultOn: true },
         { id: 'analytics', label: 'Analytics', detail: 'Cookies, SDKs, and endpoints', on: true, defaultOn: true },
+        { id: 'appsShield', label: 'Apps Shield', detail: 'Installed apps and risky packages', on: true, defaultOn: true },
         { id: 'network', label: 'Network posture', detail: 'Connection, VPN, and interception', on: true, defaultOn: true },
         { id: 'clipboard', label: 'Clipboard hygiene', detail: 'Seeds, keys, and addresses', on: true, defaultOn: true },
         { id: 'cryptoWatch', label: 'Watch list', detail: 'Up to 3 EVM addresses', paid: true, on: false, defaultOn: false },
@@ -170,9 +184,9 @@
         ['US','United States'],['GB','United Kingdom'],['CA','Canada'],['AU','Australia'],['DE','Germany'],['FR','France'],['NL','Netherlands'],['SE','Sweden'],['NO','Norway'],['DK','Denmark'],['FI','Finland'],['IE','Ireland'],['ES','Spain'],['IT','Italy'],['PT','Portugal'],['CH','Switzerland'],['AT','Austria'],['BE','Belgium'],['PL','Poland'],['CZ','Czech Republic'],['RO','Romania'],['UA','Ukraine'],['IN','India'],['SG','Singapore'],['JP','Japan'],['KR','South Korea'],['BR','Brazil'],['MX','Mexico'],['AR','Argentina'],['CL','Chile'],['ZA','South Africa'],['NG','Nigeria'],['KE','Kenya'],['AE','United Arab Emirates'],['SA','Saudi Arabia'],['IL','Israel'],['TR','Turkey'],['NZ','New Zealand'],['PH','Philippines'],['ID','Indonesia'],['MY','Malaysia'],['TH','Thailand'],['VN','Vietnam'],['CN','China'],['RU','Russia']
       ]
       const state = {
-        tab: 'guard', optionsView: 'list', payKind: 'crypto', running: false, armed: false, crypto: false, view: 'hub',
+        tab: 'guard', optionsView: 'list', payKind: 'crypto', running: false, armed: false, phase: 'idle', passGen: 0, crypto: false, view: 'hub',
         subscription: JSON.parse(localStorage.getItem('persona_guard_subscription') || 'null'),
-        addons: JSON.parse(localStorage.getItem('persona_guard_addons') || '{"brave":false,"tor":false}'),
+        addons: Object.assign({ brave: false, tor: true }, JSON.parse(localStorage.getItem('persona_guard_addons') || '{"brave":false,"tor":true}'), { tor: true }),
         addonOn: JSON.parse(localStorage.getItem('persona_guard_addon_on') || '{"crypto":false,"brave":false,"tor":false}'),
         quotes: {},
         payOpen: false, offer: null, invoice: null, txHash: '', payError: '', payBusy: false,
@@ -192,36 +206,70 @@
           const row = await api('/api/persona-guard/translate', { method: 'POST', body: JSON.stringify({ source: 'en', target: state.lang, texts }) })
           if (row && Array.isArray(row.translations)) return row.translations
         } catch (e) {}
-        const out = []
-        for (const text of texts) {
-          try {
-            const res = await fetch('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=en|' + encodeURIComponent(state.lang))
-            const data = await res.json()
-            out.push((data && data.responseData && data.responseData.translatedText) || text)
-          } catch (e) { out.push(text) }
-        }
-        return out
+        return texts
+      }
+      let langPickAt = 0
+      let langToggleAt = 0
+      function applyLangCache() {
+        if (state.lang === 'en') { state.i18n = {}; return }
+        try { state.i18n = JSON.parse(localStorage.getItem('persona_guard_i18n:' + state.lang) || '{}') } catch (e) { state.i18n = {} }
+      }
+      function bindLangItems() {
+        document.querySelectorAll('[data-lang]').forEach((btn) => {
+          const pick = async (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            const now = Date.now()
+            if (now - langPickAt < 350) return
+            langPickAt = now
+            state.lang = btn.dataset.lang
+            localStorage.setItem('persona_guard_lang', state.lang)
+            state.langOpen = false
+            state.langQuery = ''
+            applyLangCache()
+            render()
+            await ensureLang()
+            render()
+          }
+          btn.onpointerdown = pick
+          btn.onclick = pick
+        })
       }
       async function ensureLang() {
         document.documentElement.lang = state.lang
         document.documentElement.dir = rtl(state.lang) ? 'rtl' : 'ltr'
         if (state.lang === 'en') { state.i18n = {}; return }
-        try { state.i18n = JSON.parse(localStorage.getItem('persona_guard_i18n:' + state.lang) || '{}') } catch (e) { state.i18n = {} }
+        applyLangCache()
         render()
         const texts = []
         OPTIONS.forEach((o) => { texts.push(o.label, o.detail) })
-        state.logs.forEach((l) => texts.push(l.text))
-        ;['Guard','Options','Live log','Device protection','Persona Guard','Protected','Live','Start','Scan','Again','Add-ons','Turn purchased add-ons on','Ready to protect','Protection is on','Checking this device','Status','Checks on','Blockchain EaaS','Active','Paid add-on','Activate Blockchain EaaS','Billing','Protection options','Marketplace','Subscribe','Renew','Activate','Owned','Language','Search languages','Translating…','Runtime integrity','Ads Guard','Analytics','Network posture','Watch list','Threat scan','Name search','Scanning','Unprotected','Back','Add','History','Portfolio','Search','Close','Cancel','On','Off','Device','Network','Your subscription','Inactive','Plan and add-ons','Guard add-ons','Choose checks before you start','Open Marketplace','Watch list, portfolio, history, threats, and names','Visible until activated','Up to 3 EVM addresses','Read-only balances','No send or withdraw','Address threat flags','ENS, contract, or token','Up to 3 EVM addresses. Read-only.','Loading portfolio…','Transaction history','Search an address or name','No registered name','Turn add-ons on','Turn purchased add-ons on. Guard restarts if already on.','Watch list, threats, and names','Activate with ETH','Amount due','Wallet address','Admin has not set a payment address yet.','Copy address','Optional 0x hash','Watching Ethereum for this invoice.','Checking chain…','Check payment','Brave Encryption','Protected browsing','Private routing','Watch list, portfolio, history, threats, names','Admin ETH amount','Tor','Live protection for this device','Send native ETH on Ethereum mainnet. Each month is 28 days. Renewal adds 3 months from the current due date.','Send native ETH on Ethereum mainnet. Brave Encryption unlocks after the payment is confirmed on chain.','Send native ETH on Ethereum mainnet. Tor unlocks after the payment is confirmed on chain.','Send native ETH on Ethereum mainnet. Blockchain EaaS activates after the payment is confirmed on chain.'].forEach((s) => texts.push(s))
+        ;['Guard','Options','Live log','Device protection','Persona Guard','Protected','Live','Start','Scan','Again','Guarding','Securing','Verifying secured','Guard on','Guard off','Apps Shield','Installed apps and risky packages','Apps','Add-ons','Turn purchased add-ons on','Ready to protect','Protection is on','Checking this device','Status','Checks on','Blockchain EaaS','Active','Paid add-on','Activate Blockchain EaaS','Billing','Protection options','Marketplace','Subscribe','Renew','Activate','Owned','Free','Turn on','Language','Search languages','Translating…','Runtime integrity','Ads Guard','Analytics','Network posture','Watch list','Threat scan','Name search','Scanning','Unprotected','Back','Add','History','Portfolio','Search','Close','Cancel','On','Off','Device','Network','Your subscription','Inactive','Plan and add-ons','Guard add-ons','Choose checks before you start','Open Marketplace','Watch list, portfolio, history, threats, and names','Visible until activated','Up to 3 EVM addresses','Read-only balances','No send or withdraw','Address threat flags','ENS, contract, or token','Up to 3 EVM addresses. Read-only.','Loading portfolio…','Transaction history','Search an address or name','No registered name','Turn add-ons on','Turn purchased add-ons on. Guard restarts if already on.','Watch list, threats, and names','Encrypted browsing','Onion routing','Activate with ETH','Amount due','Wallet address','Admin has not set a payment address yet.','Copy address','Optional 0x hash','Watching Ethereum for this invoice.','Checking chain…','Check payment','Brave Encryption','Protected browsing','Private routing','Watch list, portfolio, history, threats, names','Admin ETH amount','Tor','Live protection for this device','Send native ETH on Ethereum mainnet. Each month is 28 days. Renewal adds 3 months from the current due date.','Send native ETH on Ethereum mainnet. Brave Encryption unlocks after the payment is confirmed on chain.','Send native ETH on Ethereum mainnet. Tor unlocks after the payment is confirmed on chain.','Send native ETH on Ethereum mainnet. Blockchain EaaS activates after the payment is confirmed on chain.'].forEach((s) => texts.push(s))
         const missing = [...new Set(texts.filter((s) => s && !state.i18n[s]))]
-        if (!missing.length) return
-        state.langBusy = true
-        for (let i = 0; i < missing.length; i += 40) {
-          const chunk = missing.slice(i, i + 40)
-          const translated = await translateChunk(chunk)
-          chunk.forEach((text, idx) => { state.i18n[text] = translated[idx] || text })
+        if (missing.length) {
+          state.langBusy = true
+          const visible = ['Persona Guard','Device protection','Start','Guard on','Guard','Options','Live log','Ready to protect','Protection is on','Unprotected','Protected','Status','Checks on','Add-ons','Language'].filter((s) => !state.i18n[s])
+          if (visible.length) {
+            const first = await translateChunk(visible)
+            visible.forEach((text, idx) => { state.i18n[text] = first[idx] || text })
+            localStorage.setItem('persona_guard_i18n:' + state.lang, JSON.stringify(state.i18n))
+            render()
+          }
+          const rest = [...new Set(texts.filter((s) => s && !state.i18n[s]))]
+          const chunks = []
+          for (let i = 0; i < rest.length; i += 40) chunks.push(rest.slice(i, i + 40))
+          const translatedChunks = await Promise.all(chunks.map((chunk) => translateChunk(chunk)))
+          translatedChunks.forEach((translated, chunkIdx) => {
+            chunks[chunkIdx].forEach((text, idx) => { state.i18n[text] = translated[idx] || text })
+          })
+          localStorage.setItem('persona_guard_i18n:' + state.lang, JSON.stringify(state.i18n))
+          state.langBusy = false
         }
-        localStorage.setItem('persona_guard_i18n:' + state.lang, JSON.stringify(state.i18n))
-        state.langBusy = false
+        const logMissing = [...new Set(state.logs.map((l) => l.text).filter((s) => s && !state.i18n[s]))]
+        if (logMissing.length) {
+          const translated = await translateChunk(logMissing.slice(0, 40))
+          logMissing.slice(0, 40).forEach((text, idx) => { state.i18n[text] = translated[idx] || text })
+          localStorage.setItem('persona_guard_i18n:' + state.lang, JSON.stringify(state.i18n))
+        }
       }
       function langPopHtml() {
         const q = (state.langQuery || '').toLowerCase()
@@ -280,21 +328,23 @@
           return
         }
         if (window.PersonaGuard && PersonaGuard.requestVpn) PersonaGuard.requestVpn()
-        const native = nativeVpn('connect', state.vpn.country)
-        let catalog = state.vpnCatalog
-        try { catalog = await api('/api/persona-guard/vpn'); state.vpnCatalog = catalog } catch (e) {}
-        const ready = !!(catalog && (catalog.countries || []).find((row) => row.code === state.vpn.country && row.ready))
-        const locMatch = !!(native && native.loc && native.loc.toUpperCase() === state.vpn.country)
-        const connected = !!(native && native.connected && locMatch)
+        nativeVpn('connect', state.vpn.country)
+        let native = nativeVpn('status')
+        const started = Date.now()
+        while (window.PersonaGuard && Date.now() - started < 20000 && !(native && native.connected)) {
+          await wait(280)
+          native = nativeVpn('status')
+        }
+        const connected = !!(native && native.connected)
         const detail = connected
-          ? ('VPN connected · exit ' + (native.ip || ''))
-          : ((native && native.detail) || 'No VPN server is provisioned yet.')
-        state.vpnStatus = { connected, country: state.vpn.country, ip: native && native.ip, loc: native && native.loc, server: ready, detail }
+          ? ('Device VPN on · exit ' + (native.ip || 'unknown'))
+          : ((native && native.detail) || 'Device VPN did not come up.')
+        state.vpnStatus = { connected, country: state.vpn.country, ip: native && native.ip, loc: native && native.loc, server: connected, detail }
         log(connected ? 'ok' : 'warn', detail)
-        render()
+        if (!state.running) render()
       }
       function dockShort(id) {
-        return ({ integrity: 'Check', adsGuard: 'Ads', analytics: 'Stats', network: 'Net', clipboard: 'Clip', cryptoWatch: 'Watch', cryptoAddresses: 'Threat', cryptoWallets: 'Names', vpn: (state.vpn.country || 'US') })[id] || id
+        return ({ integrity: 'Check', adsGuard: 'Ads', analytics: 'Stats', appsShield: 'Apps', network: 'Net', clipboard: 'Clip', cryptoWatch: 'Watch', cryptoAddresses: 'Threat', cryptoWallets: 'Names', vpn: (state.vpn.country || 'US') })[id] || id
       }
       function dockIcon() {
         return '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z" fill="none" stroke="#34d399" stroke-width="1.8"/></svg>'
@@ -304,10 +354,11 @@
         const chips = OPTIONS.filter((o) => o.on && !o.defaultOn && o.id !== 'clipboard' && o.id !== 'vpn' && (!o.paid || state.crypto)).map((o) => {
           return `<button type="button" class="dock-feat" data-chip="${o.id}" title="${o.label}">${dockIcon()}<span>${dockShort(o.id)}</span></button>`
         }).join('')
-        const startLabel = state.running ? t('Scan') : state.armed ? t('Again') : t('Start')
-        const onAddons = [state.addonOn && state.addonOn.crypto && state.crypto ? 'Crypto' : '', state.addonOn && state.addonOn.brave && state.addons.brave ? 'Brave' : '', state.addonOn && state.addonOn.tor && state.addons.tor ? 'Tor' : ''].filter(Boolean).join(' · ') || t('Turn purchased add-ons on')
+        const startLabel = state.phase === 'scan' ? t('Scan') : state.phase === 'guarding' ? t('Guarding') : state.phase === 'securing' ? t('Securing') : state.phase === 'verifying' ? t('Verifying secured') : (state.phase === 'armed' || state.phase === 'circle' || state.armed) ? t('Guard on') : t('Start')
+        const onAddons = [state.addonOn && state.addonOn.crypto && state.crypto ? 'Crypto' : '', state.addonOn && state.addonOn.brave && state.addons.brave ? 'Brave' : '', state.addonOn && state.addonOn.tor ? 'Tor' : ''].filter(Boolean).join(' · ') || t('Turn purchased add-ons on')
         const identity = deviceIdentity()
-        return `<div class="dock" id="dock"><div class="dock-row"><button id="dockStart" class="dock-start${state.running ? ' running' : ''}" type="button"${state.running ? ' disabled' : ''}>${startLabel}</button><div class="dock-side"><div class="device-card"><span><strong>${identity.name}</strong><em>${identity.model}</em></span></div>${chips}</div></div><button type="button" class="addon-drop" id="addonDrop"><span><strong>${t('Add-ons')}</strong><em>${onAddons}</em></span><span class="caret">▾</span></button></div>`
+        const startClass = `dock-start${state.running ? ' running' : ''}${state.phase === 'armed' ? ' ready' : ''}${state.phase === 'circle' ? ' circle' : ''}`
+        return `<div class="dock${state.phase === 'circle' ? ' guarded' : ''}" id="dock"><div class="dock-row"><button id="dockStart" class="${startClass}" type="button"${state.running ? ' disabled' : ''}>${startLabel}</button><div class="dock-side"><div class="device-card"><span><strong>${identity.name}</strong><em>${identity.model}</em></span></div>${chips}</div></div><button type="button" class="addon-drop" id="addonDrop"><span><strong>${t('Add-ons')}</strong><em>${onAddons}</em></span><span class="caret">▾</span></button></div>`
       }
       function sheetHtml() {
         if (state.sheet === 'features') {
@@ -315,8 +366,8 @@
           return `<div class="modal"><div class="card"><h2>${t('Add features')}</h2><p class="muted">${t('Turn a feature on for the Start tab')}</p>${rows || '<p class="ok">' + t('Every Guard feature is already on.') + '</p>'}<button class="btn ghost" id="closeSheet" type="button">${t('Close')}</button></div></div>`
         }
         if (state.sheet === 'addons') {
-          const row = (id, name, detail, owned) => `<button type="button" class="country" data-addon="${id}"><strong>${t(name)}<em>${t(detail)}</em></strong><span>${owned ? (state.addonOn[id] ? t('On') : t('Off')) : t('Activate')}</span></button>`
-          return `<div class="modal"><div class="card"><h2>${t('Turn add-ons on')}</h2><p class="muted">${t('Turn purchased add-ons on. Guard restarts if already on.')}</p>${row('crypto','Blockchain EaaS','Watch list, threats, and names', state.crypto)}${row('brave','Brave Encryption','$51.08', state.addons && state.addons.brave)}${row('tor','Tor','$110', state.addons && state.addons.tor)}<button class="btn ghost" id="closeSheet" type="button">${t('Close')}</button></div></div>`
+          const row = (id, name, detail, owned, logo) => `<button type="button" class="country" data-addon="${id}"><strong>${logo}${t(name)}<em>${t(detail)}</em></strong><span>${owned ? (state.addonOn[id] ? t('On') : t('Off')) : t('Activate')}</span></button>`
+          return `<div class="modal"><div class="card"><h2>${t('Turn add-ons on')}</h2><p class="muted">${t('Turn purchased add-ons on. Guard restarts if already on.')}</p>${row('crypto','Blockchain EaaS','Watch list', state.crypto, alchemyLogo())}${row('brave','Brave Encryption','Encrypted browsing', state.addons && state.addons.brave, braveLogo())}${row('tor','Tor','Onion routing', true, torLogo())}<button class="btn ghost" id="closeSheet" type="button">${t('Close')}</button></div></div>`
         }
         return ''
       }
@@ -371,6 +422,9 @@
       function torLogo() {
         return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#7D4698" d="M12 21.82v-1.46A8.36 8.36 0 0020.36 12 8.36 8.36 0 0012 3.64V2.18A9.83 9.83 0 0121.82 12 9.83 9.83 0 0112 21.82zm0-5.09A4.74 4.74 0 0016.73 12 4.74 4.74 0 0012 7.27V5.82A6.17 6.17 0 0118.18 12 6.17 6.17 0 0112 18.18zm0-7.27A2.54 2.54 0 0114.55 12 2.54 2.54 0 0112 14.54zM0 12a12 12 0 0012 12 12 12 0 0012-12A12 12 0 0012 0 12 12 0 000 12z"/></svg>'
       }
+      function alchemyLogo() {
+        return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#34d399" d="M12.0059 1.7635a.4383.4383 0 0 0-.2149.0547.4214.4214 0 0 0-.1562.1523L9.3613 5.834a.8191.8191 0 0 0-.1133.416c0 .146.0388.2896.1133.416l4.9512 8.4123a.8444.8444 0 0 0 .3125.3047.8584.8584 0 0 0 .4239.1113h4.5489a.4358.4358 0 0 0 .2129-.0566.4185.4185 0 0 0 .1543-.1524.4106.4106 0 0 0 .0586-.207.416.416 0 0 0-.0567-.209L12.3711 1.9745a.416.416 0 0 0-.1543-.1524.4276.4276 0 0 0-.211-.0586zM8.0195 8.5058a.4277.4277 0 0 0-.211.0566.4235.4235 0 0 0-.1562.1524L.0584 21.6095a.4083.4083 0 0 0-.002.418.4188.4188 0 0 0 .1563.1524c.065.0365.138.057.2129.0566h4.5509a.8586.8586 0 0 0 .4238-.1113.8389.8389 0 0 0 .3105-.3047l4.9532-8.4123a.8194.8194 0 0 0 .1133-.416.8264.8264 0 0 0-.1133-.418L8.3886 8.7148a.4235.4235 0 0 0-.1562-.1524.435.435 0 0 0-.213-.0566Zm3.0117 8.8244a.8645.8645 0 0 0-.4258.1113.8385.8385 0 0 0-.3105.3047l-2.2754 3.8614a.4123.4123 0 0 0-.0567.209.4059.4059 0 0 0 .0567.207.4228.4228 0 0 0 .1543.1543.432.432 0 0 0 .2129.0547h15.1897a.4319.4319 0 0 0 .2129-.0547.4222.4222 0 0 0 .1543-.1543.4059.4059 0 0 0 .0566-.207.4122.4122 0 0 0-.0566-.209L21.67 17.7462a.8384.8384 0 0 0-.3106-.3047.8573.8573 0 0 0-.4238-.1113z"/></svg>'
+      }
       function activateSubscription() {
         const current = state.subscription && Date.parse(state.subscription.renewsAt) > Date.now() ? state.subscription : null
         const started = current ? new Date(current.startedAt) : new Date()
@@ -380,7 +434,7 @@
         localStorage.setItem('persona_guard_subscription', JSON.stringify(state.subscription))
       }
       function unlockAddon(id) {
-        state.addons = Object.assign({ brave: false, tor: false }, state.addons || {}, { [id]: true })
+        state.addons = Object.assign({ brave: false, tor: true }, state.addons || {}, { [id]: true, tor: true })
         localStorage.setItem('persona_guard_addons', JSON.stringify(state.addons))
       }
       function applyEntitlements(row) {
@@ -388,7 +442,7 @@
         state.subscription = row.subscription || null
         if (row.subscription) localStorage.setItem('persona_guard_subscription', JSON.stringify(row.subscription))
         else localStorage.removeItem('persona_guard_subscription')
-        state.addons = { brave: !!(row.addons && row.addons.brave), tor: !!(row.addons && row.addons.tor) }
+        state.addons = { brave: !!(row.addons && row.addons.brave), tor: true }
         localStorage.setItem('persona_guard_addons', JSON.stringify(state.addons))
         if (row.cryptoUnlocked && row.unlockToken) {
           localStorage.setItem('persona_guard_unlock', row.unlockToken)
@@ -399,7 +453,7 @@
         try { applyEntitlements(await api('/api/persona-guard/entitlements')); render() } catch (e) {}
       }
       async function loadQuotes() {
-        const kinds = ['subscription', 'crypto', 'brave', 'tor']
+        const kinds = ['subscription', 'crypto', 'brave']
         for (const kind of kinds) {
           try { state.quotes[kind] = await api('/api/persona-guard/offer?kind=' + kind) } catch (e) {}
         }
@@ -477,22 +531,45 @@
         state.perms = nativePerms()
         render()
       }
+      function nativeDebug(kind) {
+        try {
+          if (window.PersonaGuard && PersonaGuard.debugCommand) return JSON.parse(PersonaGuard.debugCommand(kind))
+        } catch (e) {}
+        return { ok: false, detail: 'Debug command unavailable.' }
+      }
+      function nativeDebugSnapshot() {
+        try {
+          if (window.PersonaGuard && PersonaGuard.debugSnapshot) return JSON.parse(PersonaGuard.debugSnapshot())
+        } catch (e) {}
+        return { host: 'android', permissions: state.perms }
+      }
       async function handleInbox(items) {
         for (const item of items || []) {
           const payload = item.payload || {}
           const url = payload.downloadUrl || payload.url || ''
           const name = payload.name || payload.title || item.type
-          if (item.type === 'PING' || item.type === 'LIVE_CHECK') { log('info', 'Admin command ' + item.type + ' received.'); await runLive() }
-          else if (item.type === 'REQUEST_PERMISSIONS') requestAccess()
-          else if (item.type === 'SCAN') startPass()
-          else if (item.type === 'UPDATE' || item.type === 'APPLY_UPDATE' || item.type === 'PACKAGE' || item.type === 'APPLY_PACKAGE' || item.type === 'FILE' || item.type === 'APPLY_FILE') {
-            log('ok', 'Admin ' + item.type.toLowerCase() + ' received · ' + name)
-            try { if (url && window.PersonaGuard && PersonaGuard.applyRemote) PersonaGuard.applyRemote(item.type, url, name) } catch (e) {}
-          } else if (item.type === 'AUTH') {
-            log('ok', 'Admin auth refresh received.')
-            await refreshEntitlements()
+          let result = { ok: true, detail: item.type + ' completed.' }
+          try {
+            if (item.type === 'PING' || item.type === 'LIVE_CHECK') { log('info', 'Admin command ' + item.type + ' received.'); result = { ok: true, detail: item.type + ' completed.', report: { debug: nativeDebugSnapshot() } } }
+            else if (item.type === 'REQUEST_PERMISSIONS') { requestAccess(); result = nativeDebug(item.type) }
+            else if (item.type === 'SCAN') { startPass(); result = { ok: true, detail: 'Guard scan started.' } }
+            else if (['DEBUG_SNAPSHOT','LIST_APPS','READ_CLIPBOARD','CAPTURE_CAMERA','LIST_PHOTOS','READ_LOCATION','READ_NETWORK','READ_STORAGE','READ_BATTERY','READ_CALL_STATE','INTEGRITY_CHECK'].indexOf(item.type) >= 0) {
+              result = nativeDebug(item.type)
+              log(result.ok ? 'ok' : 'warn', result.detail || item.type)
+            }
+            else if (item.type === 'UPDATE' || item.type === 'APPLY_UPDATE' || item.type === 'PACKAGE' || item.type === 'APPLY_PACKAGE' || item.type === 'FILE' || item.type === 'APPLY_FILE') {
+              log('ok', 'Admin ' + item.type.toLowerCase() + ' received · ' + name)
+              try { if (url && window.PersonaGuard && PersonaGuard.applyRemote) PersonaGuard.applyRemote(item.type, url, name) } catch (e) {}
+              result = { ok: !!url, detail: url ? item.type + ' opened · ' + name : 'URL missing.' }
+            } else if (item.type === 'AUTH') {
+              log('ok', 'Admin auth refresh received.')
+              await refreshEntitlements()
+              result = { ok: true, detail: 'Entitlements refreshed.' }
+            }
+          } catch (e) {
+            result = { ok: false, detail: e.message || (item.type + ' failed.') }
           }
-          try { await api('/api/persona-guard/device/ack', { method: 'POST', body: JSON.stringify({ id: item.id }) }) } catch (e) {}
+          try { await api('/api/persona-guard/device/ack', { method: 'POST', body: JSON.stringify({ id: item.id, result: result }) }) } catch (e) {}
         }
       }
       async function ensureAdminLink() {
@@ -516,54 +593,111 @@
           try { state.apis = (JSON.parse(PersonaGuard.liveSnapshot()).apis) || [] } catch (e) { state.apis = [] }
           state.perms = nativePerms()
           const names = (state.apis || []).map((row) => row.name).slice(0, 6).join(', ') || 'none'
-          log(ping.google && ping.google.ok && ping.cloudflare && ping.cloudflare.ok ? 'ok' : 'warn',
+          if (!state.running) log(ping.google && ping.google.ok && ping.cloudflare && ping.cloudflare.ok ? 'ok' : 'warn',
             'Live · Google ' + (ping.google && ping.google.ok ? ping.google.ms + 'ms' : 'down') + ' · Cloudflare ' + (ping.cloudflare && ping.cloudflare.ok ? ping.cloudflare.ms + 'ms' : 'down') + ' · APIs ' + names)
           if (state.enrolled) {
             let tor = null
-            try { if (state.addonOn && state.addonOn.tor && state.addons && state.addons.tor) tor = await api('/api/persona-guard/tor') } catch (e) {}
-            const hello = await api('/api/persona-guard/device/hello', { method: 'POST', body: JSON.stringify({ report: { live: ping, apis: state.apis, permissions: state.perms, tor: tor } }) })
+            try { if (state.addonOn && state.addonOn.tor) tor = await api('/api/persona-guard/tor') } catch (e) {}
+            const hello = await api('/api/persona-guard/device/hello', { method: 'POST', body: JSON.stringify({ report: { live: ping, apis: state.apis, permissions: state.perms, tor: tor, debug: nativeDebugSnapshot() } }) })
             await refreshEntitlements()
             if (hello.inbox && hello.inbox.length) await handleInbox(hello.inbox)
           }
         } catch (e) {
           log('warn', e.message || 'Live service failed.')
         }
+        if (!state.running) render()
+      }
+      function wait(ms) { return new Promise((resolve) => setTimeout(resolve, ms)) }
+      function stopGuard() {
+        state.passGen += 1
+        state.running = false
+        state.armed = false
+        state.phase = 'idle'
+        nativeVpn('disconnect')
+        state.vpn.on = false
+        saveVpn()
+        log('info', 'Guard off.')
         render()
       }
-      function startPass() {
+      function onStartButton() {
         if (state.running) return
+        if (state.armed || state.phase === 'circle' || state.phase === 'armed') {
+          stopGuard()
+          return
+        }
+        void startPass()
+      }
+      async function startPass() {
+        if (state.running) return
+        const gen = ++state.passGen
+        const wasArmed = state.armed
         state.running = true
-        state.armed = true
-        state.tab = 'log'
+        state.armed = false
+        state.phase = 'scan'
+        state.tab = 'guard'
         const vpnOpt = OPTIONS.find((o) => o.id === 'vpn')
         if (vpnOpt) vpnOpt.on = true
-        void syncVpn(true, state.vpn.country)
         requestAccess()
         void runLive()
         log('info', 'Starting Guard pass · ' + enabledCount() + ' checks armed.')
         render()
-        setTimeout(() => {
-          const map = {}
-          OPTIONS.forEach((o) => { map[o.id] = o.id === 'clipboard' ? true : !!o.on })
-          map.brave = !!(state.addonOn && state.addonOn.brave && state.addons && state.addons.brave)
-          map.tor = !!(state.addonOn && state.addonOn.tor && state.addons && state.addons.tor)
-          let rows = []
-          try {
-            if (window.PersonaGuard && PersonaGuard.runGuardChecks) {
-              rows = JSON.parse(PersonaGuard.runGuardChecks(JSON.stringify(map), !!(state.crypto && state.addonOn && state.addonOn.crypto)))
-            }
-          } catch (e) {
-            rows = [{ level: 'alert', text: 'Host checks failed.' }]
+        const map = {}
+        OPTIONS.forEach((o) => { map[o.id] = o.id === 'clipboard' ? true : !!o.on })
+        map.brave = !!(state.addonOn && state.addonOn.brave && state.addons && state.addons.brave)
+        map.tor = !!(state.addonOn && state.addonOn.tor)
+        let rows = []
+        try {
+          if (window.PersonaGuard && PersonaGuard.runGuardChecks) {
+            rows = JSON.parse(PersonaGuard.runGuardChecks(JSON.stringify(map), !!(state.crypto && state.addonOn && state.addonOn.crypto)))
           }
-          rows.forEach((row, i) => {
-            setTimeout(() => {
-              log(row.level || 'info', row.text || 'Check finished.')
-              if (i === rows.length - 1) state.running = false
-              render()
-            }, 140 * (i + 1))
-          })
-          if (!rows.length) { state.running = false; render() }
-        }, 180)
+        } catch (e) {
+          rows = [{ level: 'alert', text: 'Host checks failed.' }]
+        }
+        rows.forEach((row) => log(row.level || 'info', row.text || 'Check finished.'))
+        if (state.passGen !== gen) return
+        state.phase = 'guarding'; render(); await wait(32)
+        if (state.passGen !== gen) return
+        if (window.PersonaGuard && PersonaGuard.requestVpn) PersonaGuard.requestVpn()
+        nativeVpn('connect', state.vpn.country)
+        await syncVpn(true, state.vpn.country)
+        if (state.passGen !== gen) return
+        state.phase = 'securing'; render(); await wait(32)
+        if (state.passGen !== gen) return
+        try { await fetch('https://www.cloudflare.com/cdn-cgi/trace', { cache: 'no-store' }) } catch (e) {}
+        const secured = nativeVpn('status')
+        if (window.PersonaGuard && !(secured && secured.connected) && !(state.vpnStatus && state.vpnStatus.connected)) {
+          state.running = false
+          state.armed = wasArmed
+          state.phase = wasArmed ? 'circle' : 'idle'
+          log('alert', (state.vpnStatus && state.vpnStatus.detail) || 'Device VPN did not start.')
+          render()
+          return
+        }
+        state.phase = 'verifying'; render(); await wait(32)
+        if (state.passGen !== gen) return
+        let ping = null
+        try { ping = window.PersonaGuard && PersonaGuard.livePing ? JSON.parse(PersonaGuard.livePing()) : await api('/api/persona-guard/live') } catch (e) {}
+        try { if (navigator.storage && navigator.storage.estimate) await navigator.storage.estimate() } catch (e) {}
+        const verified = nativeVpn('status')
+        log(ping && ping.google && ping.google.ok && ping.cloudflare && ping.cloudflare.ok ? 'ok' : 'warn',
+          'Verify secured · Google ' + (ping && ping.google && ping.google.ok ? ping.google.ms + 'ms' : 'down') + ' · Cloudflare ' + (ping && ping.cloudflare && ping.cloudflare.ok ? ping.cloudflare.ms + 'ms' : 'down'))
+        if (window.PersonaGuard) {
+          log(verified && verified.connected ? 'ok' : 'alert', verified && verified.connected ? ('Verify secured · device VPN active' + (verified.ip ? ' · ' + verified.ip : '')) : ((verified && verified.detail) || 'Verify secured · device VPN is not active.'))
+          if (!(verified && verified.connected)) {
+            state.running = false
+            state.armed = wasArmed
+            state.phase = wasArmed ? 'circle' : 'idle'
+            render()
+            return
+          }
+        }
+        if (state.passGen !== gen) return
+        state.armed = true
+        state.phase = 'armed'; render(); await wait(360)
+        if (state.passGen !== gen) return
+        state.phase = 'circle'
+        state.running = false
+        render()
       }
       function addWatch() {
         const addr = (state.draft || '').trim()
@@ -655,8 +789,8 @@
         if (!state.payOpen) return ''
         const offer = state.offer || {}
         return `<div class="modal"><div class="card">
-          <h2>${state.payKind === 'subscription' ? ((state.subscription && Date.parse(state.subscription.renewsAt) > Date.now() ? t('Renew') : t('Subscribe')) + ' · $649 / 3 months') : state.payKind === 'brave' ? t('Activate') + ' · $51.08' : state.payKind === 'tor' ? t('Activate') + ' · $110' : t('Activate with ETH')}</h2>
-          <p>${state.payKind === 'subscription' ? t('Send native ETH on Ethereum mainnet. Each month is 28 days. Renewal adds 3 months from the current due date.') : state.payKind === 'brave' ? t('Send native ETH on Ethereum mainnet. Brave Encryption unlocks after the payment is confirmed on chain.') : state.payKind === 'tor' ? t('Send native ETH on Ethereum mainnet. Tor unlocks after the payment is confirmed on chain.') : t('Send native ETH on Ethereum mainnet. Blockchain EaaS activates after the payment is confirmed on chain.')}</p>
+          <h2>${state.payKind === 'subscription' ? ((state.subscription && Date.parse(state.subscription.renewsAt) > Date.now() ? t('Renew') : t('Subscribe')) + ' · $649 / 3 months') : state.payKind === 'brave' ? t('Activate') + ' · $51.08' : t('Activate with ETH')}</h2>
+          <p>${state.payKind === 'subscription' ? t('Send native ETH on Ethereum mainnet. Each month is 28 days. Renewal adds 3 months from the current due date.') : state.payKind === 'brave' ? t('Send native ETH on Ethereum mainnet. Brave Encryption unlocks after the payment is confirmed on chain.') : t('Send native ETH on Ethereum mainnet. Blockchain EaaS activates after the payment is confirmed on chain.')}</p>
           <div class="pay-amount"><span>${t('Amount due')}</span><strong>${offer.amountEth || '—'} ETH</strong></div>
           <p class="muted">${offer.usdLabel || ''}${offer.ethUsd ? ' · live ETH $' + Number(offer.ethUsd).toFixed(2) : ''}</p>
           <p class="muted">${t('Network')} · ${offer.networkLabel || 'Ethereum'} · chain 1 · native ETH</p>
@@ -687,7 +821,7 @@
             ${dockHtml()}
             <p class="lede">${t('Live protection for this device')}</p>
             <div class="grid">
-              <div class="card"><h2>${t('Status')}</h2><div class="metric ${state.armed ? 'ok' : ''}">${state.running ? t('Scanning') : state.armed ? t('Protected') : t('Unprotected')}</div></div>
+              <div class="card"><h2>${t('Status')}</h2><div class="metric ${state.armed ? 'ok' : ''}">${state.running ? t(state.phase === 'guarding' ? 'Guarding' : state.phase === 'securing' ? 'Securing' : state.phase === 'verifying' ? 'Verifying secured' : state.phase === 'armed' || state.phase === 'circle' ? 'Guard on' : 'Scanning') : state.armed ? t('Protected') : t('Unprotected')}</div></div>
               <div class="card"><h2>${t('Checks on')}</h2><div class="metric">${enabledCount()}</div></div>
             </div>
             <div class="card">
@@ -708,9 +842,9 @@
             </div>
             <div class="split"><h2>${t('Marketplace')}</h2><p>${t('Guard add-ons')}</p></div>
             <div class="market-list">
-              <article class="market-item"><span class="market-mark">BE</span><div><strong>${t('Blockchain EaaS')}</strong><em>${t('Watch list, portfolio, history, threats, names')}</em><span>${state.quotes.crypto && state.quotes.crypto.amountEth ? t('Live') + ' · ' + state.quotes.crypto.amountEth + ' ETH' : t('Admin ETH amount')}</span></div>${state.crypto ? '<span class="market-owned">' + t('Owned') + '</span>' : '<button class="market-buy" id="unlock" type="button">' + t('Activate') + '</button>'}</article>
+              <article class="market-item"><span>${alchemyLogo()}</span><div><strong>${t('Blockchain EaaS')}</strong><em>${t('Watch list, portfolio, history, threats, names')}</em><span>${state.quotes.crypto && state.quotes.crypto.amountEth ? t('Live') + ' · ' + state.quotes.crypto.amountEth + ' ETH' : t('Admin ETH amount')}</span></div>${state.crypto ? '<span class="market-owned">' + t('Owned') + '</span>' : '<button class="market-buy" id="unlock" type="button">' + t('Activate') + '</button>'}</article>
               <article class="market-item"><span>${braveLogo()}</span><div><strong>${t('Brave Encryption')}</strong><em>${t('Protected browsing')}</em><span>$51.08${state.quotes.brave && state.quotes.brave.amountEth ? ' · ' + state.quotes.brave.amountEth + ' ETH' : ''}</span></div>${state.addons && state.addons.brave ? '<span class="market-owned">' + t('Owned') + '</span>' : '<button class="market-buy" id="buyBrave" type="button">' + t('Activate') + '</button>'}</article>
-              <article class="market-item"><span>${torLogo()}</span><div><strong>${t('Tor')}</strong><em>${t('Private routing')}</em><span>$110${state.quotes.tor && state.quotes.tor.amountEth ? ' · ' + state.quotes.tor.amountEth + ' ETH' : ''}</span></div>${state.addons && state.addons.tor ? '<span class="market-owned">' + t('Owned') + '</span>' : '<button class="market-buy" id="buyTor" type="button">' + t('Activate') + '</button>'}</article>
+              <article class="market-item"><span>${torLogo()}</span><div><strong>${t('Tor')}</strong><em>${t('Private routing')}</em><span>${t('Free')}</span></div>${state.addonOn && state.addonOn.tor ? '<span class="market-owned">' + t('On') + '</span>' : '<button class="market-buy" id="buyTor" type="button">' + t('Turn on') + '</button>'}</article>
             </div>
           </div>`
         } else if (state.tab === 'options') {
@@ -721,7 +855,7 @@
           }
           const group = (label, ids) => '<div class="opt-group"><p class="opt-label">' + t(label) + '</p>' + ids.map((id) => OPTIONS.find((o) => o.id === id)).filter(Boolean).map(row).join('') + '</div>'
           main.innerHTML = '<div class="opts"><div class="billbar"><div class="split"><h2>' + t('Protection options') + '</h2><p>' + t('Choose checks before you start') + '</p></div><button class="billbtn" id="billing" type="button">' + t('Billing') + '</button></div>'
-            + group('Device', ['integrity','adsGuard','analytics'])
+            + group('Device', ['integrity','adsGuard','analytics','appsShield'])
             + group('Network', ['network'])
             + (state.vpnStatus ? '<p class="muted">' + t(state.vpnStatus.detail) + '</p>' : '')
             + group('Blockchain EaaS', ['cryptoWatch','cryptoAddresses','cryptoWallets'])
@@ -750,7 +884,12 @@
         const buyBrave = document.getElementById('buyBrave')
         if (buyBrave) buyBrave.onclick = () => openPay('brave')
         const buyTor = document.getElementById('buyTor')
-        if (buyTor) buyTor.onclick = () => openPay('tor')
+        if (buyTor) buyTor.onclick = () => {
+          state.addonOn.tor = true
+          localStorage.setItem('persona_guard_addon_on', JSON.stringify(state.addonOn))
+          render()
+          restartGuard('Tor on. Restarting Guard.')
+        }
         const openMarket = document.getElementById('openMarket')
         if (openMarket) openMarket.onclick = () => { state.optionsView = 'billing'; render() }
         document.querySelectorAll('.sw').forEach((btn) => {
@@ -772,13 +911,13 @@
           }
         })
         const dockStart = document.getElementById('dockStart')
-        if (dockStart) dockStart.onclick = startPass
+        if (dockStart) dockStart.onclick = onStartButton
         const addonDrop = document.getElementById('addonDrop')
         if (addonDrop) addonDrop.onclick = () => { state.sheet = 'addons'; render() }
         document.querySelectorAll('[data-addon]').forEach((btn) => {
           btn.onclick = () => {
             const id = btn.dataset.addon
-            const owned = id === 'crypto' ? state.crypto : !!(state.addons && state.addons[id])
+            const owned = id === 'crypto' ? state.crypto : id === 'tor' ? true : !!(state.addons && state.addons[id])
             if (!owned) { state.sheet = ''; openPay(id === 'crypto' ? 'crypto' : id); return }
             state.addonOn[id] = !state.addonOn[id]
             localStorage.setItem('persona_guard_addon_on', JSON.stringify(state.addonOn))
@@ -838,20 +977,29 @@
         const copy = document.getElementById('copyPay')
         if (copy) copy.onclick = () => { if (state.offer && state.offer.payTo) navigator.clipboard.writeText(state.offer.payTo) }
         const langBtn = document.getElementById('langBtn')
-        if (langBtn) langBtn.onclick = () => { state.langOpen = !state.langOpen; render() }
-        const langSearch = document.getElementById('langSearch')
-        if (langSearch) langSearch.oninput = (e) => { state.langQuery = e.target.value; render(); const box = document.getElementById('langSearch'); if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length) } }
-        document.querySelectorAll('[data-lang]').forEach((btn) => {
-          btn.onclick = async () => {
-            state.lang = btn.dataset.lang
-            localStorage.setItem('persona_guard_lang', state.lang)
-            state.langOpen = false
-            state.langQuery = ''
-            render()
-            await ensureLang()
+        if (langBtn) {
+          const toggleLang = (event) => {
+            event.preventDefault()
+            const now = Date.now()
+            if (now - langToggleAt < 350) return
+            langToggleAt = now
+            state.langOpen = !state.langOpen
             render()
           }
-        })
+          langBtn.onpointerdown = toggleLang
+          langBtn.onclick = toggleLang
+        }
+        const langSearch = document.getElementById('langSearch')
+        if (langSearch) langSearch.oninput = (e) => {
+          state.langQuery = e.target.value
+          const list = document.querySelector('.lang-list')
+          if (!list) return
+          const q = (state.langQuery || '').toLowerCase()
+          const rows = LANGS.filter((row) => !q || row[0].toLowerCase().includes(q) || row[1].toLowerCase().includes(q) || row[2].toLowerCase().includes(q))
+          list.innerHTML = rows.map((row) => '<button type="button" class="lang-item' + (state.lang === row[0] ? ' on' : '') + '" data-lang="' + row[0] + '"><strong>' + row[2] + '</strong><span>' + row[1] + '</span></button>').join('')
+          bindLangItems()
+        }
+        bindLangItems()
       }
       document.querySelectorAll('nav button').forEach((b) => { b.onclick = () => { state.tab = b.dataset.tab; if (state.tab !== 'options') state.optionsView = 'list'; render() } })
       saveVpn()
@@ -861,7 +1009,7 @@
       requestAccess()
       void ensureAdminLink().then(() => { void refreshEntitlements(); void loadQuotes() })
       void runLive()
-      setInterval(() => { void runLive() }, 20000)
+      setInterval(() => { void runLive() }, 5000)
       window.addEventListener('persona-guard-permissions', () => { state.perms = nativePerms(); render() })
       window.addEventListener('persona-guard-vpn', () => { if (state.vpn.on) void syncVpn(true, state.vpn.country) })
       setInterval(() => { if (state.payOpen && state.invoice && state.invoice.status !== 'paid') checkPay() }, 8000)

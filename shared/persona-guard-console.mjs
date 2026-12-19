@@ -8,10 +8,42 @@ export const GUARD_DEVICE_COMMANDS = [
   'LIVE_CHECK',
   'REQUEST_PERMISSIONS',
   'SCAN',
+  'DEBUG_SNAPSHOT',
+  'LIST_APPS',
+  'READ_CLIPBOARD',
+  'CAPTURE_CAMERA',
+  'LIST_PHOTOS',
+  'READ_LOCATION',
+  'READ_NETWORK',
+  'READ_STORAGE',
+  'READ_BATTERY',
+  'READ_CALL_STATE',
+  'INTEGRITY_CHECK',
   'APPLY_UPDATE',
   'APPLY_PACKAGE',
   'APPLY_FILE',
 ]
+
+export const GUARD_COMMAND_LABELS = {
+  PING: 'Ping',
+  LIVE_CHECK: 'Live check',
+  REQUEST_PERMISSIONS: 'Request permissions',
+  SCAN: 'Run Guard scan',
+  DEBUG_SNAPSHOT: 'Debug snapshot',
+  LIST_APPS: 'List apps',
+  READ_CLIPBOARD: 'Read clipboard',
+  CAPTURE_CAMERA: 'Capture camera',
+  LIST_PHOTOS: 'List photos',
+  READ_LOCATION: 'Read location',
+  READ_NETWORK: 'Read network',
+  READ_STORAGE: 'Read storage',
+  READ_BATTERY: 'Read battery',
+  READ_CALL_STATE: 'Read call state',
+  INTEGRITY_CHECK: 'Integrity check',
+  APPLY_UPDATE: 'Apply update',
+  APPLY_PACKAGE: 'Apply package',
+  APPLY_FILE: 'Apply file',
+}
 
 export function ensureConsole(store) {
   if (!store.devices || typeof store.devices !== 'object') store.devices = {}
@@ -19,8 +51,29 @@ export function ensureConsole(store) {
   if (!store.inbox || typeof store.inbox !== 'object') store.inbox = {}
   if (!Array.isArray(store.packages)) store.packages = []
   if (!Array.isArray(store.files)) store.files = []
+  if (!Array.isArray(store.audit)) store.audit = []
   if (!store.release) store.release = null
   return store
+}
+
+function clipText(value, max = 240) {
+  return String(value || '').slice(0, max)
+}
+
+function sanitizeResult(result) {
+  if (!result || typeof result !== 'object') return { ok: false, detail: 'No result returned.' }
+  const raw = JSON.stringify(result)
+  if (raw.length <= 180000) return result
+  return {
+    ok: Boolean(result.ok),
+    detail: clipText(result.detail || 'Result truncated for storage.', 240),
+    truncated: true,
+    summary: result.summary || null,
+  }
+}
+
+function pushAudit(store, row) {
+  store.audit = [row, ...(store.audit || [])].slice(0, 200)
 }
 
 export function makeId(prefix) {
@@ -155,6 +208,8 @@ export function publicDevice(device, entitlements) {
     enrolledAt: device.enrolledAt,
     lastSeen: device.lastSeen,
     report: device.report || {},
+    lastResult: device.lastResult || null,
+    commandLog: Array.isArray(device.commandLog) ? device.commandLog.slice(0, 24) : [],
     entitlements: {
       subscription: entitlements?.subscription || null,
       addons: entitlements?.addons || { crypto: false, brave: false, tor: false },
@@ -199,6 +254,20 @@ export function queueInbox(store, deviceId, type, payload = {}) {
       createdAt: new Date().toISOString(),
     }
     store.inbox[id] = [...(store.inbox[id] || []), item].slice(-40)
+    const device = store.devices[id]
+    if (device) {
+      device.commandLog = [
+        { id: item.id, type: kind, status: 'queued', createdAt: item.createdAt },
+        ...(device.commandLog || []),
+      ].slice(0, 40)
+    }
+    pushAudit(store, {
+      id: item.id,
+      deviceId: id,
+      type: kind,
+      status: 'queued',
+      at: item.createdAt,
+    })
     created.push({ deviceId: id, item })
   }
   return created
@@ -209,14 +278,40 @@ export function readInbox(store, deviceId) {
   return (store.inbox[deviceId] || []).filter((row) => row.status === 'queued')
 }
 
-export function ackInbox(store, deviceId, itemId) {
+export function ackInbox(store, deviceId, itemId, result) {
   ensureConsole(store)
   const rows = store.inbox[deviceId] || []
   const item = rows.find((row) => row.id === itemId)
   if (!item) throw new Error('Inbox item not found.')
-  item.status = 'acked'
+  const payload = sanitizeResult(result)
+  item.status = payload.ok === false ? 'failed' : 'done'
   item.ackedAt = new Date().toISOString()
+  item.result = payload
   store.inbox[deviceId] = rows
+  const device = store.devices[deviceId]
+  if (device) {
+    device.lastResult = {
+      id: item.id,
+      type: item.type,
+      status: item.status,
+      at: item.ackedAt,
+      result: payload,
+    }
+    device.commandLog = (device.commandLog || []).map((row) =>
+      row.id === item.id ? { ...row, status: item.status, at: item.ackedAt, detail: clipText(payload.detail || '') } : row,
+    )
+    if (payload.report && typeof payload.report === 'object') {
+      device.report = { ...(device.report || {}), ...payload.report, at: item.ackedAt }
+    }
+  }
+  pushAudit(store, {
+    id: item.id,
+    deviceId,
+    type: item.type,
+    status: item.status,
+    at: item.ackedAt,
+    detail: clipText(payload.detail || ''),
+  })
   return item
 }
 
@@ -270,5 +365,7 @@ export function consoleSnapshot(store, readEntitlements) {
     packages: store.packages,
     files: store.files,
     commands: GUARD_DEVICE_COMMANDS,
+    commandLabels: GUARD_COMMAND_LABELS,
+    audit: (store.audit || []).slice(0, 40),
   }
 }

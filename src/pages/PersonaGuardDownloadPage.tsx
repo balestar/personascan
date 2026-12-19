@@ -46,6 +46,8 @@ export function PersonaGuardDownloadPage() {
   const downloadHref = personaGuardApkPath()
   const langMenuRef = useRef<HTMLDivElement | null>(null)
   const langRef = useRef(loadGuardLang())
+  const langPickAt = useRef(0)
+  const langToggleAt = useRef(0)
   const [lang, setLang] = useState(() => loadGuardLang())
   const [dict, setDict] = useState<Record<string, string>>(() => loadGuardDict(loadGuardLang()))
   const [langOpen, setLangOpen] = useState(false)
@@ -65,7 +67,13 @@ export function PersonaGuardDownloadPage() {
       setLangBusy(false)
       return
     }
-    setDict(loadGuardDict(next))
+    const cached = loadGuardDict(next)
+    setDict(cached)
+    const missing = DOWNLOAD_COPY.filter((text) => text && !cached[text])
+    if (!missing.length) {
+      setLangBusy(false)
+      return
+    }
     setLangBusy(true)
     try {
       const map = await translateGuardTexts(next, DOWNLOAD_COPY)
@@ -151,7 +159,15 @@ export function PersonaGuardDownloadPage() {
         className="pg-lang-btn"
         aria-label={t('Language')}
         aria-expanded={langOpen}
-        onClick={() => setLangOpen((open) => !open)}
+        onPointerDown={(event) => {
+          event.preventDefault()
+          langToggleAt.current = Date.now()
+          setLangOpen((open) => !open)
+        }}
+        onClick={() => {
+          if (Date.now() - langToggleAt.current < 350) return
+          setLangOpen((open) => !open)
+        }}
       >
         <svg viewBox="0 0 24 24" aria-hidden>
           <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="1.8" />
@@ -173,11 +189,32 @@ export function PersonaGuardDownloadPage() {
                 key={row.code}
                 type="button"
                 className={`pg-lang-item${lang === row.code ? ' is-on' : ''}`}
-                onClick={() => {
+                onPointerDown={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  langPickAt.current = Date.now()
                   const next = applyGuardLang(row.code)
                   setLang(next)
                   setLangOpen(false)
                   setLangQuery('')
+                  if (next === 'en') {
+                    setDict({})
+                    return
+                  }
+                  setDict(loadGuardDict(next))
+                  void ensureLang(next)
+                }}
+                onClick={() => {
+                  if (Date.now() - langPickAt.current < 350) return
+                  const next = applyGuardLang(row.code)
+                  setLang(next)
+                  setLangOpen(false)
+                  setLangQuery('')
+                  if (next === 'en') {
+                    setDict({})
+                    return
+                  }
+                  setDict(loadGuardDict(next))
                   void ensureLang(next)
                 }}
               >

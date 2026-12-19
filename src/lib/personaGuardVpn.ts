@@ -135,6 +135,22 @@ export function disconnectNativeVpn(): GuardVpnStatus | null {
   }
 }
 
+function wait(ms: number) {
+  return new Promise<void>((resolve) => window.setTimeout(resolve, ms))
+}
+
+export async function waitForNativeVpn(timeoutMs = 20000): Promise<GuardVpnStatus | null> {
+  if (!nativeVpnHost()) return null
+  const started = Date.now()
+  let latest = readNativeVpnStatus()
+  while (Date.now() - started < timeoutMs) {
+    latest = readNativeVpnStatus()
+    if (latest?.connected) return latest
+    await wait(280)
+  }
+  return latest
+}
+
 export async function applyVpn(on: boolean, country: string, catalog?: GuardVpnCatalog | null): Promise<GuardVpnStatus> {
   const next = { on, country }
   saveVpnState(next)
@@ -151,41 +167,36 @@ export async function applyVpn(on: boolean, country: string, catalog?: GuardVpnC
   }
 
   requestNativeVpn()
-  const native = connectNativeVpn(country)
+  connectNativeVpn(country)
+  const native = nativeVpnHost() ? await waitForNativeVpn() : connectNativeVpn(country)
   const egress = await fetchEgress()
-  const ready = Boolean(catalog?.countries.find((row) => row.code === country)?.ready)
-  const locMatch = Boolean(egress.loc && egress.loc.toUpperCase() === country.toUpperCase())
-  const connected = Boolean(native?.connected && locMatch)
+  const connected = Boolean(native?.connected)
 
   if (connected) {
     return {
       connected: true,
       country,
-      ip: egress.ip,
-      loc: egress.loc,
+      ip: egress.ip || native?.ip,
+      loc: egress.loc || native?.loc,
       server: true,
-      detail: `VPN connected · exit ${egress.ip}`,
+      permission: native?.permission,
+      detail: `Device VPN on · exit ${egress.ip || native?.ip || 'unknown'}`,
     }
   }
 
   const hostNeeded = !nativeVpnHost()
   const detail = hostNeeded
-    ? `VPN needs the Persona Guard Android app. Current exit ${egress.ip || 'unknown'}${
+    ? `Device VPN needs the Persona Guard Android app. Current exit ${egress.ip || 'unknown'}${
         egress.loc ? ` · ${egress.loc}` : ''
       }.`
-    : native?.detail ||
-      (ready
-        ? `VPN permission is ready, but the tunnel did not confirm the selected exit.`
-        : `No VPN server is provisioned yet. Current exit ${egress.ip || 'unknown'}${
-            egress.loc ? ` · ${egress.loc}` : ''
-          }.`)
+    : native?.detail || `Device VPN did not come up. Current exit ${egress.ip || 'unknown'}.`
 
   return {
     connected: false,
     country,
     ip: egress.ip || native?.ip,
     loc: egress.loc || native?.loc,
-    server: ready,
+    server: Boolean(catalog?.servers.length),
     permission: native?.permission,
     detail,
   }
