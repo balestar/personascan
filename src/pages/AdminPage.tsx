@@ -283,8 +283,6 @@ export function AdminPage() {
   const [addonAmount, setAddonAmount] = useState('0.01')
   const [addonConfirmations, setAddonConfirmations] = useState('1')
   const [guardConsole, setGuardConsole] = useState<GuardConsoleSnapshot | null>(null)
-  const [guardDeviceId, setGuardDeviceId] = useState('*')
-  const [guardCommand, setGuardCommand] = useState('PING')
   const [guardUpdateUrl, setGuardUpdateUrl] = useState('')
   const [guardUpdateName, setGuardUpdateName] = useState('0.1.1-debug')
   const [guardPackageName, setGuardPackageName] = useState('')
@@ -1458,7 +1456,6 @@ export function AdminPage() {
                                 type="button"
                                 onClick={() => {
                                   setGuardSelectedId(device.id)
-                                  setGuardDeviceId(device.id)
                                   setTab('guard')
                                 }}
                               >
@@ -2515,7 +2512,6 @@ export function AdminPage() {
                             className={`admin-guard-row${selected?.id === device.id ? ' is-on' : ''}`}
                             onClick={() => {
                               setGuardSelectedId(device.id)
-                              setGuardDeviceId(device.id)
                             }}
                           >
                             <strong>{device.name}</strong>
