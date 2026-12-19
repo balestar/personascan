@@ -127,23 +127,30 @@ async function checkTorThroughOnionRouter() {
       check: { isTor: false, ip: '', ms: Date.now() - started },
     })
   }
-  const { stdout } = await execFileAsync(
-    'curl',
-    ['-sS', '--max-time', '25', '--socks5-hostname', `${TOR_SOCKS_HOST}:${TOR_SOCKS_PORT}`, 'https://check.torproject.org/api/ip'],
-    { timeout: 28000 },
-  )
-  let parsed = { isTor: false, ip: '' }
-  try {
-    const row = JSON.parse(String(stdout || ''))
-    parsed = { isTor: Boolean(row?.IsTor), ip: String(row?.IP || '') }
-  } catch {
-    parsed = { isTor: false, ip: '' }
+  let lastError = null
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const { stdout } = await execFileAsync(
+        'curl',
+        ['-sS', '--max-time', '25', '--socks5-hostname', `${TOR_SOCKS_HOST}:${TOR_SOCKS_PORT}`, 'https://check.torproject.org/api/ip'],
+        { timeout: 28000 },
+      )
+      const row = JSON.parse(String(stdout || ''))
+      const parsed = { isTor: Boolean(row?.IsTor), ip: String(row?.IP || '') }
+      if (parsed.isTor && parsed.ip) {
+        return torStatusPayload({
+          via: 'onion-router',
+          router: `${TOR_SOCKS_HOST}:${TOR_SOCKS_PORT}`,
+          check: { ...parsed, ms: Date.now() - started },
+        })
+      }
+      lastError = new Error('Tor onion router did not confirm an exit.')
+    } catch (err) {
+      lastError = err
+    }
+    await new Promise((resolve) => setTimeout(resolve, 700))
   }
-  return torStatusPayload({
-    via: 'onion-router',
-    router: `${TOR_SOCKS_HOST}:${TOR_SOCKS_PORT}`,
-    check: { ...parsed, ms: Date.now() - started },
-  })
+  throw lastError || new Error('Tor onion router check failed.')
 }
 
 const ADMIN_KEY = process.env.ADMIN_KEY || 'personascan-admin'
