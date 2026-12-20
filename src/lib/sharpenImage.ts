@@ -49,6 +49,8 @@ export async function clarifyImageSrc(src: string, opts?: { minEdge?: number; ta
     const edge = Math.max(img.naturalWidth || 0, img.naturalHeight || 0)
     if (!edge) return src
 
+    if (edge >= 960) return src
+
     // Already sharp enough — light sharpen only if mid-size.
     const scale =
       edge < minEdge ? Math.min(4, targetEdge / edge) : edge < targetEdge ? Math.min(2, targetEdge / edge) : 1

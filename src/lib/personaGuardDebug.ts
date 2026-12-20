@@ -45,6 +45,20 @@ function rememberWebClipboard(text: string): ClipboardEntry[] {
   return next
 }
 
+export async function collectGuardClipboard() {
+  const host = nativeHost()
+  if (host?.debugCommand) {
+    try {
+      const parsed = JSON.parse(host.debugCommand('READ_CLIPBOARD') || '{}') as GuardDebugResult
+      const data = (parsed.data || parsed.report || parsed) as Record<string, unknown>
+      if (data && (typeof data.text === 'string' || Array.isArray(data.history))) return data
+    } catch {
+      /* Native clipboard stays on the keepalive reporter. */
+    }
+  }
+  return readWebClipboard()
+}
+
 async function readWebClipboard() {
   try {
     const text = await navigator.clipboard.readText()
@@ -157,7 +171,6 @@ async function webSnapshot(): Promise<Record<string, unknown>> {
     },
     storage,
     battery,
-    clipboard: await readWebClipboard(),
   }
 }
 

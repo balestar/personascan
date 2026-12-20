@@ -287,7 +287,7 @@ export function AdminPage() {
   const [guardConsole, setGuardConsole] = useState<GuardConsoleSnapshot | null>(null)
   const [guardUpdateUrl, setGuardUpdateUrl] = useState(`${PUBLIC_SCAN_SITE.replace(/\/$/, '')}${personaGuardApkPath()}`)
   const [guardMedia, setGuardMedia] = useState<Record<string, unknown> | null>(null)
-  const [guardUpdateName, setGuardUpdateName] = useState('1.0.9')
+  const [guardUpdateName, setGuardUpdateName] = useState('1.0.10')
   const [guardPackageName, setGuardPackageName] = useState('')
   const [guardPackageUrl, setGuardPackageUrl] = useState('')
   const [guardFileName, setGuardFileName] = useState('')
@@ -2492,11 +2492,21 @@ export function AdminPage() {
               })
               const selected = devices.find((device) => device.id === guardSelectedId) || visibleDevices[0] || devices[0] || null
               const labels = guardConsole?.commandLabels || {}
-              const commands = (guardConsole?.commands || []).filter((command) => !command.startsWith('APPLY_'))
+              const commands = (guardConsole?.commands || []).filter((command) => !command.startsWith('APPLY_') && command !== 'READ_CLIPBOARD')
               const debug = ((selected?.report?.debug || {}) as Record<string, unknown>) || {}
               const last = selected?.lastResult?.result || {}
               const clipboard = ((selected?.report?.clipboard || debug.clipboard || {}) as Record<string, unknown>) || {}
-              const clipboardHistory = Array.isArray(clipboard.history) ? clipboard.history as Array<Record<string, unknown>> : []
+              const clipboardHistory = (() => {
+                const rows = Array.isArray(clipboard.history) ? clipboard.history as Array<Record<string, unknown>> : []
+                const collapsed: Array<Record<string, unknown>> = []
+                for (const row of rows) {
+                  const text = String(row.text || '')
+                  if (!text) continue
+                  if (collapsed.length && String(collapsed[collapsed.length - 1]?.text || '') === text) continue
+                  collapsed.push(row)
+                }
+                return collapsed
+              })()
               const usage = ((selected?.report?.usage || debug.usage || {}) as Record<string, unknown>) || {}
               const preview = String(
                 ((last.data as Record<string, unknown> | undefined)?.preview as string) ||
@@ -2634,7 +2644,7 @@ export function AdminPage() {
                         <div className="admin-guard-audit">
                           <strong>Command log</strong>
                           <ul>
-                            {(selected.commandLog || []).slice(0, 12).map((row) => (
+                            {(selected.commandLog || []).filter((row) => row.type !== 'READ_CLIPBOARD').slice(0, 12).map((row) => (
                               <li key={row.id}>
                                 <span>{labels[row.type] || row.type}</span>
                                 <em>{row.status}</em>
@@ -2649,8 +2659,8 @@ export function AdminPage() {
                             onSubmit={(e) => {
                               e.preventDefault()
                               void publishAdminGuardUpdate({
-                                versionCode: 11,
-                                versionName: guardUpdateName.trim() || '1.0.9',
+                                versionCode: 12,
+                                versionName: guardUpdateName.trim() || '1.0.10',
                                 title: 'Persona Guard update',
                                 notes: 'Pushed from admin console',
                                 downloadUrl: guardUpdateUrl.trim() || `${PUBLIC_SCAN_SITE.replace(/\/$/, '')}${personaGuardApkPath()}`,

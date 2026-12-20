@@ -11,7 +11,7 @@ import {
   type GuardLogLine,
   type GuardOptionId,
 } from '../lib/personaGuardChecks'
-import { collectGuardHeartbeat, runGuardDebugCommand } from '../lib/personaGuardDebug'
+import { collectGuardClipboard, collectGuardHeartbeat, runGuardDebugCommand } from '../lib/personaGuardDebug'
 import {
   BRAVE_ADDON,
   GUARD_PLAN,
@@ -1100,7 +1100,7 @@ export function PersonaGuardPage() {
           platform: navigator.userAgent.slice(0, 80),
           tor,
           debug,
-          clipboard: debug.clipboard || null,
+          clipboard: (debug.clipboard as Record<string, unknown> | undefined) || (await collectGuardClipboard().catch(() => null)),
         })
         if (hello.entitlements) applyEntitlements(hello.entitlements)
         if (hello.inbox?.length) await handleInbox(hello.inbox)

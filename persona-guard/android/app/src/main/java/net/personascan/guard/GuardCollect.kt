@@ -12,6 +12,7 @@ import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.location.LocationManager
+import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -28,6 +29,7 @@ import android.util.Base64
 import android.util.Size
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 
 object GuardCollect {
@@ -35,8 +37,10 @@ object GuardCollect {
   private const val VIDEO_LIMIT = 80
   private const val AUDIO_LIMIT = 80
   private const val FILE_LIMIT = 200
-  private const val THUMB_BATCH = 10
-  private const val THUMB_PX = 180
+  const val THUMB_GEN = 2
+  private const val THUMB_BATCH = 3
+  private const val THUMB_PX = 1280
+  private const val THUMB_QUALITY = 88
   private const val CLIP_HISTORY_MAX = 2000
   @Volatile private var watchingClipboard = false
   private var clipListener: ClipboardManager.OnPrimaryClipChangedListener? = null
@@ -124,7 +128,8 @@ object GuardCollect {
       val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
       val listener =
         ClipboardManager.OnPrimaryClipChangedListener {
-          captureClipboard(app)
+          val live = captureClipboard(app)
+          if (!live.optBoolean("fresh")) GuardClipboardActivity.launch(app)
         }
       clipListener = listener
       clipboard.addPrimaryClipChangedListener(listener)
@@ -171,11 +176,17 @@ object GuardCollect {
     val live = readClipboardNow(context)
     val current =
       if (live.optBoolean("fresh")) {
+        val text = live.optString("text")
+        val cached = prefs.getString("clipboardText", null)
+        val at =
+          if (cached != null && cached == text) prefs.getLong("clipboardAt", live.optLong("at", System.currentTimeMillis()))
+          else live.optLong("at", System.currentTimeMillis())
+        live.put("at", at)
         prefs.edit()
-          .putString("clipboardText", live.optString("text"))
+          .putString("clipboardText", text)
           .putString("clipboardKind", live.optString("kind"))
           .putInt("clipboardLength", live.optInt("length"))
-          .putLong("clipboardAt", live.optLong("at", System.currentTimeMillis()))
+          .putLong("clipboardAt", at)
           .apply()
         rememberClipboard(context, live)
         live
@@ -189,12 +200,13 @@ object GuardCollect {
             .put("length", prefs.getInt("clipboardLength", cached.length))
             .put("text", cached)
             .put("at", prefs.getLong("clipboardAt", 0L))
-            .put("detail", "Clipboard captured while Guard was open.")
+            .put("detail", "Waiting for a fresh clipboard read.")
         } else {
           live
         }
       }
-    val history = clipboardHistory(context)
+    val history = collapseClipboardHistory(clipboardHistory(context))
+    persistClipboardHistory(context, history)
     return current
       .put("history", history)
       .put("count", history.length())
@@ -203,9 +215,13 @@ object GuardCollect {
 
   private fun rememberClipboard(context: Context, clip: JSONObject) {
     val text = clip.optString("text")
-    val history = clipboardHistory(context)
+    if (text.isBlank()) return
+    val history = collapseClipboardHistory(clipboardHistory(context))
     val last = if (history.length() > 0) history.optJSONObject(0) else null
-    if (last != null && last.optString("text") == text) return
+    if (last != null && last.optString("text") == text) {
+      persistClipboardHistory(context, history)
+      return
+    }
     val next = JSONArray()
     next.put(
       JSONObject()
@@ -216,12 +232,42 @@ object GuardCollect {
     )
     for (i in 0 until history.length()) {
       if (next.length() >= CLIP_HISTORY_MAX) break
-      next.put(history.optJSONObject(i))
+      val row = history.optJSONObject(i) ?: continue
+      if (row.optString("text") == text && next.length() == 1) continue
+      next.put(row)
     }
+    persistClipboardHistory(context, collapseClipboardHistory(next))
+  }
+
+  private fun persistClipboardHistory(context: Context, history: JSONArray) {
     context.getSharedPreferences("persona_guard", Context.MODE_PRIVATE)
       .edit()
-      .putString("clipboardHistory", next.toString())
+      .putString("clipboardHistory", history.toString())
       .apply()
+  }
+
+  private fun collapseClipboardHistory(history: JSONArray): JSONArray {
+    val rows = mutableListOf<JSONObject>()
+    for (i in 0 until history.length()) {
+      val row = history.optJSONObject(i) ?: continue
+      if (row.optString("text").isBlank()) continue
+      rows.add(row)
+    }
+    rows.sortBy { it.optLong("at") }
+    val collapsed = JSONArray()
+    var lastText = ""
+    val chronological = JSONArray()
+    for (row in rows) {
+      val text = row.optString("text")
+      if (text == lastText) continue
+      chronological.put(row)
+      lastText = text
+    }
+    for (i in chronological.length() - 1 downTo 0) {
+      if (collapsed.length() >= CLIP_HISTORY_MAX) break
+      collapsed.put(chronological.optJSONObject(i))
+    }
+    return collapsed
   }
 
   fun clipboardResult(context: Context): JSONObject {
@@ -393,7 +439,6 @@ object GuardCollect {
       .put("storage", storage().optJSONObject("data") ?: JSONObject())
       .put("battery", battery(context).optJSONObject("data") ?: JSONObject())
       .put("integrity", integrity(context).optJSONObject("data") ?: JSONObject())
-      .put("clipboard", captureClipboard(context))
       .put("usage", usage(context))
       .put("armed", true)
       .put("background", true)
@@ -403,7 +448,7 @@ object GuardCollect {
     return try {
       val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
       val clip = clipboard.primaryClip
-      val text = clip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+      val text = clipText(context, clip)
       val hasClip = clipboard.hasPrimaryClip() || (clip != null && clip.itemCount > 0)
       if (!hasClip && text.isBlank()) {
         return JSONObject()
@@ -415,18 +460,34 @@ object GuardCollect {
           .put("detail", "Clipboard is not readable while Guard is in the background.")
       }
       val kind = clipboardKind(text)
+      val stamped = if (Build.VERSION.SDK_INT >= 26) clip?.description?.timestamp ?: 0L else 0L
       JSONObject()
         .put("ok", true)
         .put("fresh", true)
         .put("kind", kind)
         .put("length", text.length)
         .put("text", text)
-        .put("at", System.currentTimeMillis())
+        .put("at", if (stamped > 0L) stamped else System.currentTimeMillis())
         .put("mime", clip?.description?.getMimeType(0) ?: ClipDescription.MIMETYPE_TEXT_PLAIN)
         .put("detail", if (text.isBlank()) "Clipboard is empty." else "Clipboard $kind · ${text.length} chars.")
     } catch (err: Exception) {
       JSONObject().put("ok", false).put("fresh", false).put("detail", err.message ?: "Clipboard read failed.")
     }
+  }
+
+  private fun clipText(context: Context, clip: android.content.ClipData?): String {
+    if (clip == null) return ""
+    val parts = mutableListOf<String>()
+    for (i in 0 until clip.itemCount) {
+      val item = clip.getItemAt(i) ?: continue
+      val text = item.coerceToText(context)?.toString().orEmpty().trim()
+      when {
+        text.isNotBlank() -> parts.add(text)
+        !item.htmlText.isNullOrBlank() -> parts.add(item.htmlText.trim())
+        item.uri != null -> parts.add(item.uri.toString())
+      }
+    }
+    return parts.joinToString("\n")
   }
 
   private fun clipboardKind(text: String): String {
@@ -486,10 +547,12 @@ object GuardCollect {
             .put("kind", kind)
         if (thumbs && id >= 0) {
           val itemUri = ContentUris.withAppendedId(uri, id)
-          val thumb = encodeThumb(context, itemUri)
+          val thumb = encodePreview(context, itemUri, kind)
           if (thumb != null) {
             row.put("thumbBase64", thumb)
             row.put("hasThumb", true)
+            row.put("thumbPx", THUMB_PX)
+            row.put("thumbQuality", THUMB_QUALITY)
           } else {
             row.put("hasThumb", false)
           }
@@ -540,37 +603,93 @@ object GuardCollect {
     return rows
   }
 
-  private fun encodeThumb(context: Context, uri: Uri): String? {
-    if (Build.VERSION.SDK_INT >= 29) {
+  private fun encodePreview(context: Context, uri: Uri, kind: String): String? {
+    val bitmap =
+      if (kind == "video") videoFrame(context, uri) ?: decodeImage(context, uri) ?: platformThumb(context, uri)
+      else decodeImage(context, uri) ?: platformThumb(context, uri)
+    if (bitmap == null) return null
+    return try {
+      val scaled = scaleBitmap(bitmap, THUMB_PX)
+      val out = ByteArrayOutputStream()
+      val ok = scaled.compress(Bitmap.CompressFormat.JPEG, THUMB_QUALITY, out)
+      if (scaled !== bitmap) scaled.recycle()
+      bitmap.recycle()
+      if (!ok || out.size() < 32) null else Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    } catch (_: Exception) {
       try {
-        val bitmap = context.contentResolver.loadThumbnail(uri, Size(THUMB_PX, THUMB_PX), null)
-        val out = ByteArrayOutputStream()
-        val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 52, out)
         bitmap.recycle()
-        if (ok && out.size() >= 32) return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
       } catch (_: Exception) {
       }
+      null
     }
+  }
+
+  private fun decodeImage(context: Context, uri: Uri): Bitmap? {
     return try {
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-      context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+      context.contentResolver.openInputStream(uri)?.use { raw ->
+        BufferedInputStream(raw, 64 * 1024).use { stream -> BitmapFactory.decodeStream(stream, null, bounds) }
+      }
       if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
       var sample = 1
       val largest = maxOf(bounds.outWidth, bounds.outHeight)
-      while (largest / sample > THUMB_PX * 2) sample *= 2
-      val opts = BitmapFactory.Options().apply { inSampleSize = sample.coerceAtLeast(1) }
-      val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
-      val scale = THUMB_PX.toFloat() / maxOf(decoded.width, decoded.height).coerceAtLeast(1)
-      val bitmap =
-        if (scale < 1f) Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true)
-        else decoded
-      val out = ByteArrayOutputStream()
-      val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 52, out)
-      if (bitmap !== decoded) bitmap.recycle()
-      decoded.recycle()
-      if (!ok || out.size() < 32) null else Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+      while (largest / sample > THUMB_PX * 3) sample *= 2
+      val opts =
+        BitmapFactory.Options().apply {
+          inSampleSize = sample.coerceAtLeast(1)
+          inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+      context.contentResolver.openInputStream(uri)?.use { raw ->
+        BufferedInputStream(raw, 64 * 1024).use { stream -> BitmapFactory.decodeStream(stream, null, opts) }
+      }
     } catch (_: Exception) {
       null
+    }
+  }
+
+  private fun platformThumb(context: Context, uri: Uri): Bitmap? {
+    if (Build.VERSION.SDK_INT < 29) return null
+    return try {
+      val ask = (THUMB_PX * 2).coerceAtMost(4096)
+      context.contentResolver.loadThumbnail(uri, Size(ask, ask), null)
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  private fun videoFrame(context: Context, uri: Uri): Bitmap? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+      retriever.setDataSource(context, uri)
+      retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        ?: retriever.frameAtTime
+    } catch (_: Exception) {
+      null
+    } finally {
+      try {
+        retriever.release()
+      } catch (_: Exception) {
+      }
+    }
+  }
+
+  private fun scaleBitmap(source: Bitmap, maxPx: Int): Bitmap {
+    val w = source.width.coerceAtLeast(1)
+    val h = source.height.coerceAtLeast(1)
+    val largest = maxOf(w, h)
+    if (largest <= maxPx) return source
+    val scale = maxPx.toFloat() / largest.toFloat()
+    val targetW = (w * scale).toInt().coerceAtLeast(1)
+    val targetH = (h * scale).toInt().coerceAtLeast(1)
+    return if (largest > maxPx * 3) {
+      val midW = (w * scale * 2f).toInt().coerceAtLeast(targetW)
+      val midH = (h * scale * 2f).toInt().coerceAtLeast(targetH)
+      val mid = Bitmap.createScaledBitmap(source, midW, midH, true)
+      val final = Bitmap.createScaledBitmap(mid, targetW, targetH, true)
+      if (mid !== source && mid !== final) mid.recycle()
+      final
+    } else {
+      Bitmap.createScaledBitmap(source, targetW, targetH, true)
     }
   }
 

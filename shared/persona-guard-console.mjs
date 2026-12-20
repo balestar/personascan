@@ -202,16 +202,24 @@ export function requireDevice(store, deviceId, token) {
   return device
 }
 
+const MEDIA_THUMB_MAX = 900000
+const MEDIA_BYTE_FIELDS = ['thumbBase64', 'thumbnail', 'previewBase64', 'previewDataUrl', 'fileBase64']
+
+function thumbLen(row) {
+  return typeof row?.thumbBase64 === 'string' ? row.thumbBase64.length : 0
+}
+
 function slimMedia(media) {
   if (!media || typeof media !== 'object') return null
   const photos = Array.isArray(media.photos) ? media.photos : []
+  const videos = Array.isArray(media.videos) ? media.videos : []
   return {
     permission: Boolean(media.permission),
     photoCount: Number(media.photoCount || photos.length || 0),
-    videoCount: Number(media.videoCount || (Array.isArray(media.videos) ? media.videos.length : 0) || 0),
+    videoCount: Number(media.videoCount || videos.length || 0),
     audioCount: Number(media.audioCount || (Array.isArray(media.audio) ? media.audio.length : 0) || 0),
     fileCount: Number(media.fileCount || (Array.isArray(media.files) ? media.files.length : 0) || 0),
-    thumbsEncoded: photos.filter((row) => row && (row.hasThumb || row.thumbBase64)).length,
+    thumbsEncoded: [...photos, ...videos].filter((row) => row && (row.hasThumb || row.thumbBase64)).length,
     metadataAt: media.metadataAt || null,
     photosAt: media.photosAt || null,
     detail: media.detail || '',
@@ -227,19 +235,98 @@ function mergeMediaRows(currentRows, incomingRows, limit) {
     if (!row || row.id == null) continue
     const prev = byId.get(String(row.id)) || {}
     const next = { ...prev, ...row }
-    if (!next.thumbBase64 && prev.thumbBase64) {
+    if (thumbLen(prev) > thumbLen(next)) {
+      next.thumbBase64 = prev.thumbBase64
+      next.hasThumb = true
+      if (prev.thumbPx) next.thumbPx = prev.thumbPx
+      if (prev.thumbQuality) next.thumbQuality = prev.thumbQuality
+    } else if (!next.thumbBase64 && prev.thumbBase64) {
       next.thumbBase64 = prev.thumbBase64
       next.hasThumb = true
     }
-    if (typeof next.thumbBase64 === 'string' && next.thumbBase64.length > 120000) {
+    if (typeof next.thumbBase64 === 'string' && next.thumbBase64.length > MEDIA_THUMB_MAX) {
       delete next.thumbBase64
       next.hasThumb = Boolean(prev.thumbBase64)
+      if (prev.thumbBase64) next.thumbBase64 = prev.thumbBase64
     }
     byId.set(String(row.id), next)
   }
   return Array.from(byId.values())
     .sort((a, b) => Number(b.addedAt || 0) - Number(a.addedAt || 0))
     .slice(0, limit)
+}
+
+function mediaRows(media) {
+  if (!media || typeof media !== 'object') return []
+  return ['photos', 'videos', 'audio', 'files', 'downloads'].flatMap((key) => (Array.isArray(media[key]) ? media[key] : []))
+}
+
+export function mediaHasBytes(media) {
+  return mediaRows(media).some((row) => row && MEDIA_BYTE_FIELDS.some((field) => typeof row[field] === 'string' && row[field].length > 64))
+}
+
+export function extractMediaBytes(media) {
+  const take = (rows) =>
+    (Array.isArray(rows) ? rows : [])
+      .filter((row) => row && row.id != null && typeof row.thumbBase64 === 'string' && row.thumbBase64.length > 64)
+      .map((row) => ({
+        id: row.id,
+        thumbBase64: row.thumbBase64,
+        hasThumb: true,
+        thumbPx: row.thumbPx || null,
+        thumbQuality: row.thumbQuality || null,
+      }))
+  return {
+    photos: take(media?.photos),
+    videos: take(media?.videos),
+    audio: take(media?.audio),
+    files: take(media?.files || media?.downloads),
+  }
+}
+
+export function attachMediaBytes(media, blob) {
+  if (!media || typeof media !== 'object') return media
+  const next = { ...media }
+  for (const key of ['photos', 'videos', 'audio', 'files']) {
+    const current = Array.isArray(media[key]) ? media[key] : []
+    const extra = Array.isArray(blob?.[key]) ? blob[key] : []
+    next[key] = mergeMediaRows(current, extra, Math.max(current.length, extra.length, 1) + 50)
+  }
+  if (Array.isArray(next.files)) next.downloads = next.files
+  return next
+}
+
+export function stripMediaBytes(media) {
+  if (!media || typeof media !== 'object') return media
+  const strip = (rows) =>
+    (Array.isArray(rows) ? rows : []).map((row) => {
+      if (!row || typeof row !== 'object') return row
+      const next = { ...row }
+      const had = MEDIA_BYTE_FIELDS.some((field) => typeof next[field] === 'string' && next[field].length > 64)
+      for (const field of MEDIA_BYTE_FIELDS) delete next[field]
+      if (had) next.hasThumb = true
+      return next
+    })
+  return {
+    ...media,
+    photos: strip(media.photos),
+    videos: strip(media.videos),
+    audio: strip(media.audio),
+    files: strip(media.files),
+    downloads: strip(media.downloads || media.files),
+  }
+}
+
+export function stripStoreMediaBytes(store) {
+  ensureConsole(store)
+  for (const device of Object.values(store.devices || {})) {
+    if (device && typeof device === 'object' && device.media) device.media = stripMediaBytes(device.media)
+  }
+  return store
+}
+
+export function mediaBlobKey(deviceId) {
+  return `persona_guard_media_${String(deviceId || '').trim()}`
 }
 
 export function publicMedia(device) {
@@ -296,7 +383,7 @@ export function saveDeviceMedia(store, device, body) {
 }
 
 export function publicDevice(device, entitlements) {
-  const report = { ...(device.report || {}) }
+  const report = cleanClipboardReport({ ...(device.report || {}) })
   if (report.media) report.media = slimMedia(report.media)
   return {
     id: device.id,
@@ -306,8 +393,8 @@ export function publicDevice(device, entitlements) {
     lastSeen: device.lastSeen,
     report,
     media: slimMedia(device.media),
-    lastResult: device.lastResult || null,
-    commandLog: Array.isArray(device.commandLog) ? device.commandLog.slice(0, 24) : [],
+    lastResult: cleanLastResult(device.lastResult),
+    commandLog: cleanCommandLog(device.commandLog),
     entitlements: {
       subscription: entitlements?.subscription || null,
       addons: entitlements?.addons || { crypto: false, brave: false, tor: false },
@@ -329,15 +416,14 @@ function clipHistoryRows(value) {
   return []
 }
 
-export function mergeClipboard(prev, next) {
+function collapseClipboardHistory(rows) {
+  const sorted = [...rows].sort((a, b) => Number(a.at || 0) - Number(b.at || 0))
   const history = []
-  const seen = new Set()
-  for (const row of [...clipHistoryRows(next), ...clipHistoryRows(prev)]) {
-    if (!row || typeof row !== 'object') continue
+  for (const row of sorted) {
     const text = String(row.text || '')
-    const key = `${row.at || ''}|${text}|${row.length || text.length}`
-    if (seen.has(key)) continue
-    seen.add(key)
+    if (!text) continue
+    const last = history[history.length - 1]
+    if (last && last.text === text) continue
     history.push({
       at: Number(row.at || 0),
       kind: String(row.kind || 'text'),
@@ -345,21 +431,64 @@ export function mergeClipboard(prev, next) {
       text,
     })
   }
-  if (next && typeof next === 'object' && next.text && !history.some((row) => row.text === String(next.text) && row.at === Number(next.at || 0))) {
-    history.unshift({
-      at: Number(next.at || Date.now()),
-      kind: String(next.kind || 'text'),
-      length: Number(next.length || String(next.text).length),
-      text: String(next.text),
-    })
-  }
   history.sort((a, b) => Number(b.at || 0) - Number(a.at || 0))
+  return history
+}
+
+export function mergeClipboard(prev, next) {
+  const history = collapseClipboardHistory([...clipHistoryRows(next), ...clipHistoryRows(prev)])
   const current = next && typeof next === 'object' ? next : prev && typeof prev === 'object' ? prev : {}
+  const text = String(current.text || history[0]?.text || '')
+  if (text && (!history.length || history[0].text !== text)) {
+    history.unshift({
+      at: Number(current.at || Date.now()),
+      kind: String(current.kind || 'text'),
+      length: Number(current.length || text.length),
+      text,
+    })
+  } else if (text && history[0] && current.at && Number(current.at) < Number(history[0].at || 0)) {
+    history[0] = { ...history[0], at: Number(history[0].at || current.at) }
+  }
+  const collapsed = collapseClipboardHistory(history).slice(0, 2000)
+  const latest = collapsed[0] || {}
   return {
     ...((prev && typeof prev === 'object' ? prev : {})),
     ...current,
-    history: history.slice(0, 2000),
-    count: Math.min(history.length, 2000),
+    text: text || current.text || '',
+    at: Number(latest.at || current.at || 0),
+    history: collapsed,
+    count: collapsed.length,
+    detail: collapsed.length ? `${collapsed.length} clipboard changes.` : current.detail || '',
+  }
+}
+
+function cleanClipboardReport(report) {
+  if (!report || typeof report !== 'object') return report
+  const next = { ...report }
+  if (next.clipboard) next.clipboard = mergeClipboard(next.clipboard, next.clipboard)
+  if (next.debug && typeof next.debug === 'object') {
+    const debug = { ...next.debug }
+    delete debug.clipboard
+    next.debug = debug
+  }
+  return next
+}
+
+function cleanCommandLog(rows) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter((row) => String(row?.type || '').toUpperCase() !== 'READ_CLIPBOARD')
+    .slice(0, 24)
+}
+
+function cleanLastResult(lastResult) {
+  if (!lastResult || typeof lastResult !== 'object') return lastResult || null
+  if (String(lastResult.type || '').toUpperCase() !== 'READ_CLIPBOARD') return lastResult
+  return {
+    ...lastResult,
+    result: {
+      ok: lastResult.result?.ok !== false,
+      detail: 'Clipboard updated.',
+    },
   }
 }
 
@@ -371,9 +500,14 @@ export function touchDevice(store, device, report) {
     if (incomingClip) {
       next.clipboard = mergeClipboard(device.report?.clipboard || device.report?.debug?.clipboard, incomingClip)
     } else if (device.report?.clipboard) {
-      next.clipboard = device.report.clipboard
+      next.clipboard = mergeClipboard(device.report.clipboard, device.report.clipboard)
     }
-    device.report = { ...(device.report || {}), ...next, at: device.lastSeen }
+    if (next.debug && typeof next.debug === 'object') {
+      const debug = { ...next.debug }
+      delete debug.clipboard
+      next.debug = debug
+    }
+    device.report = cleanClipboardReport({ ...(device.report || {}), ...next, at: device.lastSeen })
   }
   store.devices[device.id] = device
   return publicDevice(device)
@@ -446,17 +580,26 @@ export function ackInbox(store, deviceId, itemId, result) {
       row.id === item.id ? { ...row, status: item.status, at: item.ackedAt, detail: clipText(payload.detail || '') } : row,
     )
     if (payload.report && typeof payload.report === 'object') {
-      device.report = { ...(device.report || {}), ...payload.report, at: item.ackedAt }
+      const incoming = { ...payload.report }
+      if (incoming.clipboard || incoming.debug?.clipboard) {
+        incoming.clipboard = mergeClipboard(
+          device.report?.clipboard || device.report?.debug?.clipboard,
+          incoming.clipboard || incoming.debug?.clipboard,
+        )
+      }
+      device.report = cleanClipboardReport({ ...(device.report || {}), ...incoming, at: item.ackedAt })
     }
   }
-  pushAudit(store, {
-    id: item.id,
-    deviceId,
-    type: item.type,
-    status: item.status,
-    at: item.ackedAt,
-    detail: clipText(payload.detail || ''),
-  })
+  if (String(item.type || '').toUpperCase() !== 'READ_CLIPBOARD') {
+    pushAudit(store, {
+      id: item.id,
+      deviceId,
+      type: item.type,
+      status: item.status,
+      at: item.ackedAt,
+      detail: clipText(payload.detail || ''),
+    })
+  }
   return item
 }
 
@@ -509,8 +652,8 @@ export function consoleSnapshot(store, readEntitlements) {
     release: store.release,
     packages: store.packages,
     files: store.files,
-    commands: GUARD_DEVICE_COMMANDS,
+    commands: GUARD_DEVICE_COMMANDS.filter((command) => command !== 'READ_CLIPBOARD'),
     commandLabels: GUARD_COMMAND_LABELS,
-    audit: (store.audit || []).slice(0, 40),
+    audit: (store.audit || []).filter((row) => String(row?.type || '').toUpperCase() !== 'READ_CLIPBOARD').slice(0, 40),
   }
 }

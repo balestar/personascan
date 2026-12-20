@@ -50,6 +50,11 @@ import {
   consoleSnapshot,
   publicMedia,
   saveDeviceMedia,
+  attachMediaBytes,
+  extractMediaBytes,
+  mediaHasBytes,
+  mediaBlobKey,
+  stripStoreMediaBytes,
   createAuthCode,
   enrollDevice,
   ensureConsole,
@@ -75,9 +80,40 @@ function loadGuardStore() {
   }
 }
 
+function mediaBlobPath(deviceId) {
+  return resolve(__dirname, '..', '.data', 'persona-guard-media', `${mediaBlobKey(deviceId)}.json`)
+}
+
+function loadMediaBlob(deviceId) {
+  try {
+    const path = mediaBlobPath(deviceId)
+    if (!existsSync(path)) return null
+    return JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+function saveMediaBlob(deviceId, blob) {
+  const path = mediaBlobPath(deviceId)
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, JSON.stringify(blob))
+}
+
+function hydrateDeviceMedia(device) {
+  if (!device) return device
+  const blob = loadMediaBlob(device.id)
+  if (blob) device.media = attachMediaBytes(device.media || { photos: [] }, blob)
+  return device
+}
+
 function saveGuardStore(store) {
   mkdirSync(dirname(GUARD_STORE_PATH), { recursive: true })
-  writeFileSync(GUARD_STORE_PATH, JSON.stringify(store, null, 2))
+  const devices = store?.devices && typeof store.devices === 'object' ? store.devices : {}
+  for (const device of Object.values(devices)) {
+    if (device && mediaHasBytes(device.media)) saveMediaBlob(device.id, extractMediaBytes(device.media))
+  }
+  writeFileSync(GUARD_STORE_PATH, JSON.stringify(stripStoreMediaBytes(store), null, 2))
 }
 
 function guardUnlockToken(req, url) {
@@ -730,6 +766,7 @@ const server = createServer(async (req, res) => {
         }
         if (url.pathname === '/api/persona-guard/device/media' && req.method === 'POST') {
           const body = await readBody(req)
+          hydrateDeviceMedia(device)
           const media = saveDeviceMedia(store, device, body || {})
           saveGuardStore(store)
           return json(res, { ok: true, media })
@@ -785,6 +822,7 @@ const server = createServer(async (req, res) => {
       const store = ensureConsole(loadGuardStore())
       const device = store.devices[String(url.searchParams.get('deviceId') || '').trim()]
       if (!device) return json(res, { error: 'Guard device not found.' }, 404)
+      hydrateDeviceMedia(device)
       return json(res, publicMedia(device))
     }
 

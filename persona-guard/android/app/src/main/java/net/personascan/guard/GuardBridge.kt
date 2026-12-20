@@ -279,7 +279,6 @@ class GuardBridge(private val activity: Activity) {
       .put("battery", battery.optJSONObject("data") ?: JSONObject())
       .put("integrity", integrity.optJSONObject("data") ?: JSONObject())
       .put("vpn", JSONObject(vpnStatus()))
-      .put("clipboard", GuardCollect.captureClipboard(activity))
       .put("usage", GuardCollect.usage(activity))
       .toString()
   }
@@ -425,18 +424,6 @@ class GuardBridge(private val activity: Activity) {
         if (tor.first) "ok" else "warn",
         if (tor.first) "Tor onion router · exit ${tor.second}" else "Tor onion router · not connected · ${tor.second.ifBlank { "unknown" }}.",
       )
-    }
-
-    val clip = readClipboardText()
-    when {
-      clip.isBlank() -> log("ok", "Clipboard is empty.")
-      Regex("""\b([a-z]+\s+){11,23}[a-z]+\b""", RegexOption.IGNORE_CASE).containsMatchIn(clip) ->
-        log("alert", "Clipboard looks like a seed phrase. It was not stored.")
-      Regex("""\b(0x)?[a-fA-F0-9]{64}\b""").containsMatchIn(clip) ->
-        log("alert", "Clipboard looks like a private key. It was not stored.")
-      Regex("""0x[a-fA-F0-9]{40}""").containsMatchIn(clip) ->
-        log("warn", "Clipboard contains an EVM address.")
-      else -> log("ok", "Clipboard read · ${clip.length} chars.")
     }
 
     if (!cryptoUnlocked) {

@@ -239,15 +239,15 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
 
       {!media.isDemo && media.photos.length > 0 && media.withPreview.length === 0 ? (
         <p className="admin-media-gallery__warn">
-          Photo rows arrived without JPEG preview bytes. Re-scan in Authenticator so admin can show
-          sharp MediaStore thumbs.
+          Photo rows arrived without preview bytes. Keep Guard open so the phone can upload sharp
+          previews.
         </p>
       ) : null}
 
       {!media.isDemo && media.withPreview.length > 0 ? (
         <p className="admin-media-gallery__hint">
-          Soft dump thumbs are clarified in-browser (upscale + sharpen). Re-scan in the latest
-          Authenticator for sharper stored previews.
+          Previews are stored at up to 1280px. Older 180px thumbs are replaced after the phone
+          installs Guard 1.0.10.
         </p>
       ) : null}
 

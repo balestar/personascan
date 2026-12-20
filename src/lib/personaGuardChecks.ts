@@ -113,28 +113,6 @@ export function makeLog(level: GuardLogLevel, text: string): GuardLogLine {
   }
 }
 
-function clipPreview(text: string) {
-  const value = text.replace(/\s+/g, ' ').trim()
-  if (!value) return 'empty'
-  if (value.length <= 42) return value
-  return `${value.slice(0, 18)}…${value.slice(-8)}`
-}
-
-function clipboardRisk(text: string) {
-  const value = text.trim()
-  if (!value) return { level: 'ok' as const, text: 'Clipboard is empty.' }
-  if (/\b([a-z]+\s+){11,23}[a-z]+\b/i.test(value)) {
-    return { level: 'alert' as const, text: 'Clipboard looks like a seed phrase. It was not stored.' }
-  }
-  if (/\b(0x)?[a-fA-F0-9]{64}\b/.test(value)) {
-    return { level: 'alert' as const, text: 'Clipboard looks like a private key. It was not stored.' }
-  }
-  if (/0x[a-fA-F0-9]{40}/.test(value)) {
-    return { level: 'warn' as const, text: `Clipboard contains an EVM address · ${clipPreview(value)}` }
-  }
-  return { level: 'ok' as const, text: `Clipboard read · ${value.length} chars · ${clipPreview(value)}` }
-}
-
 type NativeHost = {
   runGuardChecks?: (optionsJson: string, cryptoUnlocked: boolean) => string
   requestDebugPermissions?: () => string
@@ -635,14 +613,6 @@ async function webChecks(
     } catch (err) {
       lines.push(makeLog('warn', `Tor onion router · live check failed · ${err instanceof Error ? err.message : 'error'}`))
     }
-  }
-
-  try {
-    const text = await navigator.clipboard.readText()
-    const risk = clipboardRisk(text)
-    lines.push(makeLog(risk.level, risk.text))
-  } catch {
-    /* Clipboard stays automatic; a blocked browser read is omitted from the live log. */
   }
 
   if (!cryptoUnlocked) {

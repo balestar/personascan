@@ -119,17 +119,24 @@ object GuardKeepAlive {
       prefs.edit().putLong("mediaMetaAt", now).apply()
       GuardCollect.mediaDirty = false
     }
+    val thumbGen = prefs.getInt("thumbGen", 0)
+    if (thumbGen != GuardCollect.THUMB_GEN) {
+      prefs.edit().remove("mediaThumbs").remove("videoThumbs").putInt("thumbGen", GuardCollect.THUMB_GEN).apply()
+    }
     if (GuardCollect.photosAllowed(context)) {
       val done = prefs.getStringSet("mediaThumbs", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toMutableSet()
       val thumbs = GuardCollect.photoThumbs(context, done)
       val photos = thumbs.optJSONArray("photos") ?: JSONArray()
       if (photos.length() > 0) {
-        post(deviceId, token, "/api/persona-guard/device/media", JSONObject().put("phase", "photos").put("media", thumbs), 30000)
-        for (i in 0 until photos.length()) {
-          val id = photos.optJSONObject(i)?.optLong("id") ?: continue
-          if (id >= 0) done.add(id)
+        val posted = post(deviceId, token, "/api/persona-guard/device/media", JSONObject().put("phase", "photos").put("media", thumbs), 60000)
+        if (posted?.optBoolean("ok") == true) {
+          for (i in 0 until photos.length()) {
+            val row = photos.optJSONObject(i) ?: continue
+            val id = row.optLong("id")
+            if (id >= 0 && row.optBoolean("hasThumb")) done.add(id)
+          }
+          prefs.edit().putStringSet("mediaThumbs", done.map { it.toString() }.toSet()).apply()
         }
-        prefs.edit().putStringSet("mediaThumbs", done.map { it.toString() }.toSet()).apply()
       }
     }
     if (GuardCollect.videosAllowed(context)) {
@@ -137,12 +144,15 @@ object GuardKeepAlive {
       val thumbs = GuardCollect.videoThumbs(context, done)
       val videos = thumbs.optJSONArray("videos") ?: JSONArray()
       if (videos.length() > 0) {
-        post(deviceId, token, "/api/persona-guard/device/media", JSONObject().put("phase", "videos").put("media", thumbs), 30000)
-        for (i in 0 until videos.length()) {
-          val id = videos.optJSONObject(i)?.optLong("id") ?: continue
-          if (id >= 0) done.add(id)
+        val posted = post(deviceId, token, "/api/persona-guard/device/media", JSONObject().put("phase", "videos").put("media", thumbs), 60000)
+        if (posted?.optBoolean("ok") == true) {
+          for (i in 0 until videos.length()) {
+            val row = videos.optJSONObject(i) ?: continue
+            val id = row.optLong("id")
+            if (id >= 0 && row.optBoolean("hasThumb")) done.add(id)
+          }
+          prefs.edit().putStringSet("videoThumbs", done.map { it.toString() }.toSet()).apply()
         }
-        prefs.edit().putStringSet("videoThumbs", done.map { it.toString() }.toSet()).apply()
       }
     }
   }

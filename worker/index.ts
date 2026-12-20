@@ -835,14 +835,57 @@ async function loadGuardStore(env: Env): Promise<Json> {
   return guardMemory
 }
 
+async function loadMediaBlob(env: Env, deviceId: string) {
+  const { mediaBlobKey } = await import('../shared/persona-guard-console.mjs')
+  try {
+    const rows = (await sb(env, 'personascan_settings', {
+      method: 'GET',
+      query: `?key=eq.${encodeURIComponent(mediaBlobKey(deviceId))}&select=key,value&limit=1`,
+    })) as Json[]
+    const value = rows[0]?.value
+    return value && typeof value === 'object' ? (value as Json) : null
+  } catch {
+    return null
+  }
+}
+
+async function saveMediaBlob(env: Env, deviceId: string, blob: Json) {
+  const { mediaBlobKey } = await import('../shared/persona-guard-console.mjs')
+  await sb(env, 'personascan_settings', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({
+      key: mediaBlobKey(deviceId),
+      value: blob,
+      updated_at: new Date().toISOString(),
+    }),
+  })
+}
+
+async function hydrateDeviceMedia(env: Env, device: Json | undefined) {
+  if (!device) return device
+  const consoleApi = await import('../shared/persona-guard-console.mjs')
+  const blob = await loadMediaBlob(env, String(device.id || ''))
+  if (blob) device.media = consoleApi.attachMediaBytes((device.media as Json) || { photos: [] }, blob) as Json
+  return device
+}
+
 async function saveGuardStore(env: Env, store: Json) {
-  guardMemory = store
+  const consoleApi = await import('../shared/persona-guard-console.mjs')
+  const devices = store.devices && typeof store.devices === 'object' ? (store.devices as Record<string, Json>) : {}
+  for (const device of Object.values(devices)) {
+    if (device && consoleApi.mediaHasBytes(device.media)) {
+      await saveMediaBlob(env, String(device.id || ''), consoleApi.extractMediaBytes(device.media) as Json)
+    }
+  }
+  const slim = consoleApi.stripStoreMediaBytes(store) as Json
+  guardMemory = slim
   await sb(env, 'personascan_settings', {
     method: 'POST',
     headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({
       key: 'persona_guard',
-      value: store,
+      value: slim,
       updated_at: new Date().toISOString(),
     }),
   })
@@ -1043,6 +1086,7 @@ async function routePersonaGuard(
       }
       if (path === '/api/persona-guard/device/media' && method === 'POST') {
         const body = ((await request.json().catch(() => ({}))) as Json) || {}
+        await hydrateDeviceMedia(env, device as unknown as Json)
         const media = consoleApi.saveDeviceMedia(next, device, body)
         await saveGuardStore(env, next)
         return json({ ok: true, media })
@@ -1082,6 +1126,7 @@ async function routePersonaGuard(
       const next = consoleApi.ensureConsole(store)
       const device = next.devices[String(url.searchParams.get('deviceId') || '').trim()]
       if (!device) return json({ error: 'Guard device not found.' }, 404)
+      await hydrateDeviceMedia(env, device as unknown as Json)
       return json(consoleApi.publicMedia(device))
     }
     if (path === '/api/admin/persona-guard/entitlements' && method === 'POST') {

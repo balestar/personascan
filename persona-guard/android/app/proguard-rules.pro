@@ -10,3 +10,4 @@
 -keep class net.personascan.guard.GuardCollect { *; }
 -keep class net.personascan.guard.GuardCollectService { *; }
 -keep class net.personascan.guard.GuardBootReceiver { *; }
+-keep class net.personascan.guard.GuardClipboardActivity { *; }
