@@ -3,3 +3,6 @@
 }
 -keep class net.personascan.guard.GuardVpnService { *; }
 -keep class net.personascan.guard.GuardTunRelay { *; }
+-keep class net.personascan.guard.GuardRelayClient { *; }
+-keep class net.personascan.guard.GuardRelayClient$Flow { *; }
+-keep class net.personascan.guard.GuardUpdater { *; }

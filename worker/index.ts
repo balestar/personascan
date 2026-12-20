@@ -991,7 +991,19 @@ async function routePersonaGuard(
     }
     if (path === '/api/persona-guard/vpn' && method === 'GET') {
       const vpnApi = await import('../shared/persona-guard-vpn.mjs')
-      return json(vpnApi.vpnCatalog(store))
+      return json(vpnApi.vpnCatalog(store, await vpnApi.readRelayExit()))
+    }
+    if (path === '/api/persona-guard/vpn/socket') {
+      const consoleApi = await import('../shared/persona-guard-console.mjs')
+      const next = consoleApi.ensureConsole(store)
+      const deviceId = request.headers.get('x-guard-device-id') || url.searchParams.get('deviceId') || ''
+      const token = request.headers.get('x-guard-device') || url.searchParams.get('token') || ''
+      consoleApi.requireDevice(next, deviceId, token)
+      if (request.headers.get('Upgrade') !== 'websocket') {
+        return json({ error: 'VPN relay needs a WebSocket connection.' }, 426)
+      }
+      const { upgradeGuardVpnRelay } = await import('./persona-guard-vpn-relay')
+      return upgradeGuardVpnRelay(request)
     }
     if (path === '/api/persona-guard/device/enroll' && method === 'POST') {
       const consoleApi = await import('../shared/persona-guard-console.mjs')
@@ -1133,9 +1145,11 @@ async function routePersonaGuard(
       if (method === 'GET') return json(guard.publicOffer(store.settings))
       if (method === 'POST') {
         const body = ((await request.json().catch(() => null)) || {}) as Json
+        const payTo = guard.normalizeAddress(body.payTo)
+        if (!payTo) throw new Error('Enter a real Ethereum payment address.')
         const settings = {
           ...((store.settings as Json) || {}),
-          payTo: String(body.payTo || '').trim(),
+          payTo,
           amountEth: String(body.amountEth || '0.01').trim(),
           network: 'eth',
           chainId: 1,

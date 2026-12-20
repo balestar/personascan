@@ -13,6 +13,7 @@ import android.os.ParcelFileDescriptor
 class GuardVpnService : VpnService() {
   private var tun: ParcelFileDescriptor? = null
   private var relay: GuardTunRelay? = null
+  private var remote: GuardRelayClient? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     startInForeground()
@@ -37,8 +38,16 @@ class GuardVpnService : VpnService() {
       return START_NOT_STICKY
     }
     tun = established
-    relay = GuardTunRelay(this, established).also { it.start() }
+    val prefs = getSharedPreferences("persona_guard", MODE_PRIVATE)
+    remote =
+      GuardRelayClient(
+        this,
+        prefs.getString("deviceId", "").orEmpty(),
+        prefs.getString("token", "").orEmpty(),
+      ).also { it.start() }
+    relay = GuardTunRelay(this, established, remote).also { it.start() }
     connected = true
+    remoteReady = remote?.connected == true
     country = intent?.getStringExtra(EXTRA_COUNTRY).orEmpty().ifBlank { country.ifBlank { "US" } }
     return START_STICKY
   }
@@ -83,6 +92,12 @@ class GuardVpnService : VpnService() {
     }
     relay = null
     try {
+      remote?.close()
+    } catch (_: Exception) {
+    }
+    remote = null
+    remoteReady = false
+    try {
       tun?.close()
     } catch (_: Exception) {
     }
@@ -101,6 +116,9 @@ class GuardVpnService : VpnService() {
 
     @Volatile
     var connected: Boolean = false
+
+    @Volatile
+    var remoteReady: Boolean = false
 
     @Volatile
     var country: String = ""

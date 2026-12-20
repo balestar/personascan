@@ -73,6 +73,7 @@ class MainActivity : AppCompatActivity() {
     bridge = GuardBridge(this)
     webView.addJavascriptInterface(bridge, "PersonaGuard")
     webView.loadUrl("file:///android_asset/index.html")
+    GuardUpdater.register(this)
     requestDebugPermissions()
   }
 
@@ -118,6 +119,9 @@ class MainActivity : AppCompatActivity() {
     if (url.isBlank()) return "Missing URL"
     val parsed = Uri.parse(url)
     if (!parsed.scheme.equals("https", ignoreCase = true)) return "Only HTTPS downloads are allowed."
+    if (kind.contains("UPDATE", ignoreCase = true) || kind.equals("update", ignoreCase = true)) {
+      return GuardUpdater.applyUpdate(this, url, name)
+    }
     return try {
       val intent = Intent(Intent.ACTION_VIEW, parsed)
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -126,6 +130,14 @@ class MainActivity : AppCompatActivity() {
     } catch (err: Exception) {
       err.message ?: "Could not open $kind"
     }
+  }
+
+  fun saveDeviceSession(deviceId: String, token: String) {
+    getSharedPreferences("persona_guard", MODE_PRIVATE)
+      .edit()
+      .putString("deviceId", deviceId)
+      .putString("token", token)
+      .apply()
   }
 
   override fun onRequestPermissionsResult(

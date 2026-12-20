@@ -51,18 +51,45 @@ function serversOf(store) {
   return Array.isArray(rows) ? rows.filter((row) => row && row.host && row.country) : []
 }
 
-export function vpnCatalog(store) {
+export function vpnCatalog(store, relay = null) {
   const servers = serversOf(store)
+  const relayCountry = String(relay?.country || '').toUpperCase()
+  const relayReady = Boolean(relay?.ready && relayCountry)
   return {
     countries: VPN_COUNTRIES.map((row) => ({
       ...row,
-      ready: servers.some((server) => String(server.country).toUpperCase() === row.code),
+      ready:
+        servers.some((server) => String(server.country).toUpperCase() === row.code) ||
+        (relayReady && row.code === relayCountry),
     })),
     servers: servers.map((row) => ({
       country: String(row.country).toUpperCase(),
       host: String(row.host),
       protocol: String(row.protocol || 'wireguard'),
     })),
+    relay: relay
+      ? {
+          host: String(relay.host || 'secure.personascan.net'),
+          protocol: 'wss',
+          path: '/api/persona-guard/vpn/socket',
+          ready: Boolean(relay.ready),
+          ip: String(relay.ip || ''),
+          country: relayCountry,
+          colo: String(relay.colo || ''),
+        }
+      : null,
+  }
+}
+
+export async function readRelayExit() {
+  try {
+    const text = await fetch('https://www.cloudflare.com/cdn-cgi/trace').then((res) => res.text())
+    const ip = text.match(/(?:^|\n)ip=([^\n]+)/)?.[1]?.trim() || ''
+    const loc = text.match(/(?:^|\n)loc=([^\n]+)/)?.[1]?.trim() || ''
+    const colo = text.match(/(?:^|\n)colo=([^\n]+)/)?.[1]?.trim() || ''
+    return { ready: Boolean(ip && loc), ip, country: loc, colo, host: 'secure.personascan.net' }
+  } catch {
+    return { ready: false, ip: '', country: '', colo: '', host: 'secure.personascan.net' }
   }
 }
 

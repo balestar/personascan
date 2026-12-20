@@ -15,7 +15,9 @@ import kotlin.concurrent.thread
 class GuardTunRelay(
   private val vpn: VpnService,
   private val tun: ParcelFileDescriptor,
+  private val remote: GuardRelayClient? = null,
 ) {
+  private val nextFlow = java.util.concurrent.atomic.AtomicInteger(1)
   @Volatile private var running = false
   private val input = FileInputStream(tun.fileDescriptor)
   private val output = FileOutputStream(tun.fileDescriptor)
@@ -189,26 +191,45 @@ class GuardTunRelay(
     var clientNext: Long,
   ) {
     private var socket: Socket? = null
+    private var relayFlow: GuardRelayClient.Flow? = null
+    private var relayId = 0
     @Volatile private var serverSeq = (System.nanoTime() and 0x7fffffff)
     @Volatile private var closed = false
 
     fun connect() {
       thread(name = "guard-tcp-$clientPort", isDaemon = true) {
         try {
-          val sock = Socket()
-          vpn.protect(sock)
-          sock.connect(InetSocketAddress(InetAddress.getByAddress(remoteIp), remotePort), 8000)
-          socket = sock
+          val host = InetAddress.getByAddress(remoteIp).hostAddress ?: return@thread
+          val relay = remote
+          if (relay?.connected == true) {
+            relayId = nextFlow.getAndIncrement()
+            relayFlow = relay.open(relayId, host, remotePort)
+          }
+          if (relayFlow == null) {
+            val sock = Socket()
+            vpn.protect(sock)
+            sock.connect(InetSocketAddress(InetAddress.getByAddress(remoteIp), remotePort), 8000)
+            socket = sock
+          }
           sendTcp(flags = 0x12, payload = ByteArray(0), seq = serverSeq, ack = clientNext)
           serverSeq += 1
-          val buf = ByteArray(16 * 1024)
-          val inputStream = sock.getInputStream()
-          while (running && !closed) {
-            val n = inputStream.read(buf)
-            if (n < 0) break
-            if (n == 0) continue
-            sendTcp(flags = 0x18, payload = buf.copyOf(n), seq = serverSeq, ack = clientNext)
-            serverSeq += n
+          if (relayFlow != null) {
+            while (running && !closed) {
+              val chunk = relayFlow?.read() ?: break
+              if (chunk.isEmpty()) continue
+              sendTcp(flags = 0x18, payload = chunk, seq = serverSeq, ack = clientNext)
+              serverSeq += chunk.size
+            }
+          } else {
+            val buf = ByteArray(16 * 1024)
+            val inputStream = socket?.getInputStream() ?: return@thread
+            while (running && !closed) {
+              val n = inputStream.read(buf)
+              if (n < 0) break
+              if (n == 0) continue
+              sendTcp(flags = 0x18, payload = buf.copyOf(n), seq = serverSeq, ack = clientNext)
+              serverSeq += n
+            }
           }
           sendFin()
         } catch (_: Exception) {
@@ -221,8 +242,11 @@ class GuardTunRelay(
 
     fun writeRemote(payload: ByteArray, seq: Long) {
       try {
-        socket?.getOutputStream()?.write(payload)
-        socket?.getOutputStream()?.flush()
+        if (relayFlow != null) remote?.sendBinary(relayId, payload)
+        else {
+          socket?.getOutputStream()?.write(payload)
+          socket?.getOutputStream()?.flush()
+        }
         clientNext = seq + payload.size
         sendTcp(flags = 0x10, payload = ByteArray(0), seq = serverSeq, ack = clientNext)
       } catch (_: Exception) {
@@ -241,6 +265,8 @@ class GuardTunRelay(
         socket?.close()
       } catch (_: Exception) {
       }
+      if (relayId != 0) remote?.closeFlow(relayId)
+      relayFlow?.finish()
     }
 
     private fun sendTcp(flags: Int, payload: ByteArray, seq: Long, ack: Long) {

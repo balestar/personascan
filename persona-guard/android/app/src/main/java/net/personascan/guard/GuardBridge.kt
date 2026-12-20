@@ -105,6 +105,12 @@ class GuardBridge(private val activity: Activity) {
   }
 
   @JavascriptInterface
+  fun saveDeviceSession(deviceId: String, token: String): String {
+    (activity as? MainActivity)?.saveDeviceSession(deviceId, token)
+    return "saved"
+  }
+
+  @JavascriptInterface
   fun requestVpn(): String {
     activity.runOnUiThread {
       (activity as? MainActivity)?.requestVpn()
@@ -151,6 +157,8 @@ class GuardBridge(private val activity: Activity) {
         "detail",
         when {
           !permission -> "VPN permission is required before Persona Guard can open the device tunnel."
+          GuardVpnService.connected && hasVpnTransport() && GuardVpnService.remoteReady ->
+            "Persona Guard remote VPN exit is active."
           GuardVpnService.connected && hasVpnTransport() -> "Persona Guard VPN tunnel is active."
           GuardVpnService.connected -> "Persona Guard VPN service is up. Waiting for the device tunnel."
           else -> "Persona Guard VPN is off."

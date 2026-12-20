@@ -2,6 +2,10 @@
 
 const ADDR_RE = /^0x[a-fA-F0-9]{40}$/
 const TX_RE = /^0x[a-fA-F0-9]{64}$/
+const BLOCKED_PAY_TO = new Set([
+  '0x0000000000000000000000000000000000000000',
+  '0x1111111111111111111111111111111111111111',
+])
 const ETH_RPCS = [
   'https://ethereum.publicnode.com',
   'https://eth.drpc.org',
@@ -34,7 +38,9 @@ export function emptyStore() {
 
 export function normalizeAddress(value) {
   const raw = String(value || '').trim()
-  return ADDR_RE.test(raw) ? raw.toLowerCase() : ''
+  if (!ADDR_RE.test(raw)) return ''
+  const next = raw.toLowerCase()
+  return BLOCKED_PAY_TO.has(next) ? '' : next
 }
 
 export function normalizeTx(value) {

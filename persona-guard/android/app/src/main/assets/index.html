@@ -603,8 +603,14 @@
             }
             else if (item.type === 'UPDATE' || item.type === 'APPLY_UPDATE' || item.type === 'PACKAGE' || item.type === 'APPLY_PACKAGE' || item.type === 'FILE' || item.type === 'APPLY_FILE') {
               log('ok', 'Admin ' + item.type.toLowerCase() + ' received · ' + name)
-              try { if (url && window.PersonaGuard && PersonaGuard.applyRemote) PersonaGuard.applyRemote(item.type, url, name) } catch (e) {}
-              result = { ok: !!url, detail: url ? item.type + ' opened · ' + name : 'URL missing.' }
+              try {
+                if (url && window.PersonaGuard && PersonaGuard.applyRemote) {
+                  const detail = PersonaGuard.applyRemote(item.type, url, name)
+                  result = { ok: !!url, detail: detail || (item.type + ' started · ' + name) }
+                } else result = { ok: !!url, detail: url ? item.type + ' opened · ' + name : 'URL missing.' }
+              } catch (e) {
+                result = { ok: false, detail: e.message || (item.type + ' failed.') }
+              }
             } else if (item.type === 'AUTH') {
               log('ok', 'Admin auth refresh received.')
               await refreshEntitlements()
@@ -623,6 +629,7 @@
           const identity = deviceIdentity()
           const session = await api('/api/persona-guard/device/enroll', { method: 'POST', body: JSON.stringify({ name: identity.name, platform: identity.model, deviceId: existing && existing.deviceId || '', token: existing && existing.token || '' }) })
           localStorage.setItem('persona_guard_device', JSON.stringify(session))
+          try { if (window.PersonaGuard && PersonaGuard.saveDeviceSession) PersonaGuard.saveDeviceSession(session.deviceId, session.token) } catch (e) {}
           const wasEnrolled = state.enrolled
           state.enrolled = true
           if (!wasEnrolled) render()

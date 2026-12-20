@@ -670,8 +670,8 @@ const server = createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/persona-guard/vpn' && req.method === 'GET') {
-      const { vpnCatalog } = await import('../shared/persona-guard-vpn.mjs')
-      return json(res, vpnCatalog(loadGuardStore()))
+      const { vpnCatalog, readRelayExit } = await import('../shared/persona-guard-vpn.mjs')
+      return json(res, vpnCatalog(loadGuardStore(), await readRelayExit()))
     }
 
     if (url.pathname === '/api/persona-guard/tor' && req.method === 'GET') {
@@ -858,9 +858,12 @@ const server = createServer(async (req, res) => {
       if (req.method === 'GET') return json(res, publicOffer(store.settings))
       if (req.method === 'POST') {
         const body = await readBody(req)
+        const { normalizeAddress } = await import('../shared/persona-guard.mjs')
+        const payTo = normalizeAddress(body?.payTo)
+        if (!payTo) return json(res, { error: 'Enter a real Ethereum payment address.' }, 400)
         store.settings = {
           ...store.settings,
-          payTo: String(body?.payTo || '').trim(),
+          payTo,
           amountEth: String(body?.amountEth || store.settings.amountEth || '0.01').trim(),
           network: 'eth',
           chainId: 1,

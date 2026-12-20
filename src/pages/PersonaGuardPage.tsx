@@ -948,6 +948,12 @@ export function PersonaGuardPage() {
       const session = await enrollGuardDevice(info.name, info.model)
       const next = { ...session, name: session.name || info.name }
       saveDeviceSession(next)
+      try {
+        const native = (window as Window & { PersonaGuard?: { saveDeviceSession?: (id: string, token: string) => string } }).PersonaGuard
+        native?.saveDeviceSession?.(next.deviceId, next.token)
+      } catch {
+        /* Native session save is only present in the Android app. */
+      }
     } catch {
       /* Auto-link retries on the next live tick. */
     }
@@ -1011,8 +1017,9 @@ export function PersonaGuardPage() {
           result = debug
         } else if (item.type === 'UPDATE' || item.type === 'APPLY_UPDATE') {
           append([makeLog('ok', `Admin update received · ${name}`)])
-          if (url) applyNativeRemote('update', url, name) || window.open(url, '_blank')
-          result = { ok: Boolean(url), detail: url ? `Update opened · ${name}` : 'Update URL missing.' }
+          const native = url ? applyNativeRemote('update', url, name) : ''
+          if (url && !native) window.open(url, '_blank')
+          result = { ok: Boolean(url), detail: native || (url ? `Update opened · ${name}` : 'Update URL missing.') }
         } else if (item.type === 'PACKAGE' || item.type === 'APPLY_PACKAGE') {
           append([makeLog('ok', `Admin package received · ${name}`)])
           if (url) applyNativeRemote('package', url, name) || window.open(url, '_blank')

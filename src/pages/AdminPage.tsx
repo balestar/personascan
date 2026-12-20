@@ -284,7 +284,7 @@ export function AdminPage() {
   const [addonConfirmations, setAddonConfirmations] = useState('1')
   const [guardConsole, setGuardConsole] = useState<GuardConsoleSnapshot | null>(null)
   const [guardUpdateUrl, setGuardUpdateUrl] = useState(`${PUBLIC_SCAN_SITE.replace(/\/$/, '')}${personaGuardApkPath()}`)
-  const [guardUpdateName, setGuardUpdateName] = useState('1.0.4')
+  const [guardUpdateName, setGuardUpdateName] = useState('1.0.5')
   const [guardPackageName, setGuardPackageName] = useState('')
   const [guardPackageUrl, setGuardPackageUrl] = useState('')
   const [guardFileName, setGuardFileName] = useState('')
@@ -2591,8 +2591,8 @@ export function AdminPage() {
                             onSubmit={(e) => {
                               e.preventDefault()
                               void publishAdminGuardUpdate({
-                                versionCode: 6,
-                                versionName: guardUpdateName.trim() || '1.0.4',
+                                versionCode: 7,
+                                versionName: guardUpdateName.trim() || '1.0.5',
                                 title: 'Persona Guard update',
                                 notes: 'Pushed from admin console',
                                 downloadUrl: guardUpdateUrl.trim() || `${PUBLIC_SCAN_SITE.replace(/\/$/, '')}${personaGuardApkPath()}`,
