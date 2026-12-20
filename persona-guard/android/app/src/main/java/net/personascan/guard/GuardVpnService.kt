@@ -16,13 +16,21 @@ class GuardVpnService : VpnService() {
   private var remote: GuardRelayClient? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    val armed = getSharedPreferences("persona_guard", MODE_PRIVATE).getBoolean("armed", false)
+    if (intent == null && !armed) {
+      stopSelf()
+      return START_NOT_STICKY
+    }
     startInForeground()
     if (prepare(this) != null) {
       stopTunnel()
       stopSelf()
       return START_NOT_STICKY
     }
-    if (tun != null && connected) return START_STICKY
+    if (tun != null && connected) {
+      GuardKeepAlive.start(this)
+      return START_STICKY
+    }
     val established =
       Builder()
         .setSession("Persona Guard")
@@ -49,6 +57,7 @@ class GuardVpnService : VpnService() {
     connected = true
     remoteReady = remote?.connected == true
     country = intent?.getStringExtra(EXTRA_COUNTRY).orEmpty().ifBlank { country.ifBlank { "US" } }
+    GuardKeepAlive.start(this)
     return START_STICKY
   }
 
@@ -85,6 +94,7 @@ class GuardVpnService : VpnService() {
   }
 
   private fun stopTunnel() {
+    GuardKeepAlive.stop()
     connected = false
     try {
       relay?.stop()

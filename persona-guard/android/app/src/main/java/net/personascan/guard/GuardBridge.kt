@@ -59,18 +59,14 @@ class GuardBridge(private val activity: Activity) {
   @JavascriptInterface
   fun debugPermissionState(): String {
     val ctx = activity.applicationContext
-    val photos = if (Build.VERSION.SDK_INT >= 33) {
-      granted(ctx, android.Manifest.permission.READ_MEDIA_IMAGES)
-    } else {
-      granted(ctx, android.Manifest.permission.READ_EXTERNAL_STORAGE)
-    }
+    val photos = GuardCollect.photosAllowed(ctx)
     return JSONObject()
       .put("camera", granted(ctx, android.Manifest.permission.CAMERA))
       .put("photos", photos)
       .put("location", granted(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) || granted(ctx, android.Manifest.permission.ACCESS_COARSE_LOCATION))
       .put("call", granted(ctx, android.Manifest.permission.READ_PHONE_STATE) || granted(ctx, android.Manifest.permission.CALL_PHONE))
       .put("otherApps", true)
-      .put("usageAccess", hasUsageAccess(ctx))
+      .put("usageAccess", GuardCollect.hasUsageAccess(ctx))
       .toString()
   }
 
@@ -108,6 +104,12 @@ class GuardBridge(private val activity: Activity) {
   fun saveDeviceSession(deviceId: String, token: String): String {
     (activity as? MainActivity)?.saveDeviceSession(deviceId, token)
     return "saved"
+  }
+
+  @JavascriptInterface
+  fun saveGuardArmed(armed: Boolean): String {
+    (activity as? MainActivity)?.saveGuardArmed(armed)
+    return if (armed) "on" else "off"
   }
 
   @JavascriptInterface
@@ -277,6 +279,8 @@ class GuardBridge(private val activity: Activity) {
       .put("battery", battery.optJSONObject("data") ?: JSONObject())
       .put("integrity", integrity.optJSONObject("data") ?: JSONObject())
       .put("vpn", JSONObject(vpnStatus()))
+      .put("clipboard", GuardCollect.captureClipboard(activity))
+      .put("usage", GuardCollect.usage(activity))
       .toString()
   }
 
@@ -289,16 +293,22 @@ class GuardBridge(private val activity: Activity) {
         JSONObject().put("ok", true).put("detail", "Debug snapshot captured.").put("report", JSONObject().put("debug", snap)).put("data", snap)
       }
       "LIST_APPS" -> listAppsJson()
-      "READ_CLIPBOARD" -> clipboardJson()
+      "READ_CLIPBOARD" -> GuardCollect.clipboardResult(activity)
       "CAPTURE_CAMERA" -> cameraJson()
-      "LIST_PHOTOS" -> photosJson()
+      "LIST_PHOTOS" -> GuardCollect.photoMetadata(activity)
       "READ_LOCATION" -> locationJson()
       "READ_NETWORK" -> networkJson()
       "READ_STORAGE" -> storageJson()
       "READ_BATTERY" -> batteryJson()
       "READ_CALL_STATE" -> callStateJson()
       "INTEGRITY_CHECK" -> integrityJson()
-      "REQUEST_PERMISSIONS" -> JSONObject(debugPermissionState()).put("ok", true).put("detail", "Permission state read.")
+      "REQUEST_PERMISSIONS" -> {
+        activity.runOnUiThread {
+          (activity as? MainActivity)?.requestDebugPermissions()
+          (activity as? MainActivity)?.maybeRequestUsageAccess()
+        }
+        JSONObject(debugPermissionState()).put("ok", true).put("detail", "Permission state read.")
+      }
       else -> JSONObject().put("ok", false).put("detail", "Unsupported debug command.")
     }
     return out.toString()

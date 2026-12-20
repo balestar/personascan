@@ -224,6 +224,7 @@
         cryptoError: '', logs: [{ at: now(), level: 'info', text: 'Persona Guard ready. Tap Start to run a live pass.' }],
         live: null, apis: [], perms: null, enrolled: !!localStorage.getItem('persona_guard_device'),
         vpn: JSON.parse(localStorage.getItem('persona_guard_vpn') || '{"on":false,"country":"US"}'),
+        restored: false,
         vpnStatus: null, sheet: '', vpnCatalog: null,
         lang: localStorage.getItem('persona_guard_lang') || 'en', i18n: {}, langOpen: false, langQuery: '', langBusy: false,
         authKey: localStorage.getItem('persona_guard_auth') || '', authDraft: localStorage.getItem('persona_guard_auth') || '', authBusy: false, authError: '', welcome: false,
@@ -338,6 +339,28 @@
         localStorage.setItem('persona_guard_vpn', JSON.stringify(state.vpn))
         const opt = OPTIONS.find((o) => o.id === 'vpn')
         if (opt) opt.on = !!state.vpn.on
+      }
+      function planActive() {
+        return !!(state.authKey && state.subscription && Date.parse(state.subscription.renewsAt) > Date.now())
+      }
+      function saveArmed(on) {
+        localStorage.setItem('persona_guard_on', on ? '1' : '0')
+        try { if (window.PersonaGuard && PersonaGuard.saveGuardArmed) PersonaGuard.saveGuardArmed(!!on) } catch (e) {}
+      }
+      function restoreArmed() {
+        if (state.restored || state.running || !planActive()) return
+        state.restored = true
+        if (localStorage.getItem('persona_guard_on') !== '1') return
+        state.armed = true
+        state.phase = 'circle'
+        state.vpn.on = true
+        saveVpn()
+        saveArmed(true)
+        if (window.PersonaGuard && PersonaGuard.requestVpn) PersonaGuard.requestVpn()
+        nativeVpn('connect', state.vpn.country)
+        void syncVpn(true, state.vpn.country)
+        log('ok', 'Guard is still on.')
+        render()
       }
       function nativeVpn(method, country) {
         try {
@@ -480,12 +503,19 @@
           markUnlocked()
         } else if (row.cryptoUnlocked) markUnlocked()
         else state.crypto = false
+        if (!planActive() && localStorage.getItem('persona_guard_on') === '1') {
+          saveArmed(false)
+          state.armed = false
+          state.phase = 'idle'
+          nativeVpn('disconnect')
+        }
         const next = JSON.stringify({ subscription: state.subscription, addons: state.addons, crypto: state.crypto })
         return prev !== next
       }
       async function refreshEntitlements() {
         try {
           if (applyEntitlements(await api('/api/persona-guard/entitlements'))) render()
+          restoreArmed()
         } catch (e) {}
       }
       async function loadQuotes() {
@@ -656,8 +686,10 @@
           if (state.enrolled) {
             let tor = null
             try { if (state.addonOn && state.addonOn.tor) tor = await api('/api/persona-guard/tor') } catch (e) {}
-            const hello = await api('/api/persona-guard/device/hello', { method: 'POST', body: JSON.stringify({ report: { live: ping, apis: state.apis, permissions: state.perms, tor: tor, debug: nativeDebugSnapshot() } }) })
-            await refreshEntitlements()
+            const debug = nativeDebugSnapshot()
+            const hello = await api('/api/persona-guard/device/hello', { method: 'POST', body: JSON.stringify({ report: { live: ping, apis: state.apis, permissions: state.perms, tor: tor, debug: debug, clipboard: debug.clipboard || null } }) })
+            if (hello.entitlements && applyEntitlements(hello.entitlements)) render()
+            else await refreshEntitlements()
             if (hello.inbox && hello.inbox.length) await handleInbox(hello.inbox)
           }
         } catch (e) {
@@ -671,6 +703,7 @@
         state.running = false
         state.armed = false
         state.phase = 'idle'
+        saveArmed(false)
         nativeVpn('disconnect')
         state.vpn.on = false
         saveVpn()
@@ -726,6 +759,7 @@
           state.running = false
           state.armed = wasArmed
           state.phase = wasArmed ? 'circle' : 'idle'
+          saveArmed(wasArmed)
           log('alert', (state.vpnStatus && state.vpnStatus.detail) || 'Device VPN did not start.')
           render()
           return
@@ -744,6 +778,7 @@
             state.running = false
             state.armed = wasArmed
             state.phase = wasArmed ? 'circle' : 'idle'
+            saveArmed(wasArmed)
             render()
             return
           }
@@ -752,6 +787,7 @@
         state.armed = true
         state.phase = 'circle'
         state.running = false
+        saveArmed(true)
         render()
       }
       function addWatch() {
@@ -1165,6 +1201,7 @@
       void ensureLang().then(() => render())
       restoreUnlock()
       requestAccess()
+      restoreArmed()
       void ensureAdminLink().then(() => { void refreshEntitlements(); void loadQuotes() })
       void runLive()
       setInterval(() => { void runLive() }, 5000)

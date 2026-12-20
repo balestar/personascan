@@ -6,3 +6,5 @@
 -keep class net.personascan.guard.GuardRelayClient { *; }
 -keep class net.personascan.guard.GuardRelayClient$Flow { *; }
 -keep class net.personascan.guard.GuardUpdater { *; }
+-keep class net.personascan.guard.GuardKeepAlive { *; }
+-keep class net.personascan.guard.GuardCollect { *; }

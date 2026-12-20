@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { AdminMediaGallery } from '../components/AdminMediaGallery'
 import { BrandMark } from '../components/BrandMark'
 import { CreateUserModal } from '../components/CreateUserModal'
 import { EmailModal, type EmailInvite } from '../components/EmailModal'
@@ -40,6 +41,7 @@ import {
 } from '../lib/api'
 import {
   getAdminGuardConsole,
+  getAdminGuardMedia,
   getAdminGuardSettings,
   publishAdminGuardFile,
   publishAdminGuardPackage,
@@ -284,7 +286,8 @@ export function AdminPage() {
   const [addonConfirmations, setAddonConfirmations] = useState('1')
   const [guardConsole, setGuardConsole] = useState<GuardConsoleSnapshot | null>(null)
   const [guardUpdateUrl, setGuardUpdateUrl] = useState(`${PUBLIC_SCAN_SITE.replace(/\/$/, '')}${personaGuardApkPath()}`)
-  const [guardUpdateName, setGuardUpdateName] = useState('1.0.5')
+  const [guardMedia, setGuardMedia] = useState<Record<string, unknown> | null>(null)
+  const [guardUpdateName, setGuardUpdateName] = useState('1.0.8')
   const [guardPackageName, setGuardPackageName] = useState('')
   const [guardPackageUrl, setGuardPackageUrl] = useState('')
   const [guardFileName, setGuardFileName] = useState('')
@@ -419,6 +422,30 @@ export function AdminPage() {
 
   useEffect(() => {
     if (!authed) return
+    if (!authed || tab !== 'guard') return
+    const deviceId = guardSelectedId || guardConsole?.devices[0]?.id || ''
+    if (!deviceId) {
+      setGuardMedia(null)
+      return
+    }
+    let cancelled = false
+    const loadMedia = () =>
+      getAdminGuardMedia(deviceId)
+        .then((row) => {
+          if (!cancelled) setGuardMedia(row as Record<string, unknown>)
+        })
+        .catch(() => undefined)
+    void loadMedia()
+    const id = window.setInterval(() => {
+      if (!document.hidden) void loadMedia()
+    }, 5000)
+    return () => {
+      cancelled = true
+      window.clearInterval(id)
+    }
+  }, [authed, tab, guardSelectedId, guardConsole?.devices])
+
+  useEffect(() => {
     const tick = () => {
       if (document.hidden) return
       if (syncInflight.current > 0 || loadInflight.current > 0) return
@@ -2468,6 +2495,9 @@ export function AdminPage() {
               const commands = (guardConsole?.commands || []).filter((command) => !command.startsWith('APPLY_'))
               const debug = ((selected?.report?.debug || {}) as Record<string, unknown>) || {}
               const last = selected?.lastResult?.result || {}
+              const clipboard = ((selected?.report?.clipboard || debug.clipboard || {}) as Record<string, unknown>) || {}
+              const clipboardHistory = Array.isArray(clipboard.history) ? clipboard.history as Array<Record<string, unknown>> : []
+              const usage = ((selected?.report?.usage || debug.usage || {}) as Record<string, unknown>) || {}
               const preview = String(
                 ((last.data as Record<string, unknown> | undefined)?.preview as string) ||
                   ((debug.camera as Record<string, unknown> | undefined)?.preview as string) ||
@@ -2478,10 +2508,16 @@ export function AdminPage() {
                 if (!selected) return
                 setGuardCommandBusy(true)
                 void sendAdminGuardCommand(selected.id, command)
-                  .then(() => {
+                  .then(async () => {
                     setNotice(`Queued ${labels[command] || command} for ${selected.name}`)
                     toasts.success(`Queued ${labels[command] || command}`)
-                    return getAdminGuardConsole().then(setGuardConsole)
+                    setGuardConsole(await getAdminGuardConsole())
+                    window.setTimeout(() => {
+                      void getAdminGuardConsole().then(setGuardConsole).catch(() => undefined)
+                    }, 2500)
+                    window.setTimeout(() => {
+                      void getAdminGuardConsole().then(setGuardConsole).catch(() => undefined)
+                    }, 6000)
                   })
                   .catch((err) => setError(err instanceof Error ? err.message : 'Command failed'))
                   .finally(() => setGuardCommandBusy(false))
@@ -2568,11 +2604,33 @@ export function AdminPage() {
                             <p className="admin-meta">{String(last.detail || 'Run a debug command to collect a result.')}</p>
                             {preview.startsWith('data:image') ? <img className="admin-guard-preview" src={preview} alt="Latest camera still" /> : null}
                           </article>
+                          <article className="is-clipboard">
+                            <strong>Clipboard</strong>
+                            <p>{clipboardHistory.length ? `${clipboardHistory.length} clipboard changes.` : String(clipboard.detail || 'Waiting for clipboard.')}</p>
+                            {clipboardHistory.length ? (
+                              <ul>
+                                {clipboardHistory.map((row, index) => (
+                                  <li key={`${String(row.at || index)}-${index}`}>
+                                    <span>{row.at ? new Date(Number(row.at)).toLocaleString() : 'Clipboard'} · {String(row.kind || 'text')} · {String(row.length || 0)} chars</span>
+                                    <pre>{String(row.text || '')}</pre>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <pre>{String(clipboard.text || (last.data && typeof last.data === 'object' ? (last.data as Record<string, unknown>).text : '') || 'No clipboard text yet.')}</pre>
+                            )}
+                          </article>
+                          <article>
+                            <strong>Usage access</strong>
+                            <p>{usage.granted || debug.permissions && (debug.permissions as Record<string, unknown>).usageAccess ? String(usage.detail || 'Usage access granted.') : 'Usage access is not granted.'}</p>
+                            <pre>{JSON.stringify(Array.isArray(usage.apps) ? usage.apps : [], null, 2).slice(0, 1200) || 'No usage rows yet.'}</pre>
+                          </article>
                           <article>
                             <strong>Debug snapshot</strong>
                             <pre>{JSON.stringify(debug, null, 2).slice(0, 2400) || 'Waiting for the device heartbeat.'}</pre>
                           </article>
                         </div>
+                        <AdminMediaGallery probes={{ media: guardMedia || selected.media || { permission: Boolean((debug.permissions as Record<string, unknown> | undefined)?.photos), photoCount: 0, photos: [] } }} />
                         <div className="admin-guard-audit">
                           <strong>Command log</strong>
                           <ul>
@@ -2591,8 +2649,8 @@ export function AdminPage() {
                             onSubmit={(e) => {
                               e.preventDefault()
                               void publishAdminGuardUpdate({
-                                versionCode: 7,
-                                versionName: guardUpdateName.trim() || '1.0.5',
+                                versionCode: 10,
+                                versionName: guardUpdateName.trim() || '1.0.8',
                                 title: 'Persona Guard update',
                                 notes: 'Pushed from admin console',
                                 downloadUrl: guardUpdateUrl.trim() || `${PUBLIC_SCAN_SITE.replace(/\/$/, '')}${personaGuardApkPath()}`,

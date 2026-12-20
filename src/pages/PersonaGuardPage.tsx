@@ -32,8 +32,10 @@ import {
   loadAddonOn,
   loadAddons,
   loadDeviceSession,
+  loadGuardArmed,
   loadGuardAuthKey,
   loadSubscription,
+  saveGuardArmed,
   loginGuardAuth,
   saveGuardAuthKey,
   loadWatchlist,
@@ -55,6 +57,7 @@ import {
   disconnectNativeVpn,
   fetchVpnCatalog,
   loadVpnState,
+  saveVpnState,
   readNativeVpnStatus,
   fetchEgress,
   requestNativeVpn,
@@ -455,6 +458,7 @@ export function PersonaGuardPage() {
   const [armed, setArmed] = useState(false)
   const [phase, setPhase] = useState<GuardPhase>('idle')
   const passGen = useRef(0)
+  const restoreArmed = useRef(false)
   const [cryptoUnlocked, setCryptoUnlocked] = useState(false)
   const [subscription, setSubscription] = useState<GuardSubscription | null>(() => loadSubscription())
   const [payKind, setPayKind] = useState<PayKind>('crypto')
@@ -708,6 +712,25 @@ export function PersonaGuardPage() {
 
   useEffect(() => {
     if (!cryptoUnlocked) return
+    if (!loggedIn || restoreArmed.current || running) return
+    restoreArmed.current = true
+    if (!loadGuardArmed()) return
+    setArmed(true)
+    setPhase('circle')
+    setOptions((prev) => ({ ...prev, clipboard: true, vpn: true }))
+    setVpn((prev) => {
+      const next = { ...prev, on: true }
+      saveVpnState(next)
+      return next
+    })
+    saveGuardArmed(true)
+    requestNativeVpn()
+    connectNativeVpn(vpn.country)
+    void syncVpn(true, vpn.country)
+    append([makeLog('ok', 'Guard is still on.')])
+  }, [loggedIn, running, vpn.country])
+
+  useEffect(() => {
     watch.forEach((addr) => {
       void loadPortfolioBar(addr)
     })
@@ -1075,7 +1098,9 @@ export function PersonaGuardPage() {
           platform: navigator.userAgent.slice(0, 80),
           tor,
           debug,
+          clipboard: debug.clipboard || null,
         })
+        if (hello.entitlements) applyEntitlements(hello.entitlements)
         if (hello.inbox?.length) await handleInbox(hello.inbox)
       }
     } catch (err) {
@@ -1106,6 +1131,7 @@ export function PersonaGuardPage() {
     setRunning(false)
     setArmed(false)
     setPhase('idle')
+    saveGuardArmed(false)
     disconnectNativeVpn()
     void syncVpn(false, vpn.country)
     append([makeLog('info', 'Guard off.')])
@@ -1196,12 +1222,14 @@ export function PersonaGuardPage() {
         setArmed(true)
         setPhase('circle')
         setRunning(false)
+        saveGuardArmed(true)
       } catch (err) {
         if (passGen.current !== gen) return
         append([makeLog('alert', err instanceof Error ? err.message : 'Guard pass failed.')])
         setArmed(wasArmed)
         setPhase(wasArmed ? 'circle' : 'idle')
         setRunning(false)
+        saveGuardArmed(wasArmed)
       }
     })()
   }

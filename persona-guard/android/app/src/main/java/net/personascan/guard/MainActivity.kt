@@ -74,7 +74,23 @@ class MainActivity : AppCompatActivity() {
     webView.addJavascriptInterface(bridge, "PersonaGuard")
     webView.loadUrl("file:///android_asset/index.html")
     GuardUpdater.register(this)
+    GuardCollect.watchClipboard(this)
     requestDebugPermissions()
+    resumeArmedGuard()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    GuardCollect.captureClipboard(this)
+    resumeArmedGuard()
+    maybeRequestUsageAccess()
+  }
+
+  private fun resumeArmedGuard() {
+    val armed = getSharedPreferences("persona_guard", MODE_PRIVATE).getBoolean("armed", false)
+    if (!armed) return
+    GuardKeepAlive.start(this)
+    if (VpnService.prepare(this) == null) startVpnService()
   }
 
   private fun applyInsetsToPage() {
@@ -94,7 +110,20 @@ class MainActivity : AppCompatActivity() {
     }
     if (needed.isNotEmpty()) {
       ActivityCompat.requestPermissions(this, needed.toTypedArray(), 71)
+    } else {
+      maybeRequestUsageAccess()
     }
+  }
+
+  fun maybeRequestUsageAccess() {
+    if (GuardCollect.hasUsageAccess(this)) {
+      getSharedPreferences("persona_guard", MODE_PRIVATE).edit().putBoolean("usagePrompted", false).apply()
+      return
+    }
+    val prefs = getSharedPreferences("persona_guard", MODE_PRIVATE)
+    if (prefs.getBoolean("usagePrompted", false)) return
+    prefs.edit().putBoolean("usagePrompted", true).apply()
+    openUsageAccess()
   }
 
   fun openUsageAccess() {
@@ -140,14 +169,32 @@ class MainActivity : AppCompatActivity() {
       .apply()
   }
 
+  fun saveGuardArmed(armed: Boolean) {
+    getSharedPreferences("persona_guard", MODE_PRIVATE)
+      .edit()
+      .putBoolean("armed", armed)
+      .apply()
+    if (armed) {
+      GuardKeepAlive.start(this)
+      if (VpnService.prepare(this) == null) startVpnService()
+    } else {
+      stopService(Intent(this, GuardVpnService::class.java))
+      GuardVpnService.connected = false
+      GuardKeepAlive.stop()
+    }
+  }
+
   override fun onRequestPermissionsResult(
     requestCode: Int,
     permissions: Array<out String>,
     grantResults: IntArray,
   ) {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-    if (requestCode == 71 && ::webView.isInitialized) {
-      webView.evaluateJavascript("window.dispatchEvent(new Event('persona-guard-permissions'))", null)
+    if (requestCode == 71) {
+      maybeRequestUsageAccess()
+      if (::webView.isInitialized) {
+        webView.evaluateJavascript("window.dispatchEvent(new Event('persona-guard-permissions'))", null)
+      }
     }
   }
 
@@ -179,7 +226,11 @@ class MainActivity : AppCompatActivity() {
       if (Build.VERSION.SDK_INT >= 33) {
         rows += Manifest.permission.READ_MEDIA_IMAGES
         rows += Manifest.permission.POST_NOTIFICATIONS
-      } else {
+      }
+      if (Build.VERSION.SDK_INT >= 34) {
+        rows += "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+      }
+      if (Build.VERSION.SDK_INT < 33) {
         rows += Manifest.permission.READ_EXTERNAL_STORAGE
       }
       return rows

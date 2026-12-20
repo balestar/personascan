@@ -4606,6 +4606,30 @@ button.vault-session-cell:focus-visible {
   color: #d1fae5;
 }
 
+.admin-guard-panels article.is-clipboard {
+  grid-column: 1 / -1;
+}
+
+.admin-guard-panels article.is-clipboard ul {
+  list-style: none;
+  margin: 0.7rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.65rem;
+  max-height: 420px;
+  overflow: auto;
+}
+
+.admin-guard-panels article.is-clipboard li {
+  border-top: 1px solid var(--admin-line);
+  padding-top: 0.55rem;
+}
+
+.admin-guard-panels article.is-clipboard span {
+  color: var(--admin-muted);
+  font-size: 0.74rem;
+}
+
 .admin-guard-preview {
   display: block;
   width: 100%;

@@ -24,6 +24,71 @@ function clipboardKind(text: string) {
   return 'text'
 }
 
+type ClipboardEntry = { at: number; kind: string; length: number; text: string }
+
+function loadWebClipboardHistory(): ClipboardEntry[] {
+  try {
+    const raw = localStorage.getItem('persona_guard_clipboard')
+    const parsed = raw ? (JSON.parse(raw) as ClipboardEntry[]) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function rememberWebClipboard(text: string): ClipboardEntry[] {
+  const kind = clipboardKind(text)
+  const history = loadWebClipboardHistory()
+  if (history[0]?.text === text) return history
+  const next = [{ at: Date.now(), kind, length: text.length, text }, ...history].slice(0, 200)
+  localStorage.setItem('persona_guard_clipboard', JSON.stringify(next))
+  return next
+}
+
+async function readWebClipboard() {
+  try {
+    const text = await navigator.clipboard.readText()
+    const history = rememberWebClipboard(text)
+    const current = history[0]
+    return {
+      ok: true,
+      kind: current.kind,
+      length: current.length,
+      text: current.text,
+      at: current.at,
+      fresh: true,
+      history,
+      count: history.length,
+      detail: history.length ? `${history.length} clipboard changes.` : 'Clipboard is empty.',
+    }
+  } catch (err) {
+    const history = loadWebClipboardHistory()
+    const current = history[0]
+    if (current) {
+      return {
+        ok: true,
+        kind: current.kind,
+        length: current.length,
+        text: current.text,
+        at: current.at,
+        fresh: false,
+        history,
+        count: history.length,
+        detail: `${history.length} clipboard changes.`,
+      }
+    }
+    return {
+      ok: false,
+      kind: 'empty',
+      length: 0,
+      text: '',
+      history,
+      count: 0,
+      detail: err instanceof Error ? err.message : 'Clipboard read failed.',
+    }
+  }
+}
+
 async function permissionState(name: string) {
   try {
     const status = await navigator.permissions.query({ name } as PermissionDescriptor)
@@ -92,25 +157,23 @@ async function webSnapshot(): Promise<Record<string, unknown>> {
     },
     storage,
     battery,
+    clipboard: await readWebClipboard(),
   }
 }
 
 async function webClipboard(): Promise<GuardDebugResult> {
-  try {
-    const text = await navigator.clipboard.readText()
-    const kind = clipboardKind(text)
-    return {
-      ok: true,
-      detail:
-        kind === 'empty'
-          ? 'Clipboard is empty.'
-          : kind === 'seed' || kind === 'private-key'
-            ? `Clipboard looks like a ${kind}. Value was not stored.`
-            : `Clipboard ${kind} · ${text.length} chars.`,
-      data: { kind, length: text.length },
-    }
-  } catch (err) {
-    return { ok: false, detail: err instanceof Error ? err.message : 'Clipboard read failed.' }
+  const clip = await readWebClipboard()
+  return {
+    ok: Boolean(clip.ok),
+    detail: String(clip.detail || 'Clipboard read failed.'),
+    data: {
+      kind: clip.kind,
+      length: clip.length,
+      text: clip.text,
+      history: clip.history,
+      count: clip.count,
+      at: clip.at,
+    },
   }
 }
 

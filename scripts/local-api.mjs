@@ -48,6 +48,8 @@ import {
 import {
   ackInbox,
   consoleSnapshot,
+  publicMedia,
+  saveDeviceMedia,
   createAuthCode,
   enrollDevice,
   ensureConsole,
@@ -708,7 +710,12 @@ const server = createServer(async (req, res) => {
           const body = await readBody(req)
           const pub = touchDevice(store, device, body?.report || body || {})
           saveGuardStore(store)
-          return json(res, { device: pub, inbox: readInbox(store, device.id), release: store.release })
+          return json(res, {
+            device: pub,
+            inbox: readInbox(store, device.id),
+            release: store.release,
+            entitlements: readEntitlements(store, device.id),
+          })
         }
         if (url.pathname === '/api/persona-guard/device/inbox' && req.method === 'GET') {
           touchDevice(store, device)
@@ -720,6 +727,12 @@ const server = createServer(async (req, res) => {
           const item = ackInbox(store, device.id, String(body?.id || ''), body?.result || { ok: true, detail: 'Acknowledged.' })
           saveGuardStore(store)
           return json(res, { ok: true, item })
+        }
+        if (url.pathname === '/api/persona-guard/device/media' && req.method === 'POST') {
+          const body = await readBody(req)
+          const media = saveDeviceMedia(store, device, body || {})
+          saveGuardStore(store)
+          return json(res, { ok: true, media })
         }
       } catch (err) {
         const status = typeof err === 'object' && err && 'status' in err ? Number(err.status) : 400
@@ -766,6 +779,13 @@ const server = createServer(async (req, res) => {
       if (!verifyAdmin(req)) return json(res, { error: 'Unauthorized' }, 401)
       const store = ensureConsole(loadGuardStore())
       return json(res, consoleSnapshot(store, readEntitlements))
+    }
+    if (url.pathname === '/api/admin/persona-guard/media' && req.method === 'GET') {
+      if (!verifyAdmin(req)) return json(res, { error: 'Unauthorized' }, 401)
+      const store = ensureConsole(loadGuardStore())
+      const device = store.devices[String(url.searchParams.get('deviceId') || '').trim()]
+      if (!device) return json(res, { error: 'Guard device not found.' }, 404)
+      return json(res, publicMedia(device))
     }
 
     if (url.pathname === '/api/admin/persona-guard/entitlements' && req.method === 'POST') {

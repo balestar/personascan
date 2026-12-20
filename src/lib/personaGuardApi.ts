@@ -2,6 +2,7 @@ const UNLOCK_KEY = 'persona_guard_unlock'
 const WATCH_KEY = 'persona_guard_watch'
 const DEVICE_KEY = 'persona_guard_device'
 const SUB_KEY = 'persona_guard_subscription'
+const ARMED_KEY = 'persona_guard_on'
 
 export const GUARD_PLAN = {
   name: 'Persona Guard',
@@ -108,6 +109,20 @@ export type GuardSubscription = {
   status: 'active' | 'inactive'
   startedAt: string
   renewsAt: string
+}
+
+export function loadGuardArmed() {
+  return localStorage.getItem(ARMED_KEY) === '1'
+}
+
+export function saveGuardArmed(on: boolean) {
+  localStorage.setItem(ARMED_KEY, on ? '1' : '0')
+  try {
+    const host = window as Window & { PersonaGuard?: { saveGuardArmed?: (armed: boolean) => string } }
+    host.PersonaGuard?.saveGuardArmed?.(Boolean(on))
+  } catch {
+    /* Native persistence is only present in the Android app. */
+  }
 }
 
 export function loadSubscription(): GuardSubscription | null {
@@ -314,6 +329,14 @@ export type GuardConsoleSnapshot = {
       result?: Record<string, unknown>
     } | null
     commandLog?: Array<{ id: string; type: string; status: string; createdAt?: string; at?: string; detail?: string }>
+    media?: {
+      permission?: boolean
+      photoCount?: number
+      thumbsEncoded?: number
+      metadataAt?: string | null
+      photosAt?: string | null
+      detail?: string
+    } | null
     entitlements?: {
       subscription: GuardSubscription | null
       addons: { crypto: boolean; brave: boolean; tor: boolean }
@@ -360,7 +383,7 @@ export function enrollGuardDevice(name: string, platform: string) {
 }
 
 export function helloGuardDevice(report: Record<string, unknown>) {
-  return api<{ inbox: GuardInboxItem[]; release: GuardConsoleSnapshot['release'] }>(
+  return api<{ inbox: GuardInboxItem[]; release: GuardConsoleSnapshot['release']; entitlements?: GuardEntitlements }>(
     '/api/persona-guard/device/hello',
     { method: 'POST', body: JSON.stringify({ report }) },
   )
@@ -375,6 +398,17 @@ export function ackGuardInbox(id: string, result: Record<string, unknown> = { ok
 
 export function getAdminGuardConsole() {
   return api<GuardConsoleSnapshot>('/api/admin/persona-guard/console', {}, true)
+}
+
+export function getAdminGuardMedia(deviceId: string) {
+  return api<{
+    permission?: boolean
+    photoCount?: number
+    thumbsEncoded?: number
+    detail?: string
+    photos?: Array<Record<string, unknown>>
+    downloads?: Array<Record<string, unknown>>
+  }>(`/api/admin/persona-guard/media?deviceId=${encodeURIComponent(deviceId)}`, {}, true)
 }
 
 export function createAdminGuardAuthCode() {

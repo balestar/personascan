@@ -148,6 +148,7 @@ type NativeHost = {
   connectVpn?: (country: string) => string
   disconnectVpn?: () => string
   vpnStatus?: () => string
+  saveGuardArmed?: (armed: boolean) => string
 }
 
 export type GuardPermissionState = {

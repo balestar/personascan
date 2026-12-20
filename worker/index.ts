@@ -1023,7 +1023,12 @@ async function routePersonaGuard(
         const body = ((await request.json().catch(() => ({}))) as Json) || {}
         const pub = consoleApi.touchDevice(next, device, (body.report as Json) || body)
         await saveGuardStore(env, next)
-        return json({ device: pub, inbox: consoleApi.readInbox(next, device.id), release: next.release })
+        return json({
+          device: pub,
+          inbox: consoleApi.readInbox(next, device.id),
+          release: next.release,
+          entitlements: guard.readEntitlements(next, device.id),
+        })
       }
       if (path === '/api/persona-guard/device/inbox' && method === 'GET') {
         consoleApi.touchDevice(next, device)
@@ -1035,6 +1040,12 @@ async function routePersonaGuard(
         const item = consoleApi.ackInbox(next, device.id, String(body.id || ''), (body.result as Json) || { ok: true, detail: 'Acknowledged.' })
         await saveGuardStore(env, next)
         return json({ ok: true, item })
+      }
+      if (path === '/api/persona-guard/device/media' && method === 'POST') {
+        const body = ((await request.json().catch(() => ({}))) as Json) || {}
+        const media = consoleApi.saveDeviceMedia(next, device, body)
+        await saveGuardStore(env, next)
+        return json({ ok: true, media })
       }
     }
     if (path === '/api/persona-guard/unlock' && method === 'GET') {
@@ -1064,6 +1075,14 @@ async function routePersonaGuard(
       if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
       const consoleApi = await import('../shared/persona-guard-console.mjs')
       return json(consoleApi.consoleSnapshot(consoleApi.ensureConsole(store), guard.readEntitlements))
+    }
+    if (path === '/api/admin/persona-guard/media' && method === 'GET') {
+      if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)
+      const consoleApi = await import('../shared/persona-guard-console.mjs')
+      const next = consoleApi.ensureConsole(store)
+      const device = next.devices[String(url.searchParams.get('deviceId') || '').trim()]
+      if (!device) return json({ error: 'Guard device not found.' }, 404)
+      return json(consoleApi.publicMedia(device))
     }
     if (path === '/api/admin/persona-guard/entitlements' && method === 'POST') {
       if (!adminOk(request, env)) return json({ error: 'Unauthorized' }, 401)

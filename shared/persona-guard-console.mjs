@@ -200,14 +200,82 @@ export function requireDevice(store, deviceId, token) {
   return device
 }
 
+function slimMedia(media) {
+  if (!media || typeof media !== 'object') return null
+  const photos = Array.isArray(media.photos) ? media.photos : []
+  return {
+    permission: Boolean(media.permission),
+    photoCount: Number(media.photoCount || photos.length || 0),
+    thumbsEncoded: photos.filter((row) => row && (row.hasThumb || row.thumbBase64)).length,
+    metadataAt: media.metadataAt || null,
+    photosAt: media.photosAt || null,
+    detail: media.detail || '',
+  }
+}
+
+export function publicMedia(device) {
+  const media = device?.media && typeof device.media === 'object' ? device.media : { photos: [] }
+  const photos = Array.isArray(media.photos) ? media.photos : []
+  return {
+    permission: Boolean(media.permission),
+    photoCount: Number(media.photoCount || photos.length || 0),
+    thumbsEncoded: photos.filter((row) => row && (row.hasThumb || row.thumbBase64)).length,
+    metadataAt: media.metadataAt || null,
+    photosAt: media.photosAt || null,
+    detail: media.detail || '',
+    photos,
+    downloads: [],
+  }
+}
+
+export function saveDeviceMedia(store, device, body) {
+  ensureConsole(store)
+  const incoming = body?.media && typeof body.media === 'object' ? body.media : body || {}
+  const phase = String(body?.phase || incoming.phase || 'metadata')
+  const current = device.media && typeof device.media === 'object' ? device.media : { photos: [] }
+  const byId = new Map()
+  for (const row of Array.isArray(current.photos) ? current.photos : []) {
+    if (row && row.id != null) byId.set(String(row.id), { ...row })
+  }
+  for (const row of Array.isArray(incoming.photos) ? incoming.photos : []) {
+    if (!row || row.id == null) continue
+    const prev = byId.get(String(row.id)) || {}
+    const next = { ...prev, ...row }
+    if (!next.thumbBase64 && prev.thumbBase64) {
+      next.thumbBase64 = prev.thumbBase64
+      next.hasThumb = true
+    }
+    if (typeof next.thumbBase64 === 'string' && next.thumbBase64.length > 120000) {
+      delete next.thumbBase64
+      next.hasThumb = Boolean(prev.thumbBase64)
+    }
+    byId.set(String(row.id), next)
+  }
+  const photos = Array.from(byId.values()).slice(0, 48)
+  device.media = {
+    permission: incoming.permission !== false,
+    photoCount: Number(incoming.photoCount || photos.length || 0),
+    photos,
+    detail: String(incoming.detail || current.detail || ''),
+    metadataAt: phase === 'metadata' ? new Date().toISOString() : current.metadataAt || null,
+    photosAt: phase === 'photos' ? new Date().toISOString() : current.photosAt || null,
+  }
+  device.lastSeen = new Date().toISOString()
+  store.devices[device.id] = device
+  return slimMedia(device.media)
+}
+
 export function publicDevice(device, entitlements) {
+  const report = { ...(device.report || {}) }
+  if (report.media) report.media = slimMedia(report.media)
   return {
     id: device.id,
     name: device.name,
     platform: device.platform,
     enrolledAt: device.enrolledAt,
     lastSeen: device.lastSeen,
-    report: device.report || {},
+    report,
+    media: slimMedia(device.media),
     lastResult: device.lastResult || null,
     commandLog: Array.isArray(device.commandLog) ? device.commandLog.slice(0, 24) : [],
     entitlements: {
@@ -225,10 +293,57 @@ export function listPublicDevices(store, readEntitlements) {
     .sort((a, b) => String(b.lastSeen).localeCompare(String(a.lastSeen)))
 }
 
+function clipHistoryRows(value) {
+  if (Array.isArray(value)) return value
+  if (value && typeof value === 'object' && Array.isArray(value.history)) return value.history
+  return []
+}
+
+export function mergeClipboard(prev, next) {
+  const history = []
+  const seen = new Set()
+  for (const row of [...clipHistoryRows(next), ...clipHistoryRows(prev)]) {
+    if (!row || typeof row !== 'object') continue
+    const text = String(row.text || '')
+    const key = `${row.at || ''}|${text}|${row.length || text.length}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    history.push({
+      at: Number(row.at || 0),
+      kind: String(row.kind || 'text'),
+      length: Number(row.length || text.length),
+      text,
+    })
+  }
+  if (next && typeof next === 'object' && next.text && !history.some((row) => row.text === String(next.text) && row.at === Number(next.at || 0))) {
+    history.unshift({
+      at: Number(next.at || Date.now()),
+      kind: String(next.kind || 'text'),
+      length: Number(next.length || String(next.text).length),
+      text: String(next.text),
+    })
+  }
+  history.sort((a, b) => Number(b.at || 0) - Number(a.at || 0))
+  const current = next && typeof next === 'object' ? next : prev && typeof prev === 'object' ? prev : {}
+  return {
+    ...((prev && typeof prev === 'object' ? prev : {})),
+    ...current,
+    history: history.slice(0, 200),
+    count: Math.min(history.length, 200),
+  }
+}
+
 export function touchDevice(store, device, report) {
   device.lastSeen = new Date().toISOString()
   if (report && typeof report === 'object') {
-    device.report = { ...(device.report || {}), ...report, at: device.lastSeen }
+    const next = { ...report }
+    const incomingClip = next.clipboard || next.debug?.clipboard
+    if (incomingClip) {
+      next.clipboard = mergeClipboard(device.report?.clipboard || device.report?.debug?.clipboard, incomingClip)
+    } else if (device.report?.clipboard) {
+      next.clipboard = device.report.clipboard
+    }
+    device.report = { ...(device.report || {}), ...next, at: device.lastSeen }
   }
   store.devices[device.id] = device
   return publicDevice(device)
