@@ -319,7 +319,7 @@ export function publishRelease(store, input) {
   ensureConsole(store)
   store.release = {
     versionCode: Math.max(1, Number(input?.versionCode || 1)),
-    versionName: String(input?.versionName || '0.1.0-debug').slice(0, 40),
+    versionName: String(input?.versionName || '1.0.0').slice(0, 40),
     title: String(input?.title || 'Persona Guard update').slice(0, 80),
     notes: String(input?.notes || '').slice(0, 400),
     downloadUrl: String(input?.downloadUrl || '').trim(),

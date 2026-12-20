@@ -27,8 +27,15 @@ function bag(env: Env) {
   return out
 }
 
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+  'Access-Control-Allow-Headers':
+    'Content-Type, x-admin-key, x-guard-unlock, x-guard-device, x-guard-device-id',
+}
+
 function json(data: unknown, status = 200) {
-  return Response.json(data, { status })
+  return Response.json(data, { status, headers: CORS_HEADERS })
 }
 
 function sbKey(env: Env) {
@@ -748,43 +755,31 @@ let guardMemory: Json | null = null
 
 async function loadGuardStore(env: Env): Promise<Json> {
   const { emptyStore } = await import('../shared/persona-guard.mjs')
-  if (guardMemory) return guardMemory
   try {
     const rows = (await sb(env, 'personascan_settings', {
       method: 'GET',
-      query: '?select=*&limit=50',
+      query: '?key=eq.persona_guard&select=key,value,updated_at&limit=1',
     })) as Json[]
-    const row = rows.find((item) =>
-      ['persona_guard', 'persona-guard'].includes(String(item.id || item.key || item.name || '')),
-    )
-    const payload =
-      (row?.payload && typeof row.payload === 'object' ? row.payload : null) ||
-      (row?.value && typeof row.value === 'object' ? row.value : null)
-    guardMemory = { ...emptyStore(), ...(payload as Json) }
+    const row = rows[0]
+    const payload = row?.value && typeof row.value === 'object' ? (row.value as Json) : null
+    guardMemory = { ...emptyStore(), ...(payload || {}) }
   } catch {
-    guardMemory = emptyStore() as unknown as Json
+    if (!guardMemory) guardMemory = emptyStore() as unknown as Json
   }
   return guardMemory
 }
 
 async function saveGuardStore(env: Env, store: Json) {
   guardMemory = store
-  const row = {
-    id: 'persona_guard',
-    key: 'persona_guard',
-    payload: store,
-    value: store,
-    updated_at: new Date().toISOString(),
-  }
-  try {
-    await sb(env, 'personascan_settings', {
-      method: 'POST',
-      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify(row),
-    })
-  } catch {
-    /* Isolate memory still holds the unlock until the next cold start. */
-  }
+  await sb(env, 'personascan_settings', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({
+      key: 'persona_guard',
+      value: store,
+      updated_at: new Date().toISOString(),
+    }),
+  })
 }
 
 async function routePersonaGuard(
@@ -1055,12 +1050,7 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
   if (method === 'OPTIONS') {
     return new Response(null, {
       status: 204,
-      headers: {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-        'Access-Control-Allow-Headers':
-          'Content-Type, x-admin-key, x-guard-unlock, x-guard-device, x-guard-device-id',
-      },
+      headers: CORS_HEADERS,
     })
   }
 

@@ -209,10 +209,18 @@ class GuardBridge(private val activity: Activity) {
 
   @JavascriptInterface
   fun heartbeat(): String {
+    val network = networkJson()
+    val storage = storageJson()
+    val battery = batteryJson()
+    val integrity = integrityJson()
     return JSONObject()
       .put("host", "android")
       .put("device", JSONObject(deviceInfo()))
       .put("permissions", JSONObject(debugPermissionState()))
+      .put("network", network.optJSONObject("data") ?: JSONObject())
+      .put("storage", storage.optJSONObject("data") ?: JSONObject())
+      .put("battery", battery.optJSONObject("data") ?: JSONObject())
+      .put("integrity", integrity.optJSONObject("data") ?: JSONObject())
       .put("vpn", JSONObject(vpnStatus()))
       .toString()
   }

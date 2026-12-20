@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
@@ -37,8 +38,16 @@ class MainActivity : AppCompatActivity() {
     webView = WebView(this)
     setContentView(webView)
     webView.setBackgroundColor(0xFF0B0B0B.toInt())
+    WebView.setWebContentsDebuggingEnabled(false)
     webView.settings.javaScriptEnabled = true
     webView.settings.domStorageEnabled = true
+    webView.settings.allowFileAccess = true
+    webView.settings.allowContentAccess = false
+    webView.settings.allowFileAccessFromFileURLs = false
+    webView.settings.allowUniversalAccessFromFileURLs = false
+    webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    webView.settings.javaScriptCanOpenWindowsAutomatically = false
+    webView.settings.setSupportMultipleWindows(false)
     webView.webChromeClient = WebChromeClient()
     webView.webViewClient = object : WebViewClient() {
       override fun onPageFinished(view: WebView?, url: String?) {
@@ -101,8 +110,10 @@ class MainActivity : AppCompatActivity() {
 
   fun applyRemote(kind: String, url: String, name: String): String {
     if (url.isBlank()) return "Missing URL"
+    val parsed = Uri.parse(url)
+    if (!parsed.scheme.equals("https", ignoreCase = true)) return "Only HTTPS downloads are allowed."
     return try {
-      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+      val intent = Intent(Intent.ACTION_VIEW, parsed)
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       startActivity(intent)
       "Opened $kind · $name"

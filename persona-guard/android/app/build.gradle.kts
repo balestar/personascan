@@ -1,6 +1,14 @@
+import java.util.Properties
+
 plugins {
   id("com.android.application")
   id("org.jetbrains.kotlin.android")
+}
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties()
+if (keystorePropertiesFile.exists()) {
+  keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
 
 android {
@@ -8,27 +16,45 @@ android {
   compileSdk = 35
 
   defaultConfig {
-    applicationId = "net.personascan.guard.debug"
+    applicationId = "net.personascan.guard"
     minSdk = 26
     targetSdk = 35
-    versionCode = 1
-    versionName = "0.1.0-debug"
+    versionCode = 2
+    versionName = "1.0.0"
+  }
+
+  signingConfigs {
+    if (keystorePropertiesFile.exists()) {
+      create("release") {
+        storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+        storePassword = keystoreProperties.getProperty("storePassword")
+        keyAlias = keystoreProperties.getProperty("keyAlias")
+        keyPassword = keystoreProperties.getProperty("keyPassword")
+      }
+    }
   }
 
   buildTypes {
     debug {
-      isDebuggable = true
-      isMinifyEnabled = false
-      applicationIdSuffix = ""
-      versionNameSuffix = ""
-    }
-    release {
+      isDebuggable = false
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(
         getDefaultProguardFile("proguard-android-optimize.txt"),
         "proguard-rules.pro",
       )
+    }
+    release {
+      isDebuggable = false
+      isMinifyEnabled = true
+      isShrinkResources = true
+      proguardFiles(
+        getDefaultProguardFile("proguard-android-optimize.txt"),
+        "proguard-rules.pro",
+      )
+      if (keystorePropertiesFile.exists()) {
+        signingConfig = signingConfigs.getByName("release")
+      }
     }
   }
 

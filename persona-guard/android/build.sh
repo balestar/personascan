@@ -19,8 +19,13 @@ if [[ ! -f local.properties ]]; then
   echo "sdk.dir=$SDK" > local.properties
 fi
 
-./gradlew :app:assembleDebug "$@"
-APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
+if [[ ! -f keystore.properties || ! -f persona-guard-release.jks ]]; then
+  echo "Missing Guard release keystore. Create keystore.properties and persona-guard-release.jks before building."
+  exit 1
+fi
+
+./gradlew :app:assembleRelease "$@"
+APK="$ROOT/app/build/outputs/apk/release/app-release.apk"
 echo "APK: $APK"
 if [[ -d "$ROOT/../../public/downloads" ]]; then
   cp -f "$APK" "$ROOT/../../public/downloads/persona-guard.apk"

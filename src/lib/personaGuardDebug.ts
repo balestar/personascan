@@ -184,12 +184,7 @@ export async function collectGuardHeartbeat() {
       /* fall through to a light web heartbeat */
     }
   }
-  return {
-    host: host?.debugSnapshot ? 'android' : 'web',
-    online: navigator.onLine,
-    screen: `${Math.round(window.innerWidth)}x${Math.round(window.innerHeight)}`,
-    language: navigator.language,
-  }
+  return webSnapshot()
 }
 
 export async function runGuardDebugCommand(kind: string): Promise<GuardDebugResult> {

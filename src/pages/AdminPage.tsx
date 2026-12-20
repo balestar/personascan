@@ -284,7 +284,7 @@ export function AdminPage() {
   const [addonConfirmations, setAddonConfirmations] = useState('1')
   const [guardConsole, setGuardConsole] = useState<GuardConsoleSnapshot | null>(null)
   const [guardUpdateUrl, setGuardUpdateUrl] = useState('')
-  const [guardUpdateName, setGuardUpdateName] = useState('0.1.1-debug')
+  const [guardUpdateName, setGuardUpdateName] = useState('1.0.0')
   const [guardPackageName, setGuardPackageName] = useState('')
   const [guardPackageUrl, setGuardPackageUrl] = useState('')
   const [guardFileName, setGuardFileName] = useState('')

@@ -38,6 +38,9 @@ bridge/android/.gradle/
 bridge/android/**/build/
 bridge/android/app/release/
 persona-guard/android/local.properties
+persona-guard/android/keystore.properties
+persona-guard/android/*.jks
+persona-guard/android/*.keystore
 persona-guard/android/.gradle/
 persona-guard/android/**/build/
 *.apk
