@@ -197,6 +197,25 @@ export function fetchEntitlements() {
   return api<GuardEntitlements>('/api/persona-guard/entitlements')
 }
 
+const AUTH_KEY = 'persona_guard_auth'
+
+export function loadGuardAuthKey() {
+  return localStorage.getItem(AUTH_KEY) || ''
+}
+
+export function saveGuardAuthKey(authKey: string) {
+  const next = String(authKey || '').trim()
+  if (next) localStorage.setItem(AUTH_KEY, next)
+  else localStorage.removeItem(AUTH_KEY)
+}
+
+export function loginGuardAuth(authKey: string) {
+  return api<{ ok: boolean; activated: boolean; expiresAt: string; entitlements: GuardEntitlements }>(
+    '/api/persona-guard/login',
+    { method: 'POST', body: JSON.stringify({ authKey }) },
+  )
+}
+
 export function pollGuardInvoice(id: string, txHash?: string) {
   return api<GuardInvoice>(`/api/persona-guard/invoice/${encodeURIComponent(id)}`, {
     method: 'POST',

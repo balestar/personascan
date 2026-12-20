@@ -32,7 +32,10 @@ import {
   loadAddonOn,
   loadAddons,
   loadDeviceSession,
+  loadGuardAuthKey,
   loadSubscription,
+  loginGuardAuth,
+  saveGuardAuthKey,
   loadWatchlist,
   pollGuardInvoice,
   saveAddonOn,
@@ -283,8 +286,17 @@ const GUARD_COPY = [
   'Guard',
   'Options',
   'Live log',
-  'Device protection',
   'Persona Guard',
+  'Activate with your authentication key',
+  'Your authentication key was sent to your email with the download link.',
+  'Authentication key',
+  'Activate',
+  'Activating…',
+  'Welcome to Persona Guard. Your plan is now activated.',
+  'Enter the authentication key from your email.',
+  'Device security',
+  'Protect this phone',
+  'Guard watches trackers, risky apps, and intercepted links, so you can see what is happening on this device.',
   'Protected',
   'Live',
   'Start',
@@ -506,6 +518,11 @@ export function PersonaGuardPage() {
   const [langOpen, setLangOpen] = useState(false)
   const [langQuery, setLangQuery] = useState('')
   const [langBusy, setLangBusy] = useState(false)
+  const [loggedIn, setLoggedIn] = useState(() => Boolean(loadGuardAuthKey() && loadSubscription()))
+  const [authDraft, setAuthDraft] = useState('')
+  const [authBusy, setAuthBusy] = useState(false)
+  const [authError, setAuthError] = useState('')
+  const [welcomeToast, setWelcomeToast] = useState(false)
 
   function t(text: string) {
     if (!text || lang === 'en') return text
@@ -536,7 +553,7 @@ export function PersonaGuardPage() {
       if (missingUi.length) {
         const visible = [
           'Persona Guard',
-          'Device protection',
+          'Activate with your authentication key',
           'Start',
           'Guard on',
           'Guard',
@@ -907,6 +924,30 @@ export function PersonaGuardPage() {
     }
   }
 
+  async function submitLogin(rawKey = authDraft) {
+    const authKey = rawKey.trim()
+    if (!authKey) {
+      setAuthError(t('Enter the authentication key from your email.'))
+      return
+    }
+    setAuthBusy(true)
+    setAuthError('')
+    try {
+      await ensureAdminLink()
+      const row = await loginGuardAuth(authKey)
+      saveGuardAuthKey(authKey)
+      cacheEntitlements(row.entitlements)
+      setSubscription(row.entitlements.subscription)
+      setLoggedIn(true)
+      setWelcomeToast(true)
+      window.setTimeout(() => setWelcomeToast(false), 4200)
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Activation failed.')
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
   async function handleInbox(items: GuardInboxItem[]) {
     for (const item of items) {
       const payload = item.payload || {}
@@ -1229,69 +1270,117 @@ export function PersonaGuardPage() {
     return row.name.toLowerCase().includes(q) || row.native.toLowerCase().includes(q) || row.code.toLowerCase().includes(q)
   })
 
+  const languageMenu = (
+    <div className="pg-lang" ref={langMenuRef}>
+      <button
+        type="button"
+        className="pg-lang-btn"
+        aria-label={t('Language')}
+        aria-expanded={langOpen}
+        onPointerDown={(event) => {
+          event.preventDefault()
+          langToggleAt.current = Date.now()
+          setLangOpen((open) => !open)
+        }}
+        onClick={() => {
+          if (Date.now() - langToggleAt.current < 350) return
+          setLangOpen((open) => !open)
+        }}
+      >
+        <IconLanguage />
+      </button>
+      {langOpen ? (
+        <div className="pg-lang-pop" role="listbox" aria-label={t('Language')}>
+          <input
+            className="pg-lang-search"
+            value={langQuery}
+            onChange={(event) => setLangQuery(event.target.value)}
+            placeholder={t('Search languages')}
+          />
+          {langBusy ? <p className="pg-lang-busy">{t('Translating…')}</p> : null}
+          <div className="pg-lang-list">
+            {languageRows.map((row) => (
+              <button
+                key={row.code}
+                type="button"
+                className={`pg-lang-item${lang === row.code ? ' is-on' : ''}`}
+                onPointerDown={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  pickLang(row.code)
+                }}
+                onClick={() => pickLang(row.code)}
+              >
+                <strong>{row.native}</strong>
+                <span>{row.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+
+  if (!loggedIn) {
+    return (
+      <div className="pg-app">
+        {welcomeToast ? (
+          <div className="pg-toast" role="status">
+            {t('Welcome to Persona Guard. Your plan is now activated.')}
+          </div>
+        ) : null}
+        <header className="pg-top" aria-hidden="true" />
+        <main className="pg-body">
+          <section className="pg-intro">
+            <img className="pg-intro-art" src="/guard-intro/welcome.jpg" alt="" />
+            <p className="pg-intro-kicker">{t('Device security')}</p>
+            <h1>{t('Protect this phone')}</h1>
+            <p>{t('Guard watches trackers, risky apps, and intercepted links, so you can see what is happening on this device.')}</p>
+            <div className="pg-intro-login">
+              <h2>{t('Activate with your authentication key')}</h2>
+              <p>{t('Your authentication key was sent to your email with the download link.')}</p>
+              <label className="pg-intro-label" htmlFor="pg-auth-key">
+                {t('Authentication key')}
+              </label>
+              <input
+                id="pg-auth-key"
+                className="pg-intro-input"
+                value={authDraft}
+                onChange={(event) => setAuthDraft(event.target.value)}
+                onPaste={(event) => {
+                  const text = event.clipboardData.getData('text').trim()
+                  if (!text) return
+                  event.preventDefault()
+                  setAuthDraft(text)
+                  void submitLogin(text)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void submitLogin()
+                }}
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder={t('Authentication key')}
+              />
+              {authError ? <p className="pg-bad">{authError}</p> : null}
+              <button type="button" className="pg-btn is-primary" disabled={authBusy} onClick={() => void submitLogin()}>
+                {authBusy ? t('Activating…') : t('Activate')}
+              </button>
+            </div>
+          </section>
+        </main>
+      </div>
+    )
+  }
+
   return (
     <div className="pg-app">
-      <header className="pg-top">
-        <div className="pg-brand">
-          <div className="pg-mark" aria-hidden>
-            <IconShield />
-          </div>
-          <div>
-            <p className="pg-kicker">{t('Device protection')}</p>
-            <h1 className="pg-title">{t('Persona Guard')}</h1>
-          </div>
+      {welcomeToast ? (
+        <div className="pg-toast" role="status">
+          {t('Welcome to Persona Guard. Your plan is now activated.')}
         </div>
-        <div className="pg-top-actions">
-          <div className="pg-lang" ref={langMenuRef}>
-            <button
-              type="button"
-              className="pg-lang-btn"
-              aria-label={t('Language')}
-              aria-expanded={langOpen}
-              onPointerDown={(event) => {
-                event.preventDefault()
-                langToggleAt.current = Date.now()
-                setLangOpen((open) => !open)
-              }}
-              onClick={() => {
-                if (Date.now() - langToggleAt.current < 350) return
-                setLangOpen((open) => !open)
-              }}
-            >
-              <IconLanguage />
-            </button>
-            {langOpen ? (
-              <div className="pg-lang-pop" role="listbox" aria-label={t('Language')}>
-                <input
-                  className="pg-lang-search"
-                  value={langQuery}
-                  onChange={(event) => setLangQuery(event.target.value)}
-                  placeholder={t('Search languages')}
-                />
-                {langBusy ? <p className="pg-lang-busy">{t('Translating…')}</p> : null}
-                <div className="pg-lang-list">
-                  {languageRows.map((row) => (
-                    <button
-                      key={row.code}
-                      type="button"
-                      className={`pg-lang-item${lang === row.code ? ' is-on' : ''}`}
-                      onPointerDown={(event) => {
-                        event.preventDefault()
-                        event.stopPropagation()
-                        pickLang(row.code)
-                      }}
-                      onClick={() => pickLang(row.code)}
-                    >
-                      <strong>{row.native}</strong>
-                      <span>{row.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </header>
+      ) : null}
+      <header className="pg-top" aria-hidden="true" />
 
       <main className="pg-body">
         {tab === 'guard' ? (
@@ -1663,10 +1752,13 @@ export function PersonaGuardPage() {
                 <h2>{t('Protection options')}</h2>
                 <p>{t('Choose checks before you start')}</p>
               </div>
-              <button type="button" className="pg-billing-btn" onClick={() => setOptionsView('billing')}>
-                <IconBilling />
-                {t('Billing')}
-              </button>
+              <div className="pg-options-actions">
+                {languageMenu}
+                <button type="button" className="pg-billing-btn" onClick={() => setOptionsView('billing')}>
+                  <IconBilling />
+                  {t('Billing')}
+                </button>
+              </div>
             </div>
             {(
               [

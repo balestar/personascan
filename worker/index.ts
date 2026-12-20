@@ -697,7 +697,8 @@ async function createSession(
   if (opts?.resetOpen) await expireOpenSessionsForUser(env, String(user.id))
   const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '').slice(0, 8)
   const now = new Date()
-  const ttlMs = 30 * 60 * 1000
+  const { PERSONA_GUARD_INVITE_TTL_MS } = await import('../shared/persona-guard.mjs')
+  const ttlMs = kind === 'persona-guard' ? PERSONA_GUARD_INVITE_TTL_MS : 30 * 60 * 1000
   const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
   const path =
     kind === 'extension'
@@ -837,6 +838,40 @@ async function routePersonaGuard(
         offer: (settled.invoice as Json).offer || invoice.offer,
         entitlements: settled.entitlements || guard.readEntitlements(settled.store, String((settled.invoice as Json).deviceId || '')),
       })
+    }
+    if (path === '/api/persona-guard/login' && method === 'POST') {
+      const consoleApi = await import('../shared/persona-guard-console.mjs')
+      const next = consoleApi.ensureConsole(store)
+      const deviceId = request.headers.get('x-guard-device-id') || ''
+      const deviceToken = request.headers.get('x-guard-device') || ''
+      const body = (await request.json().catch(() => ({}))) as Json
+      const authKey = String(body.authKey || body.key || '').trim()
+      try {
+        consoleApi.requireDevice(next, deviceId, deviceToken)
+        if (!authKey) return json({ error: 'Authentication key is required.' }, 400)
+        const rows = (await sb(env, 'personascan_sessions', {
+          method: 'GET',
+          query: `?token=eq.${encodeURIComponent(authKey)}&limit=1`,
+        })) as Json[]
+        const session = rows[0]
+        if (!session) return json({ error: 'This authentication key is not valid.' }, 404)
+        const gated = await gateScanSession(env, session)
+        if (gated instanceof Response) return gated
+        if (!String(gated.link || '').includes('/persona-guard/')) {
+          return json({ error: 'This authentication key is not a Persona Guard plan key.' }, 400)
+        }
+        const result = guard.activateAuthKeyPlan(next, deviceId, authKey)
+        await saveGuardStore(env, next)
+        return json({
+          ok: true,
+          activated: result.activated,
+          expiresAt: gated.expires_at,
+          entitlements: result.entitlements,
+        })
+      } catch (err) {
+        const status = typeof err === 'object' && err && 'status' in err ? Number((err as { status?: number }).status) : 400
+        return json({ error: err instanceof Error ? err.message : 'Login failed' }, status || 400)
+      }
     }
     if (path === '/api/persona-guard/entitlements' && method === 'GET') {
       const consoleApi = await import('../shared/persona-guard-console.mjs')

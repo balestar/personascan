@@ -281,30 +281,30 @@ ${input.link}
 
 2. Download and install Persona Guard
 
-3. Keep this session key:
+3. Open Persona Guard and activate with this authentication key:
 ${authKey}
 
-Valid 30 minutes (until ${expires}). Do not forward.
+This authentication key is your subscription. It stays active for 3 months (until ${expires}). Do not forward.
 
 —
 Persona Scan`
 
   const html = professionalShell({
     subject,
-    preheader: 'Persona Guard · download page · valid 30 minutes',
+    preheader: 'Persona Guard · download page · 3-month plan key',
     kicker: 'Persona Guard',
     headline: 'Download Persona Guard',
     bodyHtml: `
       <p style="margin:0 0 12px;color:#ededed;">Hello ${escapeHtml(first)},</p>
-      <p style="margin:0 0 16px;">Open the download page, install <strong style="color:#fafafa;">Persona Guard</strong>, then open the app.</p>
+      <p style="margin:0 0 16px;">Open the download page, install <strong style="color:#fafafa;">Persona Guard</strong>, then activate with the authentication key in this email.</p>
       <div style="margin:0 0 18px;padding:16px;border-radius:12px;border:1px solid rgba(52,211,153,0.3);background:rgba(52,211,153,0.06);">
-        <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Session key</div>
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#34d399;margin-bottom:8px;">Authentication key</div>
         <p style="margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.45;word-break:break-all;color:#fafafa;">${escapeHtml(authKey)}</p>
       </div>
       <ol style="margin:0 0 18px;padding-left:18px;color:#a1a1a1;">
-        <li style="margin:0 0 8px;">Open the download page for this session</li>
+        <li style="margin:0 0 8px;">Open the download link and copy the authentication key</li>
         <li style="margin:0 0 8px;">Download and install the Persona Guard APK</li>
-        <li style="margin:0;">Open Persona Guard on the device</li>
+        <li style="margin:0;">Activate with the authentication key. It starts your 3-month plan.</li>
       </ol>
       <p style="margin:0 0 18px;text-align:center;">
         <a href="${escapeAttr(input.link)}" style="display:inline-block;background:#34d399;color:#000;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:999px;">Open download page</a>

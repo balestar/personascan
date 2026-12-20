@@ -170,6 +170,7 @@ export const GUARD_PRODUCTS = {
 }
 
 const PLAN_TERM_MS = 3 * 28 * 24 * 60 * 60 * 1000
+export const PERSONA_GUARD_INVITE_TTL_MS = PLAN_TERM_MS
 
 export function publicOffer(settings) {
   const next = { ...DEFAULT_GUARD_SETTINGS, ...(settings || {}) }
@@ -258,6 +259,26 @@ export function readEntitlements(store, deviceId) {
     },
     cryptoUnlocked: Boolean(addons.crypto && billing.unlockToken),
     unlockToken: addons.crypto ? String(billing.unlockToken || '') : '',
+  }
+}
+
+export function activateAuthKeyPlan(store, deviceId, authKey) {
+  const id = String(deviceId || '').trim()
+  const key = String(authKey || '').trim()
+  if (!store.devices?.[id]) throw new Error('Guard device not found.')
+  if (!key) throw new Error('Authentication key is required.')
+  const device = store.devices[id]
+  const current = readEntitlements(store, id)
+  if (!current.subscription) {
+    grantAdminProduct(store, id, 'subscription', true)
+    const billing = store.devices[id].billing || {}
+    if (billing.subscription) billing.subscription.source = 'auth-key'
+    store.devices[id].billing = billing
+  }
+  store.devices[id].authKey = key
+  return {
+    entitlements: readEntitlements(store, id),
+    activated: !current.subscription,
   }
 }
 

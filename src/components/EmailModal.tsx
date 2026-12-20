@@ -484,7 +484,7 @@ export function EmailModal({
               : 'Missing scan key — generate Scan link first'
             : mode === 'personaGuard'
               ? personaGuard?.authKey
-                ? 'Persona Guard · download page + 30-minute session'
+                ? 'Persona Guard · download page + 3-month authentication key'
                 : 'Missing Persona Guard session — generate one for this template'
             : mode === 'template'
               ? scan?.link
@@ -612,7 +612,9 @@ export function EmailModal({
                         : mode === 'personaGuard'
                           ? 'No Persona Guard session yet — generate one for this template.'
                           : 'No scan session yet — generate one for this template.'
-                    : 'Need a fresh key? Mint a new 30-minute session for this template.'}
+                    : mode === 'personaGuard'
+                      ? 'Need a fresh key? Mint a new 3-month Persona Guard authentication key.'
+                      : 'Need a fresh key? Mint a new 30-minute session for this template.'}
                 </p>
                 <button
                   type="button"

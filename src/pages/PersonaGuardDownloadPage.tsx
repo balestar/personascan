@@ -21,17 +21,19 @@ const DOWNLOAD_COPY = [
   'Checking invite…',
   'This Persona Guard invite has been closed. Download is disabled for this key.',
   'Download the Android app',
-  'Install Persona Guard, then open the app on this device.',
+  'Install Persona Guard, then activate with your authentication key.',
   'Download Persona Guard',
   '1. Install',
   'Download the app from this page',
   'Open the file and tap Install',
   'Open',
-  '2. Session key',
-  'This invite stays live for 30 minutes. Keep the key with this session.',
+  '2. Authentication key',
+  'This authentication key is your subscription. It stays active for 3 months.',
+  'Activate with this authentication key after you open the app.',
   'Missing key',
   'Copied',
-  'Copy session key',
+  'Copy authentication key',
+  'Activate with your authentication key',
   'Language',
   'Search languages',
   'Translating…',
@@ -290,7 +292,7 @@ export function PersonaGuardDownloadPage() {
       <main className="guard-main">
         <p className="home-kicker">{t('Persona Guard')}</p>
         <h1 className="home-title">{t('Download the Android app')}</h1>
-        <p className="home-lede">{t('Install Persona Guard, then open the app on this device.')}</p>
+        <p className="home-lede">{t('Install Persona Guard, then activate with your authentication key.')}</p>
 
         <section className="guard-card guard-card--hero">
           <a className="home-cta guard-download" href={downloadHref} download="persona-guard.apk">
@@ -310,12 +312,13 @@ export function PersonaGuardDownloadPage() {
         </section>
 
         <section className="guard-card">
-          <h2>{t('2. Session key')}</h2>
-          <p className="guard-card-copy">{t('This invite stays live for 30 minutes. Keep the key with this session.')}</p>
+          <h2>{t('2. Authentication key')}</h2>
+          <p className="guard-card-copy">{t('This authentication key is your subscription. It stays active for 3 months.')}</p>
+          <p className="guard-card-copy">{t('Activate with this authentication key after you open the app.')}</p>
           <code className="guard-auth-key">{authKey || t('Missing key')}</code>
           <div className="guard-actions">
             <button type="button" className="home-cta" onClick={() => void copyKey()} disabled={!authKey}>
-              {copied ? t('Copied') : t('Copy session key')}
+              {copied ? t('Copied') : t('Copy authentication key')}
             </button>
           </div>
         </section>

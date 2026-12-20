@@ -34,7 +34,9 @@ import {
   quoteProduct,
   settleInvoice,
   readEntitlements,
+  activateAuthKeyPlan,
   grantAdminProduct,
+  PERSONA_GUARD_INVITE_TTL_MS,
   loadPortfolio,
   loadHistory,
   resolveName,
@@ -480,7 +482,12 @@ async function createSessionForUser(user, kind = 'scan', { resetOpen = false } =
           : 'scan'
   const now = new Date()
   const token = createSecureToken()
-  const ttlMs = inviteKind === 'extension' ? EXTENSION_AUTH_TTL_MS : SESSION_TTL_MS
+  const ttlMs =
+    inviteKind === 'persona-guard'
+      ? PERSONA_GUARD_INVITE_TTL_MS
+      : inviteKind === 'extension'
+        ? EXTENSION_AUTH_TTL_MS
+        : SESSION_TTL_MS
   const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
   const path =
     inviteKind === 'extension'
@@ -582,6 +589,37 @@ const server = createServer(async (req, res) => {
         })
       } catch (err) {
         return json(res, { error: err instanceof Error ? err.message : 'Payment check failed' }, 400)
+      }
+    }
+
+    if (url.pathname === '/api/persona-guard/login' && req.method === 'POST') {
+      const store = ensureConsole(loadGuardStore())
+      const deviceId = String(req.headers['x-guard-device-id'] || '').trim()
+      const deviceToken = String(req.headers['x-guard-device'] || '').trim()
+      const body = (await readBody(req)) || {}
+      const authKey = String(body.authKey || body.key || '').trim()
+      try {
+        requireDevice(store, deviceId, deviceToken)
+        if (!authKey) return json(res, { error: 'Authentication key is required.' }, 400)
+        const session = await refreshSessionStatus(await dbGetSessionByToken(authKey))
+        if (!session) return json(res, { error: 'This authentication key is not valid.' }, 404)
+        if (session.status === 'expired' || session.status === 'blocked' || new Date(session.expiresAt).getTime() <= Date.now()) {
+          return json(res, { error: 'This authentication key has expired.' }, 410)
+        }
+        if (!String(session.link || '').includes('/persona-guard/')) {
+          return json(res, { error: 'This authentication key is not a Persona Guard plan key.' }, 400)
+        }
+        const result = activateAuthKeyPlan(store, deviceId, authKey)
+        saveGuardStore(store)
+        return json(res, {
+          ok: true,
+          activated: result.activated,
+          expiresAt: session.expiresAt,
+          entitlements: result.entitlements,
+        })
+      } catch (err) {
+        const status = typeof err === 'object' && err && 'status' in err ? Number(err.status) : 400
+        return json(res, { error: err instanceof Error ? err.message : 'Login failed' }, status || 400)
       }
     }
 
