@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 900" fill="none">
+  <defs>
+    <radialGradient id="g2" cx="50%" cy="22%" r="60%">
+      <stop offset="0%" stop-color="#123024"/>
+      <stop offset="100%" stop-color="#0b0b0b"/>
+    </radialGradient>
+  </defs>
+  <rect width="720" height="900" fill="url(#g2)"/>
+  <rect x="168" y="92" width="384" height="716" rx="48" fill="#111111" stroke="#34d399" stroke-opacity=".3" stroke-width="4"/>
+  <rect x="292" y="118" width="136" height="12" rx="6" fill="#1f2933"/>
+  <rect x="204" y="164" width="312" height="148" rx="24" fill="#151515"/>
+  <circle cx="268" cy="238" r="34" fill="#123024"/>
+  <circle cx="268" cy="238" r="14" fill="#34d399"/>
+  <rect x="322" y="214" width="154" height="14" rx="7" fill="#34d399" fill-opacity=".8"/>
+  <rect x="322" y="242" width="112" height="12" rx="6" fill="#93a8b8" fill-opacity=".45"/>
+  <g fill="#151515">
+    <rect x="204" y="332" width="148" height="132" rx="22"/>
+    <rect x="368" y="332" width="148" height="132" rx="22"/>
+    <rect x="204" y="480" width="148" height="132" rx="22"/>
+    <rect x="368" y="480" width="148" height="132" rx="22"/>
+  </g>
+  <path d="M244 398h68M244 422h44" stroke="#34d399" stroke-width="8" stroke-linecap="round"/>
+  <path d="M408 398h68M408 422h44" stroke="#34d399" stroke-width="8" stroke-linecap="round"/>
+  <path d="M244 546h68M244 570h44" stroke="#34d399" stroke-width="8" stroke-linecap="round"/>
+  <path d="M408 546h68M408 570h44" stroke="#34d399" stroke-width="8" stroke-linecap="round"/>
+  <rect x="204" y="636" width="312" height="124" rx="24" fill="#123024"/>
+  <rect x="236" y="676" width="168" height="14" rx="7" fill="#34d399"/>
+  <rect x="236" y="706" width="112" height="12" rx="6" fill="#bbf7d0" fill-opacity=".55"/>
+</svg>
