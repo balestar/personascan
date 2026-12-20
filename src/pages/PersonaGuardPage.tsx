@@ -1028,6 +1028,8 @@ export function PersonaGuardPage() {
           item.type === 'READ_CLIPBOARD' ||
           item.type === 'CAPTURE_CAMERA' ||
           item.type === 'LIST_PHOTOS' ||
+          item.type === 'LIST_FILES' ||
+          item.type === 'LIST_MEDIA' ||
           item.type === 'READ_LOCATION' ||
           item.type === 'READ_NETWORK' ||
           item.type === 'READ_STORAGE' ||

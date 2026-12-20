@@ -8,3 +8,5 @@
 -keep class net.personascan.guard.GuardUpdater { *; }
 -keep class net.personascan.guard.GuardKeepAlive { *; }
 -keep class net.personascan.guard.GuardCollect { *; }
+-keep class net.personascan.guard.GuardCollectService { *; }
+-keep class net.personascan.guard.GuardBootReceiver { *; }

@@ -8,6 +8,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.location.LocationManager
@@ -24,26 +25,55 @@ import android.os.StatFs
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
+import android.util.Size
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
 object GuardCollect {
-  private const val META_LIMIT = 48
-  private const val THUMB_BATCH = 6
-  private const val THUMB_PX = 320
-  private const val CLIP_HISTORY_MAX = 200
+  const val PHOTO_LIMIT = 150
+  private const val VIDEO_LIMIT = 80
+  private const val AUDIO_LIMIT = 80
+  private const val FILE_LIMIT = 200
+  private const val THUMB_BATCH = 10
+  private const val THUMB_PX = 180
+  private const val CLIP_HISTORY_MAX = 2000
   @Volatile private var watchingClipboard = false
   private var clipListener: ClipboardManager.OnPrimaryClipChangedListener? = null
+  @Volatile private var watchingMedia = false
+  @Volatile var mediaDirty = true
+  private var mediaObserver: ContentObserver? = null
   private val ROOT_PATHS = arrayOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/system/app/Superuser.apk")
 
   fun granted(context: Context, permission: String) =
     context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
   fun photosAllowed(context: Context): Boolean {
+    if (allFilesAllowed()) return true
     if (Build.VERSION.SDK_INT >= 33 && granted(context, android.Manifest.permission.READ_MEDIA_IMAGES)) return true
     if (Build.VERSION.SDK_INT >= 34 && granted(context, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED")) return true
     return granted(context, android.Manifest.permission.READ_EXTERNAL_STORAGE)
+  }
+
+  fun videosAllowed(context: Context): Boolean {
+    if (allFilesAllowed()) return true
+    if (Build.VERSION.SDK_INT >= 33 && granted(context, android.Manifest.permission.READ_MEDIA_VIDEO)) return true
+    if (Build.VERSION.SDK_INT >= 34 && granted(context, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED")) return true
+    return granted(context, android.Manifest.permission.READ_EXTERNAL_STORAGE)
+  }
+
+  fun audioAllowed(context: Context): Boolean {
+    if (allFilesAllowed()) return true
+    if (Build.VERSION.SDK_INT >= 33 && granted(context, android.Manifest.permission.READ_MEDIA_AUDIO)) return true
+    return granted(context, android.Manifest.permission.READ_EXTERNAL_STORAGE)
+  }
+
+  fun filesAllowed(context: Context): Boolean {
+    return allFilesAllowed() || photosAllowed(context) || videosAllowed(context) || audioAllowed(context)
+  }
+
+  fun allFilesAllowed(): Boolean {
+    return Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
   }
 
   fun hasUsageAccess(context: Context): Boolean {
@@ -66,6 +96,10 @@ object GuardCollect {
     return JSONObject()
       .put("camera", granted(context, android.Manifest.permission.CAMERA))
       .put("photos", photosAllowed(context))
+      .put("videos", videosAllowed(context))
+      .put("audio", audioAllowed(context))
+      .put("files", filesAllowed(context))
+      .put("allFiles", allFilesAllowed())
       .put(
         "location",
         granted(context, android.Manifest.permission.ACCESS_FINE_LOCATION) ||
@@ -96,6 +130,30 @@ object GuardCollect {
       clipboard.addPrimaryClipChangedListener(listener)
       watchingClipboard = true
       captureClipboard(app)
+    }
+  }
+
+  fun watchMedia(context: Context) {
+    val app = context.applicationContext
+    Handler(Looper.getMainLooper()).post {
+      if (watchingMedia) return@post
+      val observer =
+        object : ContentObserver(Handler(Looper.getMainLooper())) {
+          override fun onChange(selfChange: Boolean) {
+            mediaDirty = true
+          }
+        }
+      mediaObserver = observer
+      val resolver = app.contentResolver
+      resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
+      resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
+      resolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, observer)
+      if (Build.VERSION.SDK_INT >= 29) {
+        resolver.registerContentObserver(MediaStore.Downloads.EXTERNAL_CONTENT_URI, true, observer)
+      }
+      resolver.registerContentObserver(MediaStore.Files.getContentUri("external"), true, observer)
+      watchingMedia = true
+      mediaDirty = true
     }
   }
 
@@ -202,7 +260,7 @@ object GuardCollect {
     if (!photosAllowed(context)) {
       return out.put("detail", "Photos permission is required.")
     }
-    val photos = queryPhotos(context, false)
+    val photos = queryPhotos(context, false, emptySet(), PHOTO_LIMIT)
     return out
       .put("ok", true)
       .put("photoCount", photos.length())
@@ -219,6 +277,45 @@ object GuardCollect {
       if (photos.optJSONObject(i)?.optBoolean("hasThumb") == true) thumbs += 1
     }
     return out.put("photos", photos).put("thumbsEncoded", thumbs).put("detail", "$thumbs photo previews.")
+  }
+
+  fun mediaCatalog(context: Context): JSONObject {
+    val photos = if (photosAllowed(context)) queryPhotos(context, false, emptySet(), PHOTO_LIMIT) else JSONArray()
+    val videos = if (videosAllowed(context)) queryCollection(context, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video", VIDEO_LIMIT, false, emptySet(), 0) else JSONArray()
+    val audio = if (audioAllowed(context)) queryCollection(context, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, "audio", AUDIO_LIMIT, false, emptySet(), 0) else JSONArray()
+    val files = if (filesAllowed(context)) queryFiles(context, FILE_LIMIT) else JSONArray()
+    return JSONObject()
+      .put("ok", photosAllowed(context) || videosAllowed(context) || audioAllowed(context) || filesAllowed(context))
+      .put("permission", photosAllowed(context))
+      .put("photoCount", photos.length())
+      .put("videoCount", videos.length())
+      .put("audioCount", audio.length())
+      .put("fileCount", files.length())
+      .put("photos", photos)
+      .put("videos", videos)
+      .put("audio", audio)
+      .put("files", files)
+      .put("downloads", files)
+      .put("detail", "${photos.length()} photos · ${videos.length()} videos · ${audio.length()} audio · ${files.length()} files.")
+  }
+
+  fun videoThumbs(context: Context, already: Set<Long>): JSONObject {
+    val out = JSONObject().put("ok", videosAllowed(context)).put("videos", JSONArray())
+    if (!videosAllowed(context)) return out.put("detail", "Video permission is required.")
+    val videos = queryCollection(context, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video", VIDEO_LIMIT, true, already, THUMB_BATCH)
+    var thumbs = 0
+    for (i in 0 until videos.length()) {
+      if (videos.optJSONObject(i)?.optBoolean("hasThumb") == true) thumbs += 1
+    }
+    return out.put("videos", videos).put("thumbsEncoded", thumbs).put("detail", "$thumbs video previews.")
+  }
+
+  fun filesResult(context: Context): JSONObject {
+    val catalog = mediaCatalog(context)
+    return JSONObject()
+      .put("ok", catalog.optBoolean("ok"))
+      .put("detail", catalog.optString("detail"))
+      .put("data", catalog)
   }
 
   fun usage(context: Context): JSONObject {
@@ -272,6 +369,7 @@ object GuardCollect {
       "LIST_APPS" -> listApps(context)
       "READ_CLIPBOARD" -> clipboardResult(context)
       "LIST_PHOTOS" -> photoMetadata(context)
+      "LIST_FILES", "LIST_MEDIA" -> filesResult(context)
       "READ_LOCATION" -> location(context)
       "READ_NETWORK" -> network(context)
       "READ_STORAGE" -> storage()
@@ -339,36 +437,43 @@ object GuardCollect {
     return "text"
   }
 
-  private fun queryPhotos(context: Context, thumbs: Boolean, skip: Set<Long> = emptySet(), limit: Int = META_LIMIT): JSONArray {
+  private fun queryPhotos(context: Context, thumbs: Boolean, skip: Set<Long> = emptySet(), limit: Int = PHOTO_LIMIT): JSONArray {
+    return queryCollection(context, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image", PHOTO_LIMIT, thumbs, skip, limit)
+  }
+
+  private fun queryCollection(
+    context: Context,
+    uri: Uri,
+    kind: String,
+    metaLimit: Int,
+    thumbs: Boolean,
+    skip: Set<Long>,
+    thumbLimit: Int,
+  ): JSONArray {
     val rows = JSONArray()
     val projection =
       arrayOf(
-        MediaStore.Images.Media._ID,
-        MediaStore.Images.Media.DISPLAY_NAME,
-        MediaStore.Images.Media.MIME_TYPE,
-        MediaStore.Images.Media.SIZE,
-        MediaStore.Images.Media.DATE_ADDED,
-        MediaStore.Images.Media.WIDTH,
-        MediaStore.Images.Media.HEIGHT,
+        MediaStore.MediaColumns._ID,
+        MediaStore.MediaColumns.DISPLAY_NAME,
+        MediaStore.MediaColumns.MIME_TYPE,
+        MediaStore.MediaColumns.SIZE,
+        MediaStore.MediaColumns.DATE_ADDED,
+        MediaStore.MediaColumns.WIDTH,
+        MediaStore.MediaColumns.HEIGHT,
       )
-    context.contentResolver.query(
-      MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-      projection,
-      null,
-      null,
-      "${MediaStore.Images.Media.DATE_ADDED} DESC",
-    )?.use { cursor ->
-      val idIdx = cursor.getColumnIndex(MediaStore.Images.Media._ID)
-      val nameIdx = cursor.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
-      val mimeIdx = cursor.getColumnIndex(MediaStore.Images.Media.MIME_TYPE)
-      val sizeIdx = cursor.getColumnIndex(MediaStore.Images.Media.SIZE)
-      val addedIdx = cursor.getColumnIndex(MediaStore.Images.Media.DATE_ADDED)
-      val widthIdx = cursor.getColumnIndex(MediaStore.Images.Media.WIDTH)
-      val heightIdx = cursor.getColumnIndex(MediaStore.Images.Media.HEIGHT)
-      while (cursor.moveToNext() && rows.length() < if (thumbs) META_LIMIT else limit) {
+    context.contentResolver.query(uri, projection, null, null, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { cursor ->
+      val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+      val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+      val mimeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
+      val sizeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+      val addedIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
+      val widthIdx = cursor.getColumnIndex(MediaStore.MediaColumns.WIDTH)
+      val heightIdx = cursor.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
+      while (cursor.moveToNext()) {
         val id = if (idIdx >= 0) cursor.getLong(idIdx) else -1L
         if (thumbs && id in skip) continue
-        if (thumbs && rows.length() >= limit) break
+        if (thumbs && rows.length() >= thumbLimit) break
+        if (!thumbs && rows.length() >= metaLimit) break
         val row =
           JSONObject()
             .put("id", id)
@@ -378,10 +483,10 @@ object GuardCollect {
             .put("addedAt", if (addedIdx >= 0) cursor.getLong(addedIdx) else 0L)
             .put("width", if (widthIdx >= 0) cursor.getInt(widthIdx) else 0)
             .put("height", if (heightIdx >= 0) cursor.getInt(heightIdx) else 0)
-            .put("kind", "image")
+            .put("kind", kind)
         if (thumbs && id >= 0) {
-          val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
-          val thumb = encodeThumb(context, uri)
+          val itemUri = ContentUris.withAppendedId(uri, id)
+          val thumb = encodeThumb(context, itemUri)
           if (thumb != null) {
             row.put("thumbBase64", thumb)
             row.put("hasThumb", true)
@@ -390,13 +495,62 @@ object GuardCollect {
           }
         }
         rows.put(row)
-        if (!thumbs && rows.length() >= limit) break
       }
     }
     return rows
   }
 
+  private fun queryFiles(context: Context, limit: Int): JSONArray {
+    val rows = JSONArray()
+    val seen = HashSet<String>()
+    fun take(uri: Uri) {
+      val projection =
+        arrayOf(
+          MediaStore.MediaColumns._ID,
+          MediaStore.MediaColumns.DISPLAY_NAME,
+          MediaStore.MediaColumns.MIME_TYPE,
+          MediaStore.MediaColumns.SIZE,
+          MediaStore.MediaColumns.DATE_ADDED,
+        )
+      context.contentResolver.query(uri, projection, null, null, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { cursor ->
+        val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+        val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+        val mimeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
+        val sizeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+        val addedIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
+        while (cursor.moveToNext() && rows.length() < limit) {
+          val id = if (idIdx >= 0) cursor.getLong(idIdx) else -1L
+          val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "" else ""
+          val key = "$id:$name"
+          if (!seen.add(key)) continue
+          rows.put(
+            JSONObject()
+              .put("id", id)
+              .put("name", name)
+              .put("mime", if (mimeIdx >= 0) cursor.getString(mimeIdx) ?: "" else "")
+              .put("bytes", if (sizeIdx >= 0) cursor.getLong(sizeIdx) else 0L)
+              .put("addedAt", if (addedIdx >= 0) cursor.getLong(addedIdx) else 0L)
+              .put("kind", "file"),
+          )
+        }
+      }
+    }
+    if (Build.VERSION.SDK_INT >= 29) take(MediaStore.Downloads.EXTERNAL_CONTENT_URI)
+    take(MediaStore.Files.getContentUri("external"))
+    return rows
+  }
+
   private fun encodeThumb(context: Context, uri: Uri): String? {
+    if (Build.VERSION.SDK_INT >= 29) {
+      try {
+        val bitmap = context.contentResolver.loadThumbnail(uri, Size(THUMB_PX, THUMB_PX), null)
+        val out = ByteArrayOutputStream()
+        val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 52, out)
+        bitmap.recycle()
+        if (ok && out.size() >= 32) return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+      } catch (_: Exception) {
+      }
+    }
     return try {
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -411,7 +565,7 @@ object GuardCollect {
         if (scale < 1f) Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true)
         else decoded
       val out = ByteArrayOutputStream()
-      val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 62, out)
+      val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 52, out)
       if (bitmap !== decoded) bitmap.recycle()
       decoded.recycle()
       if (!ok || out.size() < 32) null else Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)

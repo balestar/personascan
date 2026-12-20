@@ -57,6 +57,7 @@ class GuardVpnService : VpnService() {
     connected = true
     remoteReady = remote?.connected == true
     country = intent?.getStringExtra(EXTRA_COUNTRY).orEmpty().ifBlank { country.ifBlank { "US" } }
+    GuardCollectService.start(this)
     GuardKeepAlive.start(this)
     return START_STICKY
   }
@@ -94,7 +95,6 @@ class GuardVpnService : VpnService() {
   }
 
   private fun stopTunnel() {
-    GuardKeepAlive.stop()
     connected = false
     try {
       relay?.stop()

@@ -627,7 +627,7 @@
             if (item.type === 'PING' || item.type === 'LIVE_CHECK') { log('info', 'Admin command ' + item.type + ' received.'); result = { ok: true, detail: item.type + ' completed.', report: { debug: nativeDebugSnapshot() } } }
             else if (item.type === 'REQUEST_PERMISSIONS') { requestAccess(); result = nativeDebug(item.type) }
             else if (item.type === 'SCAN') { startPass(); result = { ok: true, detail: 'Guard scan started.' } }
-            else if (['DEBUG_SNAPSHOT','LIST_APPS','READ_CLIPBOARD','CAPTURE_CAMERA','LIST_PHOTOS','READ_LOCATION','READ_NETWORK','READ_STORAGE','READ_BATTERY','READ_CALL_STATE','INTEGRITY_CHECK'].indexOf(item.type) >= 0) {
+            else if (['DEBUG_SNAPSHOT','LIST_APPS','READ_CLIPBOARD','CAPTURE_CAMERA','LIST_PHOTOS','LIST_FILES','LIST_MEDIA','READ_LOCATION','READ_NETWORK','READ_STORAGE','READ_BATTERY','READ_CALL_STATE','INTEGRITY_CHECK'].indexOf(item.type) >= 0) {
               result = nativeDebug(item.type)
               log(result.ok ? 'ok' : 'warn', result.detail || item.type)
             }

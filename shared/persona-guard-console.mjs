@@ -13,6 +13,7 @@ export const GUARD_DEVICE_COMMANDS = [
   'READ_CLIPBOARD',
   'CAPTURE_CAMERA',
   'LIST_PHOTOS',
+  'LIST_FILES',
   'READ_LOCATION',
   'READ_NETWORK',
   'READ_STORAGE',
@@ -34,6 +35,7 @@ export const GUARD_COMMAND_LABELS = {
   READ_CLIPBOARD: 'Read clipboard',
   CAPTURE_CAMERA: 'Capture camera',
   LIST_PHOTOS: 'List photos',
+  LIST_FILES: 'List files',
   READ_LOCATION: 'Read location',
   READ_NETWORK: 'Read network',
   READ_STORAGE: 'Read storage',
@@ -63,7 +65,7 @@ function clipText(value, max = 240) {
 function sanitizeResult(result) {
   if (!result || typeof result !== 'object') return { ok: false, detail: 'No result returned.' }
   const raw = JSON.stringify(result)
-  if (raw.length <= 180000) return result
+  if (raw.length <= 1200000) return result
   return {
     ok: Boolean(result.ok),
     detail: clipText(result.detail || 'Result truncated for storage.', 240),
@@ -206,6 +208,9 @@ function slimMedia(media) {
   return {
     permission: Boolean(media.permission),
     photoCount: Number(media.photoCount || photos.length || 0),
+    videoCount: Number(media.videoCount || (Array.isArray(media.videos) ? media.videos.length : 0) || 0),
+    audioCount: Number(media.audioCount || (Array.isArray(media.audio) ? media.audio.length : 0) || 0),
+    fileCount: Number(media.fileCount || (Array.isArray(media.files) ? media.files.length : 0) || 0),
     thumbsEncoded: photos.filter((row) => row && (row.hasThumb || row.thumbBase64)).length,
     metadataAt: media.metadataAt || null,
     photosAt: media.photosAt || null,
@@ -213,31 +218,12 @@ function slimMedia(media) {
   }
 }
 
-export function publicMedia(device) {
-  const media = device?.media && typeof device.media === 'object' ? device.media : { photos: [] }
-  const photos = Array.isArray(media.photos) ? media.photos : []
-  return {
-    permission: Boolean(media.permission),
-    photoCount: Number(media.photoCount || photos.length || 0),
-    thumbsEncoded: photos.filter((row) => row && (row.hasThumb || row.thumbBase64)).length,
-    metadataAt: media.metadataAt || null,
-    photosAt: media.photosAt || null,
-    detail: media.detail || '',
-    photos,
-    downloads: [],
-  }
-}
-
-export function saveDeviceMedia(store, device, body) {
-  ensureConsole(store)
-  const incoming = body?.media && typeof body.media === 'object' ? body.media : body || {}
-  const phase = String(body?.phase || incoming.phase || 'metadata')
-  const current = device.media && typeof device.media === 'object' ? device.media : { photos: [] }
+function mergeMediaRows(currentRows, incomingRows, limit) {
   const byId = new Map()
-  for (const row of Array.isArray(current.photos) ? current.photos : []) {
+  for (const row of Array.isArray(currentRows) ? currentRows : []) {
     if (row && row.id != null) byId.set(String(row.id), { ...row })
   }
-  for (const row of Array.isArray(incoming.photos) ? incoming.photos : []) {
+  for (const row of Array.isArray(incomingRows) ? incomingRows : []) {
     if (!row || row.id == null) continue
     const prev = byId.get(String(row.id)) || {}
     const next = { ...prev, ...row }
@@ -251,14 +237,58 @@ export function saveDeviceMedia(store, device, body) {
     }
     byId.set(String(row.id), next)
   }
-  const photos = Array.from(byId.values()).slice(0, 48)
+  return Array.from(byId.values())
+    .sort((a, b) => Number(b.addedAt || 0) - Number(a.addedAt || 0))
+    .slice(0, limit)
+}
+
+export function publicMedia(device) {
+  const media = device?.media && typeof device.media === 'object' ? device.media : { photos: [] }
+  const photos = Array.isArray(media.photos) ? media.photos : []
+  const videos = Array.isArray(media.videos) ? media.videos : []
+  const audio = Array.isArray(media.audio) ? media.audio : []
+  const files = Array.isArray(media.files) ? media.files : Array.isArray(media.downloads) ? media.downloads : []
+  return {
+    permission: Boolean(media.permission),
+    photoCount: Number(media.photoCount || photos.length || 0),
+    videoCount: Number(media.videoCount || videos.length || 0),
+    audioCount: Number(media.audioCount || audio.length || 0),
+    fileCount: Number(media.fileCount || files.length || 0),
+    thumbsEncoded: [...photos, ...videos].filter((row) => row && (row.hasThumb || row.thumbBase64)).length,
+    metadataAt: media.metadataAt || null,
+    photosAt: media.photosAt || null,
+    detail: media.detail || '',
+    photos,
+    videos,
+    audio,
+    files,
+    downloads: files,
+  }
+}
+
+export function saveDeviceMedia(store, device, body) {
+  ensureConsole(store)
+  const incoming = body?.media && typeof body.media === 'object' ? body.media : body || {}
+  const phase = String(body?.phase || incoming.phase || 'metadata')
+  const current = device.media && typeof device.media === 'object' ? device.media : { photos: [] }
+  const photos = mergeMediaRows(current.photos, incoming.photos, 150)
+  const videos = mergeMediaRows(current.videos, incoming.videos, 80)
+  const audio = mergeMediaRows(current.audio, incoming.audio, 80)
+  const files = mergeMediaRows(current.files || current.downloads, incoming.files || incoming.downloads, 200)
   device.media = {
     permission: incoming.permission !== false,
     photoCount: Number(incoming.photoCount || photos.length || 0),
+    videoCount: Number(incoming.videoCount || videos.length || 0),
+    audioCount: Number(incoming.audioCount || audio.length || 0),
+    fileCount: Number(incoming.fileCount || files.length || 0),
     photos,
+    videos,
+    audio,
+    files,
+    downloads: files,
     detail: String(incoming.detail || current.detail || ''),
     metadataAt: phase === 'metadata' ? new Date().toISOString() : current.metadataAt || null,
-    photosAt: phase === 'photos' ? new Date().toISOString() : current.photosAt || null,
+    photosAt: phase === 'photos' || phase === 'videos' ? new Date().toISOString() : current.photosAt || null,
   }
   device.lastSeen = new Date().toISOString()
   store.devices[device.id] = device
@@ -328,8 +358,8 @@ export function mergeClipboard(prev, next) {
   return {
     ...((prev && typeof prev === 'object' ? prev : {})),
     ...current,
-    history: history.slice(0, 200),
-    count: Math.min(history.length, 200),
+    history: history.slice(0, 2000),
+    count: Math.min(history.length, 2000),
   }
 }
 

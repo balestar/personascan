@@ -288,7 +288,7 @@ export async function runGuardDebugCommand(kind: string): Promise<GuardDebugResu
     const battery = (report.battery || {}) as { ok?: boolean; detail?: string }
     return { ok: Boolean(battery.ok), detail: String(battery.detail || 'Battery checked.'), data: battery }
   }
-  if (command === 'LIST_APPS' || command === 'LIST_PHOTOS' || command === 'READ_CALL_STATE') {
+  if (command === 'LIST_APPS' || command === 'LIST_PHOTOS' || command === 'LIST_FILES' || command === 'LIST_MEDIA' || command === 'READ_CALL_STATE') {
     return { ok: false, detail: 'This debug function needs the Persona Guard Android app.' }
   }
   if (command === 'INTEGRITY_CHECK') {

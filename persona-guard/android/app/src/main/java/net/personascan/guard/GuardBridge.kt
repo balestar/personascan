@@ -296,6 +296,7 @@ class GuardBridge(private val activity: Activity) {
       "READ_CLIPBOARD" -> GuardCollect.clipboardResult(activity)
       "CAPTURE_CAMERA" -> cameraJson()
       "LIST_PHOTOS" -> GuardCollect.photoMetadata(activity)
+      "LIST_FILES", "LIST_MEDIA" -> GuardCollect.filesResult(activity)
       "READ_LOCATION" -> locationJson()
       "READ_NETWORK" -> networkJson()
       "READ_STORAGE" -> storageJson()
@@ -306,6 +307,7 @@ class GuardBridge(private val activity: Activity) {
         activity.runOnUiThread {
           (activity as? MainActivity)?.requestDebugPermissions()
           (activity as? MainActivity)?.maybeRequestUsageAccess()
+          (activity as? MainActivity)?.maybeRequestAllFiles()
         }
         JSONObject(debugPermissionState()).put("ok", true).put("detail", "Permission state read.")
       }

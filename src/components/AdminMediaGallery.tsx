@@ -38,13 +38,25 @@ function mediaFromProbes(probes?: Record<string, unknown> | null) {
   const android = asRecord(probes?.androidData)
   const media = asRecord(android?.media) || asRecord(probes?.media)
   const photosRaw = Array.isArray(media?.photos) ? media!.photos : []
-  const downloadsRaw = Array.isArray(media?.downloads) ? media!.downloads : []
-  const photos = photosRaw
+  const videosRaw = Array.isArray(media?.videos) ? media!.videos : []
+  const downloadsRaw = [
+    ...(Array.isArray(media?.downloads) ? media!.downloads : []),
+    ...(Array.isArray(media?.files) ? media!.files : []),
+    ...(Array.isArray(media?.audio) ? media!.audio : []),
+  ]
+  const photos = [...photosRaw, ...videosRaw]
     .map((row) => normalizeRow(row))
     .filter((row): row is AdminMediaRow => Boolean(row))
+  const seenDownloads = new Set<string>()
   const downloads = downloadsRaw
     .map((row) => normalizeRow(row))
     .filter((row): row is AdminMediaRow => Boolean(row))
+    .filter((row) => {
+      const key = `${row.id ?? ''}:${row.name || row.displayName || ''}`
+      if (seenDownloads.has(key)) return false
+      seenDownloads.add(key)
+      return true
+    })
   const withPreview = photos.filter((p) => Boolean(sharpestSrc(p)))
   const thumbsEncoded = Number(media?.thumbsEncoded ?? withPreview.length)
   const detail = String(media?.detail || android?.detail || '')
@@ -56,7 +68,7 @@ function mediaFromProbes(probes?: Record<string, unknown> | null) {
   return {
     permission: Boolean(android?.mediaPermission ?? media?.permission),
     photoCount: Number(media?.photoCount || photos.length || 0),
-    downloadCount: Number(media?.downloadCount || downloads.length || 0),
+    downloadCount: Number(media?.fileCount || media?.downloadCount || downloads.length || 0),
     thumbsEncoded,
     detail,
     isDemo,
@@ -192,10 +204,10 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
       <div className="admin-media-gallery__head">
         <strong>Device media</strong>
         <span>
-          Showing {showCount || 0} of {media.photos.length || media.photoCount} photos
+          Showing {showCount || 0} of {media.photos.length || media.photoCount} photos and videos
           {media.thumbsEncoded ? ` · ${media.thumbsEncoded} real previews` : ' · no encoded previews'}
           {' · '}
-          {media.downloads.length || media.downloadCount} downloads
+          {media.downloads.length || media.downloadCount} files
           {media.permission ? ' · allowed' : ' · blocked'}
         </span>
         {media.photos.length > PAGE && !showingAll ? (
@@ -307,7 +319,7 @@ export function AdminMediaGallery({ probes, compact = false }: Props) {
 
       {media.downloads.length > 0 ? (
         <div className="admin-media-downloads">
-          <strong>Downloads ({media.downloads.length})</strong>
+          <strong>Files ({media.downloads.length})</strong>
           <ul>
             {media.downloads.map((row, idx) => (
               <li key={`dl-${row.id ?? idx}`}>
