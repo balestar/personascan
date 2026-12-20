@@ -1,5 +1,3 @@
-import { applyVpn, fetchVpnCatalog, loadVpnState } from './personaGuardVpn'
-
 export type GuardOptionId =
   | 'integrity'
   | 'adsGuard'
@@ -604,10 +602,7 @@ async function webChecks(
   }
 
   if (options.vpn) {
-    const vpn = loadVpnState()
-    const catalog = await fetchVpnCatalog().catch(() => null)
-    const status = await applyVpn(true, vpn.country, catalog)
-    lines.push(makeLog(status.connected ? 'ok' : 'warn', status.detail))
+    lines.push(makeLog('info', 'Device VPN starts with Guard.'))
   }
 
   if (addons.brave) {

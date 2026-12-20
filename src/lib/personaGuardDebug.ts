@@ -1,6 +1,7 @@
 type NativeDebugHost = {
   debugCommand?: (kind: string) => string
   debugSnapshot?: () => string
+  heartbeat?: () => string
 }
 
 export type GuardDebugResult = {
@@ -172,6 +173,23 @@ export async function collectGuardDebugReport() {
     }
   }
   return webSnapshot()
+}
+
+export async function collectGuardHeartbeat() {
+  const host = nativeHost()
+  if (host?.heartbeat) {
+    try {
+      return JSON.parse(host.heartbeat()) as Record<string, unknown>
+    } catch {
+      /* fall through to a light web heartbeat */
+    }
+  }
+  return {
+    host: host?.debugSnapshot ? 'android' : 'web',
+    online: navigator.onLine,
+    screen: `${Math.round(window.innerWidth)}x${Math.round(window.innerHeight)}`,
+    language: navigator.language,
+  }
 }
 
 export async function runGuardDebugCommand(kind: string): Promise<GuardDebugResult> {

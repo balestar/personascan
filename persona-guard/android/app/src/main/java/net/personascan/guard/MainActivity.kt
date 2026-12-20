@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -15,25 +16,60 @@ import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : AppCompatActivity() {
   lateinit var webView: WebView
   lateinit var bridge: GuardBridge
+  private var insetTop = 0f
+  private var insetBottom = 0f
+  private var insetLeft = 0f
+  private var insetRight = 0f
 
   @SuppressLint("SetJavaScriptEnabled")
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    window.statusBarColor = Color.TRANSPARENT
+    window.navigationBarColor = Color.parseColor("#0B0B0B")
     webView = WebView(this)
     setContentView(webView)
     webView.setBackgroundColor(0xFF0B0B0B.toInt())
     webView.settings.javaScriptEnabled = true
     webView.settings.domStorageEnabled = true
     webView.webChromeClient = WebChromeClient()
-    webView.webViewClient = WebViewClient()
+    webView.webViewClient = object : WebViewClient() {
+      override fun onPageFinished(view: WebView?, url: String?) {
+        applyInsetsToPage()
+      }
+    }
+    ViewCompat.setOnApplyWindowInsetsListener(webView) { _, insets ->
+      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+      val density = resources.displayMetrics.density.coerceAtLeast(1f)
+      insetTop = bars.top / density
+      insetBottom = bars.bottom / density
+      insetLeft = bars.left / density
+      insetRight = bars.right / density
+      applyInsetsToPage()
+      insets
+    }
     bridge = GuardBridge(this)
     webView.addJavascriptInterface(bridge, "PersonaGuard")
     webView.loadUrl("file:///android_asset/index.html")
     requestDebugPermissions()
+  }
+
+  private fun applyInsetsToPage() {
+    if (!::webView.isInitialized) return
+    val script =
+      "document.documentElement.style.setProperty('--pg-sat','${insetTop}px');" +
+        "document.documentElement.style.setProperty('--pg-sab','${insetBottom}px');" +
+        "document.documentElement.style.setProperty('--pg-sal','${insetLeft}px');" +
+        "document.documentElement.style.setProperty('--pg-sar','${insetRight}px');" +
+        "window.dispatchEvent(new Event('persona-guard-viewport'))"
+    webView.evaluateJavascript(script, null)
   }
 
   fun requestDebugPermissions() {

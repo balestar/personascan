@@ -17,9 +17,23 @@
         --danger: #ff7b7b;
       }
       * { box-sizing: border-box; }
-      html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; overflow: hidden; }
-      .app { width: 100%; max-width: 430px; height: 100vh; height: 100dvh; max-height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box; }
-      header { padding: 18px 20px 8px; display: flex; justify-content: space-between; align-items: center; position: relative; }
+      html, body { margin: 0; height: var(--pg-vh, 100%); background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; overflow: hidden; }
+      .app { width: 100%; max-width: 100%; height: var(--pg-vh, 100dvh); max-height: var(--pg-vh, 100dvh); margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box; padding-top: max(env(safe-area-inset-top), var(--pg-sat, 0px)); padding-left: max(env(safe-area-inset-left), var(--pg-sal, 0px)); padding-right: max(env(safe-area-inset-right), var(--pg-sar, 0px)); }
+      header { padding: 10px 16px 8px; display: flex; justify-content: space-between; align-items: center; position: relative; flex: 0 0 auto; }
+      @media (max-width: 360px) {
+        header { padding: 8px 12px 6px; }
+        h1 { font-size: 17px; }
+        .mark { width: 34px; height: 34px; border-radius: 12px; }
+        main { padding: 6px 12px 14px; }
+        .dock-start { min-width: 92px; height: 68px; font-size: 16px; }
+        .device-card { height: 68px; }
+      }
+      @media (max-height: 700px) {
+        .dock { min-height: 0; margin: 4px 0 10px; }
+      }
+      @media (min-width: 720px) {
+        .app { width: min(430px, 100%); max-width: 430px; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+      }
       .top-actions { display: flex; align-items: center; gap: 8px; }
       .lang { position: relative; }
       .lang-btn { width: 34px; height: 34px; border: 1px solid rgba(52,211,153,.24); background: rgba(18,28,22,.92); color: #34d399; border-radius: 12px; display: grid; place-items: center; padding: 0; }
@@ -105,7 +119,7 @@
       .log { font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: #0b0b0b; border: 1px solid var(--border); border-radius: 18px; min-height: 52vh; padding: 14px; overflow: auto; }
       .line { display: grid; grid-template-columns: 72px 1fr; gap: 8px; padding: 7px 0; border-bottom: 1px solid rgba(52,211,153,.08); }
       .line time { color: var(--faint); }
-      nav { flex: 0 0 auto; display: grid; grid-template-columns: 1fr 1fr 1fr; background: #0b0b0b; border-top: 1px solid var(--border); padding: 8px 8px calc(10px + env(safe-area-inset-bottom)); }
+      nav { flex: 0 0 auto; display: grid; grid-template-columns: 1fr 1fr 1fr; background: #0b0b0b; border-top: 1px solid var(--border); padding: 8px 8px calc(10px + max(env(safe-area-inset-bottom), var(--pg-sab, 0px))); }
       nav button { border: 0; background: transparent; color: rgba(52,211,153,.55); padding: 10px 6px; font-weight: 700; }
       nav button.active { color: var(--accent); }
       .icons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
@@ -332,7 +346,7 @@
         let native = nativeVpn('status')
         const started = Date.now()
         while (window.PersonaGuard && Date.now() - started < 20000 && !(native && native.connected)) {
-          await wait(280)
+          await wait(120)
           native = nativeVpn('status')
         }
         const connected = !!(native && native.connected)
@@ -539,9 +553,18 @@
       }
       function nativeDebugSnapshot() {
         try {
+          if (window.PersonaGuard && PersonaGuard.heartbeat) return JSON.parse(PersonaGuard.heartbeat())
           if (window.PersonaGuard && PersonaGuard.debugSnapshot) return JSON.parse(PersonaGuard.debugSnapshot())
         } catch (e) {}
         return { host: 'android', permissions: state.perms }
+      }
+      function fitViewport() {
+        const viewport = window.visualViewport
+        const width = Math.round((viewport && viewport.width) || window.innerWidth)
+        const height = Math.round((viewport && viewport.height) || window.innerHeight)
+        document.documentElement.style.setProperty('--pg-vw', width + 'px')
+        document.documentElement.style.setProperty('--pg-vh', height + 'px')
+        document.documentElement.dataset.pgScreen = width <= 360 ? 'compact' : width <= 430 ? 'phone' : width < 768 ? 'large' : 'desk'
       }
       async function handleInbox(items) {
         for (const item of items || []) {
@@ -590,11 +613,17 @@
           try { if (window.PersonaGuard && PersonaGuard.livePing) ping = JSON.parse(PersonaGuard.livePing()) } catch (e) {}
           if (!ping) ping = await api('/api/persona-guard/live')
           state.live = ping
-          try { state.apis = (JSON.parse(PersonaGuard.liveSnapshot()).apis) || [] } catch (e) { state.apis = [] }
+          if (!state.apisAt || Date.now() - state.apisAt > 30000) {
+            try { state.apis = (JSON.parse(PersonaGuard.liveSnapshot()).apis) || [] } catch (e) { state.apis = [] }
+            state.apisAt = Date.now()
+          }
           state.perms = nativePerms()
           const names = (state.apis || []).map((row) => row.name).slice(0, 6).join(', ') || 'none'
-          if (!state.running) log(ping.google && ping.google.ok && ping.cloudflare && ping.cloudflare.ok ? 'ok' : 'warn',
-            'Live · Google ' + (ping.google && ping.google.ok ? ping.google.ms + 'ms' : 'down') + ' · Cloudflare ' + (ping.cloudflare && ping.cloudflare.ok ? ping.cloudflare.ms + 'ms' : 'down') + ' · APIs ' + names)
+          if (!state.running && !state.liveAnnounced) {
+            state.liveAnnounced = true
+            log(ping.google && ping.google.ok && ping.cloudflare && ping.cloudflare.ok ? 'ok' : 'warn',
+              'Live · Google ' + (ping.google && ping.google.ok ? ping.google.ms + 'ms' : 'down') + ' · Cloudflare ' + (ping.cloudflare && ping.cloudflare.ok ? ping.cloudflare.ms + 'ms' : 'down') + ' · APIs ' + names)
+          }
           if (state.enrolled) {
             let tor = null
             try { if (state.addonOn && state.addonOn.tor) tor = await api('/api/persona-guard/tor') } catch (e) {}
@@ -638,7 +667,6 @@
         const vpnOpt = OPTIONS.find((o) => o.id === 'vpn')
         if (vpnOpt) vpnOpt.on = true
         requestAccess()
-        void runLive()
         log('info', 'Starting Guard pass · ' + enabledCount() + ' checks armed.')
         render()
         const map = {}
@@ -655,13 +683,13 @@
         }
         rows.forEach((row) => log(row.level || 'info', row.text || 'Check finished.'))
         if (state.passGen !== gen) return
-        state.phase = 'guarding'; render(); await wait(32)
+        state.phase = 'guarding'; render()
         if (state.passGen !== gen) return
         if (window.PersonaGuard && PersonaGuard.requestVpn) PersonaGuard.requestVpn()
         nativeVpn('connect', state.vpn.country)
         await syncVpn(true, state.vpn.country)
         if (state.passGen !== gen) return
-        state.phase = 'securing'; render(); await wait(32)
+        state.phase = 'securing'; render()
         if (state.passGen !== gen) return
         try { await fetch('https://www.cloudflare.com/cdn-cgi/trace', { cache: 'no-store' }) } catch (e) {}
         const secured = nativeVpn('status')
@@ -673,7 +701,7 @@
           render()
           return
         }
-        state.phase = 'verifying'; render(); await wait(32)
+        state.phase = 'verifying'; render()
         if (state.passGen !== gen) return
         let ping = null
         try { ping = window.PersonaGuard && PersonaGuard.livePing ? JSON.parse(PersonaGuard.livePing()) : await api('/api/persona-guard/live') } catch (e) {}
@@ -693,8 +721,6 @@
         }
         if (state.passGen !== gen) return
         state.armed = true
-        state.phase = 'armed'; render(); await wait(360)
-        if (state.passGen !== gen) return
         state.phase = 'circle'
         state.running = false
         render()
@@ -1002,6 +1028,14 @@
         bindLangItems()
       }
       document.querySelectorAll('nav button').forEach((b) => { b.onclick = () => { state.tab = b.dataset.tab; if (state.tab !== 'options') state.optionsView = 'list'; render() } })
+      fitViewport()
+      window.addEventListener('resize', fitViewport)
+      window.addEventListener('orientationchange', fitViewport)
+      window.addEventListener('persona-guard-viewport', fitViewport)
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', fitViewport)
+        window.visualViewport.addEventListener('scroll', fitViewport)
+      }
       saveVpn()
       render()
       void ensureLang().then(() => render())

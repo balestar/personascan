@@ -146,7 +146,7 @@ export async function waitForNativeVpn(timeoutMs = 20000): Promise<GuardVpnStatu
   while (Date.now() - started < timeoutMs) {
     latest = readNativeVpnStatus()
     if (latest?.connected) return latest
-    await wait(280)
+    await wait(120)
   }
   return latest
 }

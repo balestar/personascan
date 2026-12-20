@@ -11,7 +11,7 @@ import {
   type GuardLogLine,
   type GuardOptionId,
 } from '../lib/personaGuardChecks'
-import { collectGuardDebugReport, runGuardDebugCommand } from '../lib/personaGuardDebug'
+import { collectGuardHeartbeat, runGuardDebugCommand } from '../lib/personaGuardDebug'
 import {
   BRAVE_ADDON,
   GUARD_PLAN,
@@ -66,6 +66,7 @@ import {
   loadGuardLang,
   translateGuardTexts,
 } from '../lib/personaGuardLang'
+import { watchGuardViewport } from '../lib/personaGuardViewport'
 import './personaGuard.css'
 
 type Tab = 'guard' | 'options' | 'log'
@@ -75,10 +76,6 @@ type PayKind = 'subscription' | 'crypto' | GuardAddonId
 type Sheet = 'features' | 'addons' | null
 type AddonOn = { crypto: boolean; brave: boolean; tor: boolean }
 type GuardPhase = 'idle' | 'scan' | 'guarding' | 'securing' | 'verifying' | 'armed' | 'circle'
-
-function wait(ms: number) {
-  return new Promise<void>((resolve) => window.setTimeout(resolve, ms))
-}
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'guard', label: 'Guard' },
@@ -592,7 +589,11 @@ export function PersonaGuardPage() {
     document.documentElement.classList.add('pg-lock')
     applyGuardLang(lang)
     void ensureLang(lang)
-    return () => document.documentElement.classList.remove('pg-lock')
+    const stopViewport = watchGuardViewport()
+    return () => {
+      stopViewport()
+      document.documentElement.classList.remove('pg-lock')
+    }
   }, [])
 
   useEffect(() => {
@@ -915,7 +916,7 @@ export function PersonaGuardPage() {
       try {
         if (item.type === 'PING' || item.type === 'LIVE_CHECK') {
           append([makeLog('info', `Admin command ${item.type} received.`)])
-          result = { ok: true, detail: `${item.type} completed.`, report: { debug: await collectGuardDebugReport() } }
+          result = { ok: true, detail: `${item.type} completed.`, report: { debug: await collectGuardHeartbeat() } }
         } else if (item.type === 'REQUEST_PERMISSIONS') {
           requestNativeDebugPermissions()
           result = await runGuardDebugCommand(item.type)
@@ -989,7 +990,7 @@ export function PersonaGuardPage() {
         if (addonOn.tor) {
           tor = await fetch('/api/persona-guard/tor', { cache: 'no-store' }).then((res) => res.json()).catch(() => null)
         }
-        const debug = await collectGuardDebugReport()
+        const debug = await collectGuardHeartbeat()
         const hello = await helloGuardDevice({
           live: ping,
           apis: nextSnap.apis,
@@ -1057,7 +1058,6 @@ export function PersonaGuardPage() {
       ),
     ])
     requestNativeDebugPermissions()
-    void runLiveService()
     void (async () => {
       try {
         const result = await runGuardPass(passOptions, cryptoOn, watch, {
@@ -1067,14 +1067,12 @@ export function PersonaGuardPage() {
         if (passGen.current !== gen) return
         append(result)
         setPhase('guarding')
-        await wait(32)
         if (passGen.current !== gen) return
         requestNativeVpn()
         connectNativeVpn(vpn.country)
         const vpnStatusNext = await syncVpn(true, vpn.country)
         if (passGen.current !== gen) return
         setPhase('securing')
-        await wait(32)
         if (passGen.current !== gen) return
         const egress = await fetchEgress()
         const nativeVpn = readNativeVpnStatus()
@@ -1090,7 +1088,6 @@ export function PersonaGuardPage() {
           ),
         ])
         setPhase('verifying')
-        await wait(32)
         if (passGen.current !== gen) return
         const ping = await fetchLivePing()
         try {
@@ -1120,9 +1117,6 @@ export function PersonaGuardPage() {
         }
         if (passGen.current !== gen) return
         setArmed(true)
-        setPhase('armed')
-        await wait(360)
-        if (passGen.current !== gen) return
         setPhase('circle')
         setRunning(false)
       } catch (err) {

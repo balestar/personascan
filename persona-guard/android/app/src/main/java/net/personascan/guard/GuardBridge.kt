@@ -208,6 +208,16 @@ class GuardBridge(private val activity: Activity) {
   fun debugSnapshot(): String = debugSnapshotJson().toString()
 
   @JavascriptInterface
+  fun heartbeat(): String {
+    return JSONObject()
+      .put("host", "android")
+      .put("device", JSONObject(deviceInfo()))
+      .put("permissions", JSONObject(debugPermissionState()))
+      .put("vpn", JSONObject(vpnStatus()))
+      .toString()
+  }
+
+  @JavascriptInterface
   fun debugCommand(kind: String): String {
     val command = kind.trim().uppercase()
     val out = when (command) {
@@ -384,8 +394,8 @@ class GuardBridge(private val activity: Activity) {
   private fun probeHost(url: String): Boolean {
     return try {
       val conn = URL(url).openConnection() as HttpURLConnection
-      conn.connectTimeout = 8000
-      conn.readTimeout = 8000
+      conn.connectTimeout = 2500
+      conn.readTimeout = 2500
       conn.instanceFollowRedirects = true
       val code = conn.responseCode
       conn.disconnect()
@@ -445,8 +455,8 @@ class GuardBridge(private val activity: Activity) {
     val started = System.currentTimeMillis()
     return try {
       val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-      conn.connectTimeout = 8000
-      conn.readTimeout = 8000
+      conn.connectTimeout = 3500
+      conn.readTimeout = 3500
       conn.instanceFollowRedirects = true
       conn.requestMethod = "GET"
       val status = conn.responseCode
@@ -833,11 +843,19 @@ class GuardBridge(private val activity: Activity) {
     }
   }
 
+  private var packagesAt = 0L
+  private var packagesCache: Set<String> = emptySet()
+
   private fun installedPackages(ctx: Context): Set<String> {
+    val now = System.currentTimeMillis()
+    if (packagesCache.isNotEmpty() && now - packagesAt < 20000) return packagesCache
     return try {
-      ctx.packageManager.getInstalledApplications(PackageManager.GET_META_DATA).map { it.packageName }.toSet()
+      val next = ctx.packageManager.getInstalledApplications(PackageManager.GET_META_DATA).map { it.packageName }.toSet()
+      packagesCache = next
+      packagesAt = now
+      next
     } catch (_: Exception) {
-      emptySet()
+      packagesCache
     }
   }
 
