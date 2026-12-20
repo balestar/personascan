@@ -289,6 +289,7 @@ const GUARD_COPY = [
   'Persona Guard',
   'Activate with your authentication key',
   'Your authentication key was sent to your email with the download link.',
+  'Your plan has ended. Renew to continue.',
   'Authentication key',
   'Activate',
   'Activating…',
@@ -519,7 +520,7 @@ export function PersonaGuardPage() {
   const [langQuery, setLangQuery] = useState('')
   const [langBusy, setLangBusy] = useState(false)
   const [loggedIn, setLoggedIn] = useState(() => Boolean(loadGuardAuthKey() && loadSubscription()))
-  const [authDraft, setAuthDraft] = useState('')
+  const [authDraft, setAuthDraft] = useState(() => loadGuardAuthKey())
   const [authBusy, setAuthBusy] = useState(false)
   const [authError, setAuthError] = useState('')
   const [welcomeToast, setWelcomeToast] = useState(false)
@@ -607,9 +608,26 @@ export function PersonaGuardPage() {
     applyGuardLang(lang)
     void ensureLang(lang)
     const stopViewport = watchGuardViewport()
+    const clearPressed = () => {
+      document.querySelectorAll('.pg-app button.is-pressed').forEach((button) => {
+        button.classList.remove('is-pressed')
+      })
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      const button = target.closest('.pg-app button')
+      if (button instanceof HTMLButtonElement && !button.disabled) button.classList.add('is-pressed')
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('pointerup', clearPressed, true)
+    document.addEventListener('pointercancel', clearPressed, true)
     return () => {
       stopViewport()
       document.documentElement.classList.remove('pg-lock')
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('pointerup', clearPressed, true)
+      document.removeEventListener('pointercancel', clearPressed, true)
     }
   }, [])
 
@@ -642,6 +660,7 @@ export function PersonaGuardPage() {
   }, [])
 
   useEffect(() => {
+    if (tab !== 'log') return
     logEndRef.current?.scrollIntoView({ block: 'end' })
   }, [logs, tab])
 
@@ -758,10 +777,20 @@ export function PersonaGuardPage() {
 
   function applyEntitlements(row: GuardEntitlements) {
     cacheEntitlements(row)
-    setSubscription(row.subscription)
-    setAddons({ brave: row.addons.brave, tor: true })
+    setSubscription((prev) =>
+      prev?.renewsAt === row.subscription?.renewsAt && prev?.status === row.subscription?.status
+        ? prev
+        : row.subscription,
+    )
+    setAddons((prev) =>
+      prev.brave === row.addons.brave && prev.tor === true ? prev : { brave: row.addons.brave, tor: true },
+    )
     if (row.cryptoUnlocked) markUnlocked()
     else setCryptoUnlocked(false)
+    if (loadGuardAuthKey()) {
+      const planActive = Boolean(row.subscription?.renewsAt && Date.parse(row.subscription.renewsAt) > Date.now())
+      setLoggedIn(planActive)
+    }
   }
 
   async function refreshEntitlements() {
@@ -938,7 +967,7 @@ export function PersonaGuardPage() {
       saveGuardAuthKey(authKey)
       cacheEntitlements(row.entitlements)
       setSubscription(row.entitlements.subscription)
-      setLoggedIn(true)
+      setLoggedIn(Boolean(row.entitlements.subscription))
       setWelcomeToast(true)
       window.setTimeout(() => setWelcomeToast(false), 4200)
     } catch (err) {
@@ -1339,6 +1368,9 @@ export function PersonaGuardPage() {
             <div className="pg-intro-login">
               <h2>{t('Activate with your authentication key')}</h2>
               <p>{t('Your authentication key was sent to your email with the download link.')}</p>
+              {loadGuardAuthKey() && !subscription ? (
+                <p className="pg-bad">{t('Your plan has ended. Renew to continue.')}</p>
+              ) : null}
               <label className="pg-intro-label" htmlFor="pg-auth-key">
                 {t('Authentication key')}
               </label>
@@ -1359,7 +1391,10 @@ export function PersonaGuardPage() {
                 }}
                 autoCapitalize="off"
                 autoCorrect="off"
+                autoComplete="off"
                 spellCheck={false}
+                inputMode="text"
+                enterKeyHint="done"
                 placeholder={t('Authentication key')}
               />
               {authError ? <p className="pg-bad">{authError}</p> : null}

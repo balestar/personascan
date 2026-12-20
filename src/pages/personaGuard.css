@@ -122,7 +122,7 @@
   color: var(--pg-text);
   border-radius: 14px;
   padding: 12px 14px;
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .pg-options-actions {
@@ -354,6 +354,31 @@ html.pg-lock #root {
   background: #0b0b0b;
 }
 
+.pg-app button,
+.pg-app a,
+.pg-tabs button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(52, 211, 153, 0.18);
+}
+
+.pg-app button {
+  transition: transform 0.08s ease, filter 0.08s ease, opacity 0.08s ease;
+}
+
+.pg-app button:active,
+.pg-app button.is-pressed {
+  transform: scale(0.97);
+  filter: brightness(1.14);
+  opacity: 0.92;
+}
+
+.pg-app input,
+.pg-app textarea {
+  font-size: 16px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 .pg-body {
   flex: 1;
   min-height: 0;
@@ -379,9 +404,9 @@ html.pg-lock #root {
   box-sizing: border-box;
   overflow: visible;
   transition:
-    padding 520ms cubic-bezier(0.22, 1, 0.36, 1),
-    gap 520ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 520ms cubic-bezier(0.22, 1, 0.36, 1);
+    padding 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    gap 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .pg-dock-row {
@@ -410,14 +435,14 @@ html.pg-lock #root {
   cursor: pointer;
   padding: 0 10px;
   transition:
-    width 560ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 560ms cubic-bezier(0.22, 1, 0.36, 1),
-    min-width 560ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 560ms cubic-bezier(0.22, 1, 0.36, 1),
-    background 280ms ease,
-    color 280ms ease,
-    box-shadow 560ms cubic-bezier(0.22, 1, 0.36, 1),
-    font-size 280ms ease;
+    width 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    min-width 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 120ms ease,
+    color 120ms ease,
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    font-size 120ms ease;
 }
 
 .pg-dock-side {

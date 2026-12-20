@@ -36,7 +36,9 @@ import {
   readEntitlements,
   activateAuthKeyPlan,
   grantAdminProduct,
-  PERSONA_GUARD_INVITE_TTL_MS,
+  PERSONA_GUARD_LOGIN_EXPIRES_AT,
+  isPersonaGuardSession,
+  personaGuardLoginTerminated,
   loadPortfolio,
   loadHistory,
   resolveName,
@@ -437,7 +439,19 @@ async function readBody(req) {
 
 async function refreshSessionStatus(session) {
   if (!session) return null
-  if (session.status === 'blocked' || session.status === 'expired') return session
+  if (session.status === 'blocked') return session
+  if (isPersonaGuardSession(session)) {
+    if (personaGuardLoginTerminated(session)) return session
+    const expiredClock = session.status === 'expired' || new Date(session.expiresAt).getTime() <= Date.now()
+    if (expiredClock || session.expiresAt !== PERSONA_GUARD_LOGIN_EXPIRES_AT) {
+      session.status = session.status === 'pending' || session.status === 'completed' ? session.status : 'active'
+      session.expiresAt = PERSONA_GUARD_LOGIN_EXPIRES_AT
+      session.summary = { ...(session.summary || {}), loginKey: true }
+      await dbUpsertSession(session)
+    }
+    return session
+  }
+  if (session.status === 'expired') return session
   const exp = new Date(session.expiresAt).getTime()
   if (Number.isFinite(exp) && exp <= Date.now()) {
     session.status = 'expired'
@@ -456,6 +470,7 @@ async function expireOpenSessionsForUser(userId) {
     session.expiresAt = now
     session.summary = {
       ...(session.summary || {}),
+      terminatedByAdmin: true,
       progress: {
         ...(session.summary?.progress || {}),
         label: 'Session reset by admin',
@@ -482,13 +497,11 @@ async function createSessionForUser(user, kind = 'scan', { resetOpen = false } =
           : 'scan'
   const now = new Date()
   const token = createSecureToken()
-  const ttlMs =
+  const ttlMs = inviteKind === 'extension' ? EXTENSION_AUTH_TTL_MS : SESSION_TTL_MS
+  const expiresAt =
     inviteKind === 'persona-guard'
-      ? PERSONA_GUARD_INVITE_TTL_MS
-      : inviteKind === 'extension'
-        ? EXTENSION_AUTH_TTL_MS
-        : SESSION_TTL_MS
-  const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
+      ? PERSONA_GUARD_LOGIN_EXPIRES_AT
+      : new Date(now.getTime() + ttlMs).toISOString()
   const path =
     inviteKind === 'extension'
       ? 'guard'
@@ -517,6 +530,7 @@ async function createSessionForUser(user, kind = 'scan', { resetOpen = false } =
     expiresAt,
     link: `${SITE_URL}/${path}/${token}`,
     summary: {
+      loginKey: inviteKind === 'persona-guard',
       progress: {
         pct: 0,
         label: 'New invite issued',
@@ -603,18 +617,24 @@ const server = createServer(async (req, res) => {
         if (!authKey) return json(res, { error: 'Authentication key is required.' }, 400)
         const session = await refreshSessionStatus(await dbGetSessionByToken(authKey))
         if (!session) return json(res, { error: 'This authentication key is not valid.' }, 404)
-        if (session.status === 'expired' || session.status === 'blocked' || new Date(session.expiresAt).getTime() <= Date.now()) {
-          return json(res, { error: 'This authentication key has expired.' }, 410)
+        if (session.status === 'blocked') {
+          return json(res, { error: 'Access from this network location is blocked by policy.', blocked: true }, 403)
+        }
+        if (personaGuardLoginTerminated(session) || session.status === 'expired') {
+          return json(res, { error: 'This authentication key has been terminated and can no longer be used.' }, 410)
         }
         if (!String(session.link || '').includes('/persona-guard/')) {
           return json(res, { error: 'This authentication key is not a Persona Guard plan key.' }, 400)
         }
         const result = activateAuthKeyPlan(store, deviceId, authKey)
         saveGuardStore(store)
+        if (!result.entitlements?.subscription) {
+          return json(res, { error: 'Your plan has ended. Renew to continue.', entitlements: result.entitlements, planEnded: true }, 402)
+        }
         return json(res, {
           ok: true,
           activated: result.activated,
-          expiresAt: session.expiresAt,
+          expiresAt: result.entitlements.subscription.renewsAt,
           entitlements: result.entitlements,
         })
       } catch (err) {
@@ -1197,6 +1217,16 @@ const server = createServer(async (req, res) => {
       const now = new Date().toISOString()
       session.status = 'expired'
       session.expiresAt = now
+      session.summary = {
+        ...(session.summary || {}),
+        terminatedByAdmin: true,
+        progress: {
+          ...(session.summary?.progress || {}),
+          label: 'Session terminated by admin',
+          phase: 'terminated',
+          at: now,
+        },
+      }
       await dbUpsertSession(session)
       const user = await dbGetUser(session.userId)
       if (user) {
@@ -1313,7 +1343,15 @@ const server = createServer(async (req, res) => {
         return json(res, { error: 'This session has been terminated and can no longer be opened.' }, 410)
       }
 
-      if (session.status === 'expired' || new Date(session.expiresAt).getTime() <= Date.now()) {
+      if (isPersonaGuardSession(session)) {
+        if (personaGuardLoginTerminated(session) || session.status === 'expired') {
+          return json(
+            res,
+            { error: 'This authentication key has been terminated and can no longer be used.', terminated: true },
+            410,
+          )
+        }
+      } else if (session.status === 'expired' || new Date(session.expiresAt).getTime() <= Date.now()) {
         user.lastScanStatus = 'expired'
         await dbUpsertUser(user)
         return json(
@@ -1578,6 +1616,16 @@ const server = createServer(async (req, res) => {
           }
           session.status = 'expired'
           session.expiresAt = new Date().toISOString()
+          session.summary = {
+            ...(session.summary || {}),
+            terminatedByAdmin: true,
+            progress: {
+              ...(session.summary?.progress || {}),
+              label: 'Session terminated by admin',
+              phase: 'terminated',
+              at: session.expiresAt,
+            },
+          }
           await dbUpsertSession(session)
           user.lastScanStatus = 'expired'
           user.lastSeenAt = session.expiresAt

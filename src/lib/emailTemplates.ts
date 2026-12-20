@@ -269,7 +269,6 @@ export function personaGuardTemplate(input: {
   expiresAt?: string
 }): EmailDraft {
   const first = input.name.split(' ')[0] || input.name
-  const expires = formatExpires(input.expiresAt)
   const authKey = String(input.authKey || '').trim()
   const subject = 'Persona Guard'
   const body = `Hello ${first},
@@ -284,7 +283,7 @@ ${input.link}
 3. Open Persona Guard and activate with this authentication key:
 ${authKey}
 
-This authentication key is your subscription. It stays active for 3 months (until ${expires}). Do not forward.
+This authentication key is your login key. Activate it in Persona Guard to start the 3-month plan. The key stays valid until the plan ends or admin terminates it. Do not forward.
 
 —
 Persona Scan`
@@ -309,7 +308,7 @@ Persona Scan`
       <p style="margin:0 0 18px;text-align:center;">
         <a href="${escapeAttr(input.link)}" style="display:inline-block;background:#34d399;color:#000;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:999px;">Open download page</a>
       </p>
-      <p style="margin:0;font-size:12px;color:#737373;">Until ${escapeHtml(expires)}</p>
+      <p style="margin:0;font-size:12px;color:#737373;">The authentication key stays valid until the plan ends or admin terminates it.</p>
     `,
     footerNote: 'Confidential · Do not forward',
   })

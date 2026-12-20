@@ -10,6 +10,8 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
+import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -35,9 +37,13 @@ class MainActivity : AppCompatActivity() {
     WindowCompat.setDecorFitsSystemWindows(window, false)
     window.statusBarColor = Color.TRANSPARENT
     window.navigationBarColor = Color.parseColor("#0B0B0B")
+    window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     webView = WebView(this)
     setContentView(webView)
     webView.setBackgroundColor(0xFF0B0B0B.toInt())
+    webView.isFocusable = true
+    webView.isFocusableInTouchMode = true
+    webView.requestFocus(View.FOCUS_DOWN)
     WebView.setWebContentsDebuggingEnabled(false)
     webView.settings.javaScriptEnabled = true
     webView.settings.domStorageEnabled = true

@@ -28,7 +28,7 @@ const DOWNLOAD_COPY = [
   'Open the file and tap Install',
   'Open',
   '2. Authentication key',
-  'This authentication key is your subscription. It stays active for 3 months.',
+  'This authentication key is your login key. The plan lasts 3 months after you activate.',
   'Activate with this authentication key after you open the app.',
   'Missing key',
   'Copied',
@@ -116,9 +116,10 @@ export function PersonaGuardDownloadPage() {
         if (!alive) return
         if (
           !data?.session ||
-          data.session.status === 'expired' ||
           data.session.status === 'blocked' ||
-          new Date(data.session.expiresAt).getTime() <= Date.now()
+          data.session.summary?.terminatedByAdmin ||
+          data.session.summary?.progress?.phase === 'terminated' ||
+          data.session.summary?.progress?.phase === 'reset'
         ) {
           setPhase('terminated')
           return
@@ -313,7 +314,7 @@ export function PersonaGuardDownloadPage() {
 
         <section className="guard-card">
           <h2>{t('2. Authentication key')}</h2>
-          <p className="guard-card-copy">{t('This authentication key is your subscription. It stays active for 3 months.')}</p>
+          <p className="guard-card-copy">{t('This authentication key is your login key. The plan lasts 3 months after you activate.')}</p>
           <p className="guard-card-copy">{t('Activate with this authentication key after you open the app.')}</p>
           <code className="guard-auth-key">{authKey || t('Missing key')}</code>
           <div className="guard-actions">

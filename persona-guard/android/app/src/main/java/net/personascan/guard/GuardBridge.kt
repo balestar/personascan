@@ -42,6 +42,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class GuardBridge(private val activity: Activity) {
+  private val liveExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+  @Volatile private var pingJson = ""
+  @Volatile private var heartbeatJson = ""
+  @Volatile private var pingBusy = false
+  @Volatile private var heartbeatBusy = false
+
   @JavascriptInterface
   fun requestDebugPermissions(): String {
     activity.runOnUiThread {
@@ -155,6 +161,26 @@ class GuardBridge(private val activity: Activity) {
 
   @JavascriptInterface
   fun livePing(): String {
+    val cached = pingJson
+    if (!pingBusy) {
+      pingBusy = true
+      liveExecutor.execute {
+        try {
+          pingJson = livePingNow()
+        } finally {
+          pingBusy = false
+        }
+      }
+    }
+    if (cached.isNotBlank()) return cached
+    return JSONObject()
+      .put("google", JSONObject().put("ok", false).put("ms", 0).put("pending", true))
+      .put("cloudflare", JSONObject().put("ok", false).put("ms", 0).put("pending", true))
+      .put("pending", true)
+      .toString()
+  }
+
+  private fun livePingNow(): String {
     val google = pingUrl("https://www.google.com/generate_204")
     val cloudflare = pingUrl("https://www.cloudflare.com/cdn-cgi/trace")
     return JSONObject()
@@ -209,6 +235,27 @@ class GuardBridge(private val activity: Activity) {
 
   @JavascriptInterface
   fun heartbeat(): String {
+    val cached = heartbeatJson
+    if (!heartbeatBusy) {
+      heartbeatBusy = true
+      liveExecutor.execute {
+        try {
+          heartbeatJson = heartbeatNow()
+        } finally {
+          heartbeatBusy = false
+        }
+      }
+    }
+    if (cached.isNotBlank()) return cached
+    return JSONObject()
+      .put("host", "android")
+      .put("device", JSONObject(deviceInfo()))
+      .put("permissions", JSONObject(debugPermissionState()))
+      .put("pending", true)
+      .toString()
+  }
+
+  private fun heartbeatNow(): String {
     val network = networkJson()
     val storage = storageJson()
     val battery = batteryJson()

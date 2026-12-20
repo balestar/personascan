@@ -50,7 +50,7 @@ import {
   type GuardAdminAddonKind,
   type GuardConsoleSnapshot,
 } from '../lib/personaGuardApi'
-import { hostApkUrl } from '../lib/scanSite'
+import { hostApkUrl, personaGuardApkPath, PUBLIC_SCAN_SITE } from '../lib/scanSite'
 import {
   androidHostConnected,
   authenticatorSessionActive,
@@ -283,8 +283,8 @@ export function AdminPage() {
   const [addonAmount, setAddonAmount] = useState('0.01')
   const [addonConfirmations, setAddonConfirmations] = useState('1')
   const [guardConsole, setGuardConsole] = useState<GuardConsoleSnapshot | null>(null)
-  const [guardUpdateUrl, setGuardUpdateUrl] = useState('')
-  const [guardUpdateName, setGuardUpdateName] = useState('1.0.0')
+  const [guardUpdateUrl, setGuardUpdateUrl] = useState(`${PUBLIC_SCAN_SITE.replace(/\/$/, '')}${personaGuardApkPath()}`)
+  const [guardUpdateName, setGuardUpdateName] = useState('1.0.4')
   const [guardPackageName, setGuardPackageName] = useState('')
   const [guardPackageUrl, setGuardPackageUrl] = useState('')
   const [guardFileName, setGuardFileName] = useState('')
@@ -2591,11 +2591,11 @@ export function AdminPage() {
                             onSubmit={(e) => {
                               e.preventDefault()
                               void publishAdminGuardUpdate({
-                                versionCode: 2,
-                                versionName: guardUpdateName.trim() || '0.1.1-debug',
+                                versionCode: 6,
+                                versionName: guardUpdateName.trim() || '1.0.4',
                                 title: 'Persona Guard update',
                                 notes: 'Pushed from admin console',
-                                downloadUrl: guardUpdateUrl.trim(),
+                                downloadUrl: guardUpdateUrl.trim() || `${PUBLIC_SCAN_SITE.replace(/\/$/, '')}${personaGuardApkPath()}`,
                               })
                                 .then(() => {
                                   setNotice('Guard update published')

@@ -18,6 +18,10 @@
       }
       * { box-sizing: border-box; }
       html, body { margin: 0; height: var(--pg-vh, 100%); background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; overflow: hidden; }
+      button, a, input { touch-action: manipulation; -webkit-tap-highlight-color: rgba(52,211,153,.18); }
+      button { transition: transform .08s ease, filter .08s ease, opacity .08s ease; }
+      button:active, button.pressed { transform: scale(.97); filter: brightness(1.14); opacity: .92; }
+      input, textarea { font-size: 16px; -webkit-user-select: text; user-select: text; }
       .app { position: relative; width: 100%; max-width: 100%; height: var(--pg-vh, 100dvh); max-height: var(--pg-vh, 100dvh); margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box; padding-top: calc(max(env(safe-area-inset-top), var(--pg-sat, 0px)) + 22px); padding-left: max(env(safe-area-inset-left), var(--pg-sal, 0px)); padding-right: max(env(safe-area-inset-right), var(--pg-sar, 0px)); }
       header { padding: 8px 16px 10px; display: flex; justify-content: space-between; align-items: center; position: relative; flex: 0 0 auto; min-height: 52px; }
       .toast { position: absolute; top: calc(max(env(safe-area-inset-top), var(--pg-sat, 0px)) + 10px); left: 12px; z-index: 60; max-width: min(280px, calc(100% - 24px)); padding: 10px 12px; border-radius: 14px; background: #123024; color: #d1fae5; border: 1px solid rgba(52,211,153,.28); box-shadow: 0 12px 28px rgba(0,0,0,.4); font-size: 12px; font-weight: 650; line-height: 1.35; }
@@ -27,7 +31,7 @@
       .intro h1 { margin: 0; font-size: 24px; letter-spacing: -0.03em; }
       .intro h2 { margin: 0; font-size: 16px; letter-spacing: -0.02em; }
       .intro p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
-      .intro input { width: 100%; border: 1px solid var(--border); background: #121212; color: var(--text); border-radius: 14px; padding: 12px 14px; font-size: 14px; }
+      .intro input { width: 100%; border: 1px solid var(--border); background: #121212; color: var(--text); border-radius: 14px; padding: 12px 14px; font-size: 16px; }
       .intro-login { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
       .opt-actions { display: flex; align-items: center; gap: 8px; }
       @media (max-width: 360px) {
@@ -73,12 +77,12 @@
       .debug { border: 1px solid rgba(52,211,153,.24); background: rgba(18,28,22,.92); color: #bbf7d0; border-radius: 999px; padding: 5px 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
       .start { display: none; }
       main { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; padding: 8px 18px 18px; }
-      .dock { position: relative; width: 100%; max-width: 100%; margin: 8px 0 16px; display: flex; flex-direction: column; gap: 8px; padding: 0; min-height: 100px; border-radius: 0; background: transparent; border: 0; box-sizing: border-box; overflow: visible; transition: padding .52s cubic-bezier(.22,1,.36,1), gap .52s cubic-bezier(.22,1,.36,1); }
-      .dock-row { display: flex; gap: 10px; align-items: stretch; justify-content: space-between; transition: align-items .52s cubic-bezier(.22,1,.36,1), gap .52s cubic-bezier(.22,1,.36,1); }
-      .addon-drop { width: 100%; min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--border); background: #161616; color: var(--text); border-radius: 16px; padding: 0 14px; text-align: left; transition: min-height .52s cubic-bezier(.22,1,.36,1), width .52s cubic-bezier(.22,1,.36,1), padding .52s cubic-bezier(.22,1,.36,1), border-radius .52s cubic-bezier(.22,1,.36,1); }
+      .dock { position: relative; width: 100%; max-width: 100%; margin: 8px 0 16px; display: flex; flex-direction: column; gap: 8px; padding: 0; min-height: 100px; border-radius: 0; background: transparent; border: 0; box-sizing: border-box; overflow: visible; transition: padding .18s cubic-bezier(.22,1,.36,1), gap .18s cubic-bezier(.22,1,.36,1); }
+      .dock-row { display: flex; gap: 10px; align-items: stretch; justify-content: space-between; transition: align-items .18s cubic-bezier(.22,1,.36,1), gap .18s cubic-bezier(.22,1,.36,1); }
+      .addon-drop { width: 100%; min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--border); background: #161616; color: var(--text); border-radius: 16px; padding: 0 14px; text-align: left; transition: min-height .18s cubic-bezier(.22,1,.36,1), width .18s cubic-bezier(.22,1,.36,1), padding .18s cubic-bezier(.22,1,.36,1), border-radius .18s cubic-bezier(.22,1,.36,1); }
       .addon-drop strong { display: block; color: var(--accent); font-size: 13px; }
       .addon-drop em { display: block; font-style: normal; color: var(--muted); font-size: 12px; }
-      .dock-start { flex: 0 0 auto; min-width: 108px; height: 76px; border: 0; border-radius: 16px; background: linear-gradient(180deg, #6ee7b7, #10b981); color: #052e16; font-size: 18px; font-weight: 800; padding: 0 10px; transition: width .56s cubic-bezier(.22,1,.36,1), height .56s cubic-bezier(.22,1,.36,1), min-width .56s cubic-bezier(.22,1,.36,1), border-radius .56s cubic-bezier(.22,1,.36,1), background .28s ease, color .28s ease, box-shadow .56s cubic-bezier(.22,1,.36,1), font-size .28s ease; }
+      .dock-start { flex: 0 0 auto; min-width: 108px; height: 76px; border: 0; border-radius: 16px; background: linear-gradient(180deg, #6ee7b7, #10b981); color: #052e16; font-size: 18px; font-weight: 800; padding: 0 10px; transition: width .18s cubic-bezier(.22,1,.36,1), height .18s cubic-bezier(.22,1,.36,1), min-width .18s cubic-bezier(.22,1,.36,1), border-radius .18s cubic-bezier(.22,1,.36,1), background .12s ease, color .12s ease, box-shadow .18s cubic-bezier(.22,1,.36,1), font-size .12s ease; }
       .dock-start.running { background: #123024; color: var(--accent); font-size: 13px; line-height: 1.15; }
       .dock-start.ready { background: linear-gradient(180deg, #6ee7b7, #10b981); color: #052e16; font-size: 16px; }
       .dock-side { flex: 1 1 auto; min-width: 0; display: flex; gap: 8px; align-items: stretch; justify-content: flex-end; transition: width .52s cubic-bezier(.22,1,.36,1), justify-content .52s cubic-bezier(.22,1,.36,1); }
@@ -143,6 +147,7 @@
       .line { display: grid; grid-template-columns: 72px 1fr; gap: 8px; padding: 7px 0; border-bottom: 1px solid rgba(52,211,153,.08); }
       .line time { color: var(--faint); }
       nav { flex: 0 0 auto; display: grid; grid-template-columns: 1fr 1fr 1fr; background: #0b0b0b; border-top: 1px solid var(--border); padding: 8px 8px calc(10px + max(env(safe-area-inset-bottom), var(--pg-sab, 0px))); }
+      nav[hidden], .toast[hidden], .lang-pop[hidden] { display: none !important; }
       nav button { border: 0; background: transparent; color: rgba(52,211,153,.55); padding: 10px 6px; font-weight: 700; }
       nav button.active { color: var(--accent); }
       .icons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
@@ -184,7 +189,7 @@
       <header aria-hidden="true"></header>
       <button id="start" class="start" type="button">Start</button>
       <main id="main"></main>
-      <nav>
+      <nav hidden>
         <button type="button" data-tab="guard" class="active">Guard</button>
         <button type="button" data-tab="options">Options</button>
         <button type="button" data-tab="log">Live log</button>
@@ -221,7 +226,7 @@
         vpn: JSON.parse(localStorage.getItem('persona_guard_vpn') || '{"on":false,"country":"US"}'),
         vpnStatus: null, sheet: '', vpnCatalog: null,
         lang: localStorage.getItem('persona_guard_lang') || 'en', i18n: {}, langOpen: false, langQuery: '', langBusy: false,
-        authKey: localStorage.getItem('persona_guard_auth') || '', authDraft: '', authBusy: false, authError: '', welcome: false,
+        authKey: localStorage.getItem('persona_guard_auth') || '', authDraft: localStorage.getItem('persona_guard_auth') || '', authBusy: false, authError: '', welcome: false,
       }
       const LANGS = [['en','English','English'],['es','Spanish','Español'],['fr','French','Français'],['de','German','Deutsch'],['it','Italian','Italiano'],['pt','Portuguese','Português'],['pt-BR','Portuguese (Brazil)','Português (Brasil)'],['nl','Dutch','Nederlands'],['pl','Polish','Polski'],['ru','Russian','Русский'],['uk','Ukrainian','Українська'],['cs','Czech','Čeština'],['sk','Slovak','Slovenčina'],['hu','Hungarian','Magyar'],['ro','Romanian','Română'],['bg','Bulgarian','Български'],['hr','Croatian','Hrvatski'],['sr','Serbian','Српски'],['sl','Slovenian','Slovenščina'],['el','Greek','Ελληνικά'],['tr','Turkish','Türkçe'],['ar','Arabic','العربية'],['he','Hebrew','עברית'],['fa','Persian','فارسی'],['ur','Urdu','اردو'],['hi','Hindi','हिन्दी'],['bn','Bengali','বাংলা'],['ta','Tamil','தமிழ்'],['te','Telugu','తెలుగు'],['mr','Marathi','मराठी'],['gu','Gujarati','ગુજરાતી'],['zh-CN','Chinese (Simplified)','简体中文'],['zh-TW','Chinese (Traditional)','繁體中文'],['ja','Japanese','日本語'],['ko','Korean','한국어'],['vi','Vietnamese','Tiếng Việt'],['th','Thai','ไทย'],['id','Indonesian','Bahasa Indonesia'],['ms','Malay','Bahasa Melayu'],['fil','Filipino','Filipino'],['sw','Swahili','Kiswahili'],['am','Amharic','አማርኛ'],['af','Afrikaans','Afrikaans'],['sq','Albanian','Shqip'],['ca','Catalan','Català'],['da','Danish','Dansk'],['et','Estonian','Eesti'],['fi','Finnish','Suomi'],['ka','Georgian','ქართული'],['ga','Irish','Gaeilge'],['is','Icelandic','Íslenska'],['lv','Latvian','Latviešu'],['lt','Lithuanian','Lietuvių'],['mk','Macedonian','Македонски'],['mt','Maltese','Malti'],['ne','Nepali','नेपाली'],['no','Norwegian','Norsk'],['sv','Swedish','Svenska'],['cy','Welsh','Cymraeg'],['eo','Esperanto','Esperanto'],['ha','Hausa','Hausa'],['yo','Yoruba','Yorùbá'],['zu','Zulu','isiZulu'],['pa','Punjabi','ਪੰਜਾਬੀ'],['kn','Kannada','ಕನ್ನಡ'],['ml','Malayalam','മലയാളം'],['my','Myanmar','မြန်မာ'],['km','Khmer','ខ្មែរ'],['lo','Lao','ລາວ'],['si','Sinhala','සිංහල'],['uz','Uzbek','Oʻzbek'],['kk','Kazakh','Қазақ'],['az','Azerbaijani','Azərbaycan'],['hy','Armenian','Հայերեն'],['eu','Basque','Euskara'],['gl','Galician','Galego'],['bs','Bosnian','Bosanski'],['be','Belarusian','Беларуская']]
       function t(text) { if (!text || state.lang === 'en') return text; return state.i18n[text] || text }
@@ -463,7 +468,8 @@
         localStorage.setItem('persona_guard_addons', JSON.stringify(state.addons))
       }
       function applyEntitlements(row) {
-        if (!row) return
+        if (!row) return false
+        const prev = JSON.stringify({ subscription: state.subscription, addons: state.addons, crypto: state.crypto })
         state.subscription = row.subscription || null
         if (row.subscription) localStorage.setItem('persona_guard_subscription', JSON.stringify(row.subscription))
         else localStorage.removeItem('persona_guard_subscription')
@@ -473,9 +479,14 @@
           localStorage.setItem('persona_guard_unlock', row.unlockToken)
           markUnlocked()
         } else if (row.cryptoUnlocked) markUnlocked()
+        else state.crypto = false
+        const next = JSON.stringify({ subscription: state.subscription, addons: state.addons, crypto: state.crypto })
+        return prev !== next
       }
       async function refreshEntitlements() {
-        try { applyEntitlements(await api('/api/persona-guard/entitlements')); render() } catch (e) {}
+        try {
+          if (applyEntitlements(await api('/api/persona-guard/entitlements'))) render()
+        } catch (e) {}
       }
       async function loadQuotes() {
         const kinds = ['subscription', 'crypto', 'brave']
@@ -554,7 +565,6 @@
       function requestAccess() {
         try { if (window.PersonaGuard && PersonaGuard.requestDebugPermissions) PersonaGuard.requestDebugPermissions() } catch (e) {}
         state.perms = nativePerms()
-        render()
       }
       function nativeDebug(kind) {
         try {
@@ -613,8 +623,9 @@
           const identity = deviceIdentity()
           const session = await api('/api/persona-guard/device/enroll', { method: 'POST', body: JSON.stringify({ name: identity.name, platform: identity.model, deviceId: existing && existing.deviceId || '', token: existing && existing.token || '' }) })
           localStorage.setItem('persona_guard_device', JSON.stringify(session))
+          const wasEnrolled = state.enrolled
           state.enrolled = true
-          render()
+          if (!wasEnrolled) render()
         } catch (e) {}
       }
       async function runLive() {
@@ -630,7 +641,7 @@
           }
           state.perms = nativePerms()
           const names = (state.apis || []).map((row) => row.name).slice(0, 6).join(', ') || 'none'
-          if (!state.running && !state.liveAnnounced) {
+          if (!state.running && !state.liveAnnounced && !(ping && ping.pending)) {
             state.liveAnnounced = true
             log(ping.google && ping.google.ok && ping.cloudflare && ping.cloudflare.ok ? 'ok' : 'warn',
               'Live · Google ' + (ping.google && ping.google.ok ? ping.google.ms + 'ms' : 'down') + ' · Cloudflare ' + (ping.cloudflare && ping.cloudflare.ok ? ping.cloudflare.ms + 'ms' : 'down') + ' · APIs ' + names)
@@ -645,7 +656,7 @@
         } catch (e) {
           log('warn', e.message || 'Live service failed.')
         }
-        if (!state.running) render()
+        if (!state.running && state.tab === 'log') render()
       }
       function wait(ms) { return new Promise((resolve) => setTimeout(resolve, ms)) }
       function stopGuard() {
@@ -840,7 +851,30 @@
           <button class="btn" id="checkPay" type="button">${state.payBusy ? t('Checking chain…') : t('Check payment')}</button>
         </div></div>`
       }
-      function render() {
+      let pointerDown = false
+      let renderQueued = false
+      function isEditing() {
+        const el = document.activeElement
+        return !!(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'))
+      }
+      function flushRender() {
+        pointerDown = false
+        document.querySelectorAll('button.pressed').forEach((btn) => btn.classList.remove('pressed'))
+        if (renderQueued && !isEditing()) window.setTimeout(() => { if (renderQueued && !isEditing()) render(true) }, 0)
+      }
+      document.addEventListener('pointerdown', (event) => {
+        pointerDown = true
+        const btn = event.target && event.target.closest ? event.target.closest('button') : null
+        if (btn) btn.classList.add('pressed')
+      }, true)
+      document.addEventListener('pointerup', flushRender, true)
+      document.addEventListener('pointercancel', flushRender, true)
+      document.addEventListener('focusout', () => {
+        if (renderQueued) window.setTimeout(() => { if (renderQueued && !isEditing()) render(true) }, 0)
+      }, true)
+      function render(force) {
+        if (!force && (pointerDown || isEditing())) { renderQueued = true; return }
+        renderQueued = false
         const toast = document.getElementById('toast')
         if (toast) {
           toast.hidden = !state.welcome
@@ -860,7 +894,28 @@
         const loggedIn = !!(state.authKey && state.subscription && Date.parse(state.subscription.renewsAt) > Date.now())
         if (nav) nav.hidden = !loggedIn
         if (!loggedIn) {
-          main.innerHTML = '<section class="intro"><img class="intro-art" src="welcome.jpg" alt=""><p class="intro-kicker">' + t('Device security') + '</p><h1>' + t('Protect this phone') + '</h1><p>' + t('Guard watches trackers, risky apps, and intercepted links, so you can see what is happening on this device.') + '</p><div class="intro-login"><h2>' + t('Activate with your authentication key') + '</h2><p>' + t('Your authentication key was sent to your email with the download link.') + '</p><input id="authKey" value="' + (state.authDraft || '') + '" placeholder="' + t('Authentication key') + '" autocapitalize="off" spellcheck="false" />' + (state.authError ? '<p class="bad">' + t(state.authError) + '</p>' : '') + '<button class="btn" id="loginBtn" type="button">' + t(state.authBusy ? 'Activating…' : 'Activate') + '</button></div></section>'
+          const existing = document.getElementById('authKey')
+          if (existing && (isEditing() || state.authBusy)) {
+            if (document.activeElement !== existing) existing.value = state.authDraft || ''
+            const btn = document.getElementById('loginBtn')
+            if (btn) {
+              btn.disabled = !!state.authBusy
+              btn.textContent = t(state.authBusy ? 'Activating…' : 'Activate')
+            }
+            let err = document.getElementById('authError')
+            if (state.authError) {
+              if (!err) {
+                err = document.createElement('p')
+                err.id = 'authError'
+                err.className = 'bad'
+                existing.insertAdjacentElement('afterend', err)
+              }
+              err.textContent = t(state.authError)
+            } else if (err) err.remove()
+            bind()
+            return
+          }
+          main.innerHTML = '<section class="intro"><img class="intro-art" src="welcome.jpg" alt=""><p class="intro-kicker">' + t('Device security') + '</p><h1>' + t('Protect this phone') + '</h1><p>' + t('Guard watches trackers, risky apps, and intercepted links, so you can see what is happening on this device.') + '</p><div class="intro-login"><h2>' + t('Activate with your authentication key') + '</h2><p>' + t('Your authentication key was sent to your email with the download link.') + '</p>' + (state.authKey && !(state.subscription && Date.parse(state.subscription.renewsAt) > Date.now()) ? '<p class="bad">' + t('Your plan has ended. Renew to continue.') + '</p>' : '') + '<input id="authKey" type="text" inputmode="text" enterkeyhint="done" autocomplete="off" value="' + (state.authDraft || '') + '" placeholder="' + t('Authentication key') + '" autocapitalize="off" spellcheck="false" />' + (state.authError ? '<p class="bad" id="authError">' + t(state.authError) + '</p>' : '') + '<button class="btn" id="loginBtn" type="button">' + t(state.authBusy ? 'Activating…' : 'Activate') + '</button></div></section>'
           bind()
           return
         }
@@ -933,9 +988,9 @@
           const row = await api('/api/persona-guard/login', { method: 'POST', body: JSON.stringify({ authKey }) })
           localStorage.setItem('persona_guard_auth', authKey)
           state.authKey = authKey
-          if (row.entitlements && row.entitlements.subscription) {
-            state.subscription = row.entitlements.subscription
-            localStorage.setItem('persona_guard_subscription', JSON.stringify(state.subscription))
+          if (row.entitlements) applyEntitlements(row.entitlements)
+          if (!(state.subscription && Date.parse(state.subscription.renewsAt) > Date.now())) {
+            throw new Error('Your plan has ended. Renew to continue.')
           }
           state.welcome = true
           window.setTimeout(() => { state.welcome = false; render() }, 4200)
@@ -951,6 +1006,7 @@
         const authInput = document.getElementById('authKey')
         if (authInput) {
           authInput.oninput = (e) => { state.authDraft = e.target.value }
+          authInput.onfocus = () => { try { authInput.scrollIntoView({ block: 'center' }) } catch (err) {} }
           authInput.onkeydown = (e) => { if (e.key === 'Enter') void submitLogin() }
           authInput.onpaste = (e) => {
             const text = String((e.clipboardData && e.clipboardData.getData('text')) || '').trim()
@@ -1105,7 +1161,7 @@
       void ensureAdminLink().then(() => { void refreshEntitlements(); void loadQuotes() })
       void runLive()
       setInterval(() => { void runLive() }, 5000)
-      window.addEventListener('persona-guard-permissions', () => { state.perms = nativePerms(); render() })
+      window.addEventListener('persona-guard-permissions', () => { state.perms = nativePerms() })
       window.addEventListener('persona-guard-vpn', () => { if (state.vpn.on) void syncVpn(true, state.vpn.country) })
       setInterval(() => { if (state.payOpen && state.invoice && state.invoice.status !== 'paid') checkPay() }, 8000)
     </script>

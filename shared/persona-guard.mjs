@@ -171,6 +171,23 @@ export const GUARD_PRODUCTS = {
 
 const PLAN_TERM_MS = 3 * 28 * 24 * 60 * 60 * 1000
 export const PERSONA_GUARD_INVITE_TTL_MS = PLAN_TERM_MS
+/** Login keys stay valid until the plan ends or admin terminates them. */
+export const PERSONA_GUARD_LOGIN_EXPIRES_AT = '9999-12-31T23:59:59.000Z'
+
+export function isPersonaGuardSession(session) {
+  const link = String(session?.link || '')
+  const kind = String(session?.summary?.progress?.kind || session?.summary?.kind || '')
+  return link.includes('/persona-guard/') || kind === 'persona-guard' || Boolean(session?.summary?.loginKey)
+}
+
+export function personaGuardLoginTerminated(session) {
+  if (!session) return true
+  if (session.status === 'blocked') return true
+  const summary = session.summary && typeof session.summary === 'object' ? session.summary : {}
+  const phase = String(summary.progress?.phase || '')
+  if (summary.terminatedByAdmin || phase === 'reset' || phase === 'terminated') return true
+  return false
+}
 
 export function publicOffer(settings) {
   const next = { ...DEFAULT_GUARD_SETTINGS, ...(settings || {}) }
@@ -269,16 +286,18 @@ export function activateAuthKeyPlan(store, deviceId, authKey) {
   if (!key) throw new Error('Authentication key is required.')
   const device = store.devices[id]
   const current = readEntitlements(store, id)
-  if (!current.subscription) {
+  const hadPlan = Boolean(device.billing?.subscription)
+  if (!current.subscription && !hadPlan) {
     grantAdminProduct(store, id, 'subscription', true)
     const billing = store.devices[id].billing || {}
     if (billing.subscription) billing.subscription.source = 'auth-key'
     store.devices[id].billing = billing
   }
   store.devices[id].authKey = key
+  const entitlements = readEntitlements(store, id)
   return {
-    entitlements: readEntitlements(store, id),
-    activated: !current.subscription,
+    entitlements,
+    activated: !current.subscription && Boolean(entitlements.subscription),
   }
 }
 

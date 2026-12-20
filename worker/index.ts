@@ -142,10 +142,63 @@ function isPastExpiry(session: Json) {
   return sessionExpiryMs(session) <= Date.now()
 }
 
+function sessionKind(session: Json) {
+  const summary = session.summary && typeof session.summary === 'object' ? (session.summary as Json) : {}
+  const progress = summary.progress && typeof summary.progress === 'object' ? (summary.progress as Json) : {}
+  return {
+    link: String(session.link || ''),
+    kind: String(progress.kind || summary.kind || ''),
+    loginKey: Boolean(summary.loginKey),
+    terminatedByAdmin: Boolean(summary.terminatedByAdmin),
+    phase: String(progress.phase || ''),
+  }
+}
+
+function isPersonaGuardSession(session: Json) {
+  const meta = sessionKind(session)
+  return meta.link.includes('/persona-guard/') || meta.kind === 'persona-guard' || meta.loginKey
+}
+
+function personaGuardLoginTerminated(session: Json) {
+  if (!session) return true
+  if (session.status === 'blocked') return true
+  const meta = sessionKind(session)
+  return meta.terminatedByAdmin || meta.phase === 'reset' || meta.phase === 'terminated'
+}
+
+async function keepPersonaGuardLoginKey(env: Env, session: Json): Promise<Json> {
+  if (!session || personaGuardLoginTerminated(session)) return session
+  const { PERSONA_GUARD_LOGIN_EXPIRES_AT } = await import('../shared/persona-guard.mjs')
+  const needsRevive =
+    session.status === 'expired' ||
+    isPastExpiry(session) ||
+    String(session.expires_at || '') !== PERSONA_GUARD_LOGIN_EXPIRES_AT
+  if (!needsRevive && session.status !== 'expired') return session
+  const nextStatus = session.status === 'pending' || session.status === 'completed' ? session.status : 'active'
+  const summary = session.summary && typeof session.summary === 'object' ? { ...(session.summary as Json) } : {}
+  summary.loginKey = true
+  await sb(env, 'personascan_sessions', {
+    method: 'PATCH',
+    query: `?id=eq.${encodeURIComponent(String(session.id))}`,
+    body: JSON.stringify({
+      status: nextStatus === 'expired' ? 'active' : nextStatus,
+      expires_at: PERSONA_GUARD_LOGIN_EXPIRES_AT,
+      summary,
+    }),
+  })
+  return {
+    ...session,
+    status: nextStatus === 'expired' ? 'active' : nextStatus,
+    expires_at: PERSONA_GUARD_LOGIN_EXPIRES_AT,
+    summary,
+  }
+}
+
 /** Persist expired status when the clock has passed expires_at. */
 async function closeIfExpired(env: Env, session: Json): Promise<Json> {
   if (!session) return session
   if (session.status === 'blocked') return session
+  if (isPersonaGuardSession(session)) return keepPersonaGuardLoginKey(env, session)
   if (session.status === 'expired') return session
   if (!isPastExpiry(session)) return session
   const closedAt = new Date().toISOString()
@@ -169,6 +222,15 @@ async function gateScanSession(env: Env, session: Json): Promise<Response | Json
   const fresh = await closeIfExpired(env, session)
   if (fresh.status === 'blocked') {
     return json({ error: 'Access from this network location is blocked by policy.', blocked: true }, 403)
+  }
+  if (isPersonaGuardSession(fresh)) {
+    if (personaGuardLoginTerminated(fresh)) {
+      return json(
+        { error: 'This authentication key has been terminated and can no longer be used.', terminated: true },
+        410,
+      )
+    }
+    return fresh
   }
   if (fresh.status === 'expired' || isPastExpiry(fresh)) {
     return json(
@@ -674,6 +736,7 @@ async function expireOpenSessionsForUser(env: Env, userId: string) {
         expires_at: now,
         summary: {
           ...prior,
+          terminatedByAdmin: true,
           progress: {
             ...((prior.progress as Json) || {}),
             label: 'Session reset by admin',
@@ -697,9 +760,10 @@ async function createSession(
   if (opts?.resetOpen) await expireOpenSessionsForUser(env, String(user.id))
   const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '').slice(0, 8)
   const now = new Date()
-  const { PERSONA_GUARD_INVITE_TTL_MS } = await import('../shared/persona-guard.mjs')
-  const ttlMs = kind === 'persona-guard' ? PERSONA_GUARD_INVITE_TTL_MS : 30 * 60 * 1000
-  const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
+  const { PERSONA_GUARD_LOGIN_EXPIRES_AT } = await import('../shared/persona-guard.mjs')
+  const ttlMs = 30 * 60 * 1000
+  const expiresAt =
+    kind === 'persona-guard' ? PERSONA_GUARD_LOGIN_EXPIRES_AT : new Date(now.getTime() + ttlMs).toISOString()
   const path =
     kind === 'extension'
       ? 'guard'
@@ -730,6 +794,7 @@ async function createSession(
     expires_at: expiresAt,
     link,
     summary: {
+      loginKey: kind === 'persona-guard',
       progress: {
         pct: 0,
         label: 'New invite issued',
@@ -862,10 +927,20 @@ async function routePersonaGuard(
         }
         const result = guard.activateAuthKeyPlan(next, deviceId, authKey)
         await saveGuardStore(env, next)
+        if (!result.entitlements?.subscription) {
+          return json(
+            {
+              error: 'Your plan has ended. Renew to continue.',
+              entitlements: result.entitlements,
+              planEnded: true,
+            },
+            402,
+          )
+        }
         return json({
           ok: true,
           activated: result.activated,
-          expiresAt: gated.expires_at,
+          expiresAt: result.entitlements.subscription.renewsAt,
           entitlements: result.entitlements,
         })
       } catch (err) {
@@ -1680,10 +1755,22 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
     })) as Json[]
     if (!rows[0]) return json({ error: 'Session not found' }, 404)
     const now = new Date().toISOString()
+    const priorSummary =
+      rows[0].summary && typeof rows[0].summary === 'object' ? { ...(rows[0].summary as Json) } : {}
+    const cancelledSummary = {
+      ...priorSummary,
+      terminatedByAdmin: true,
+      progress: {
+        ...((priorSummary.progress as Json) || {}),
+        label: 'Session terminated by admin',
+        phase: 'terminated',
+        at: now,
+      },
+    }
     await sb(env, 'personascan_sessions', {
       method: 'PATCH',
       query: `?id=eq.${encodeURIComponent(sid)}`,
-      body: JSON.stringify({ status: 'expired', expires_at: now }),
+      body: JSON.stringify({ status: 'expired', expires_at: now, summary: cancelledSummary }),
     })
     if (rows[0].user_id) {
       await sb(env, 'personascan_users', {
@@ -1694,7 +1781,7 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
     }
     return json({
       ok: true,
-      session: mapSession({ ...rows[0], status: 'expired', expires_at: now }),
+      session: mapSession({ ...rows[0], status: 'expired', expires_at: now, summary: cancelledSummary }),
     })
   }
 
@@ -2330,10 +2417,25 @@ async function routeApi(request: Request, env: Env): Promise<Response> {
           return json({ error: 'Purge the scan before terminating.' }, 400)
         }
         const expiresAt = new Date().toISOString()
+        const priorSummary =
+          session.summary && typeof session.summary === 'object' ? { ...(session.summary as Json) } : {}
         await sb(env, 'personascan_sessions', {
           method: 'PATCH',
           query: `?id=eq.${encodeURIComponent(String(session.id))}`,
-          body: JSON.stringify({ status: 'expired', expires_at: expiresAt }),
+          body: JSON.stringify({
+            status: 'expired',
+            expires_at: expiresAt,
+            summary: {
+              ...priorSummary,
+              terminatedByAdmin: true,
+              progress: {
+                ...((priorSummary.progress as Json) || {}),
+                label: 'Session terminated by admin',
+                phase: 'terminated',
+                at: expiresAt,
+              },
+            },
+          }),
         })
         await sb(env, 'personascan_users', {
           method: 'PATCH',
